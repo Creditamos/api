@@ -1,0 +1,14 @@
+export { DomainException } from './domain-exception';
+export { InvalidDocumentException } from './invalid-document.exception';
+export { InvalidPhoneException } from './invalid-phone.exception';
+export { InvalidEmailException } from './invalid-email.exception';
+export { InvalidPercentageException } from './invalid-percentage.exception';
+export { InvalidTermException } from './invalid-term.exception';
+export { InvalidStatusTransitionException } from './invalid-status-transition.exception';
+export { InvalidProposalStatusException } from './invalid-proposal-status.exception';
+export { InvalidCreditScoreException } from './invalid-credit-score.exception';
+export { InvalidRiskLevelException } from './invalid-risk-level.exception';
+export { InvalidAddressException } from './invalid-address.exception';
+export { InvalidMoneyException } from './invalid-money.exception';
+export { ClientNotFoundException } from './client-not-found.exception';
+export { ProposalNotFoundException } from './proposal-not-found.exception';

@@ -1,0 +1,62 @@
+import { Entity, PrimaryKey, Property, ManyToOne } from '@mikro-orm/decorators/legacy';
+import { randomUUIDv7 } from 'bun';
+import { Supplier } from './supplier.entity';
+
+interface OperatorProps {
+  supplier: Supplier;
+  fullName: string;
+  documentNumber: string;
+  identityDocument?: string;
+  birthDate?: Date;
+  phone?: string;
+  email?: string;
+}
+
+@Entity({ tableName: 'operators' })
+export class Operator {
+  @PrimaryKey({ type: 'uuid' })
+  public id: string = randomUUIDv7();
+
+  @ManyToOne(() => Supplier, { joinColumn: 'supplier_id' })
+  public supplier!: Supplier;
+
+  @Property({ length: 255 })
+  public fullName!: string;
+
+  @Property({ length: 14, unique: true })
+  public documentNumber!: string;
+
+  @Property({ length: 20, nullable: true })
+  public identityDocument?: string;
+
+  @Property({ type: 'date', nullable: true })
+  public birthDate?: Date;
+
+  @Property({ length: 20, nullable: true })
+  public phone?: string;
+
+  @Property({ length: 255, nullable: true, unique: true })
+  public email?: string;
+
+  @Property({ default: true })
+  public isActive: boolean = true;
+
+  @Property({ type: 'timestamptz', defaultRaw: 'CURRENT_TIMESTAMP' })
+  public createdAt: Date = new Date();
+
+  private constructor() { }
+
+  public static create(props: OperatorProps): Operator {
+    const operator: Operator = new this();
+
+    operator.supplier = props.supplier;
+    operator.fullName = props.fullName;
+    operator.documentNumber = props.documentNumber;
+    operator.identityDocument = props.identityDocument;
+    operator.birthDate = props.birthDate;
+    operator.phone = props.phone;
+    operator.email = props.email;
+
+    return operator;
+  }
+}

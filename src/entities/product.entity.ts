@@ -1,0 +1,42 @@
+import { Entity, PrimaryKey, Property, ManyToOne } from '@mikro-orm/decorators/legacy';
+import { randomUUIDv7 } from 'bun';
+import { Supplier } from './supplier.entity';
+
+interface ProductProps {
+  supplier: Supplier;
+  name: string;
+  clientType: string;
+}
+
+@Entity({ tableName: 'products' })
+export class Product {
+  @PrimaryKey({ type: 'uuid' })
+  public id: string = randomUUIDv7();
+
+  @ManyToOne(() => Supplier, { joinColumn: 'supplier_id' })
+  public supplier!: Supplier;
+
+  @Property({ length: 100 })
+  public name!: string;
+
+  @Property({ length: 20 })
+  public clientType!: string;
+
+  @Property({ default: true })
+  public isActive: boolean = true;
+
+  @Property({ type: 'timestamptz', defaultRaw: 'CURRENT_TIMESTAMP' })
+  public createdAt: Date = new Date();
+
+  private constructor() { }
+
+  public static create(props: ProductProps): Product {
+    const product: Product = new this();
+
+    product.supplier = props.supplier;
+    product.name = props.name;
+    product.clientType = props.clientType;
+
+    return product;
+  }
+}

@@ -1,0 +1,72 @@
+import {
+  Controller,
+  Get,
+  Post,
+  Put,
+  Delete,
+  Param,
+  Body,
+  HttpException,
+  HttpStatus,
+} from '@nestjs/common';
+import { ProposalsService } from './proposals.service';
+import { CreateProposalDto } from './dto/create-proposal.dto';
+import { UpdateProposalStatusDto } from './dto/update-proposal-status.dto';
+
+@Controller('proposals')
+export class ProposalsController {
+  public constructor(private readonly proposalsService: ProposalsService) {}
+
+  @Get()
+  findAll() {
+    return this.proposalsService.findAll();
+  }
+
+  @Get('client/:clientId')
+  findByClientId(@Param('clientId') clientId: string) {
+    return this.proposalsService.findByClientId(clientId);
+  }
+
+  @Get('status/:status')
+  findByStatus(@Param('status') status: string) {
+    return this.proposalsService.findByStatus(status);
+  }
+
+  @Get(':id')
+  async findOne(@Param('id') id: string) {
+    const proposal = await this.proposalsService.findOne(id);
+    if (!proposal) {
+      throw new HttpException('Proposal not found', HttpStatus.NOT_FOUND);
+    }
+    return proposal;
+  }
+
+  @Post()
+  create(@Body() createProposalDto: CreateProposalDto) {
+    return this.proposalsService.create(createProposalDto);
+  }
+
+  @Put(':id/status')
+  async updateStatus(
+    @Param('id') id: string,
+    @Body() updateStatusDto: UpdateProposalStatusDto,
+  ) {
+    const proposal = await this.proposalsService.updateStatus(
+      id,
+      updateStatusDto.status,
+    );
+    if (!proposal) {
+      throw new HttpException('Proposal not found', HttpStatus.NOT_FOUND);
+    }
+    return proposal;
+  }
+
+  @Delete(':id')
+  async delete(@Param('id') id: string) {
+    const success = await this.proposalsService.delete(id);
+    if (!success) {
+      throw new HttpException('Proposal not found', HttpStatus.NOT_FOUND);
+    }
+    return { message: 'Proposal deleted successfully' };
+  }
+}

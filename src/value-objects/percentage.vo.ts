@@ -4,7 +4,6 @@ import { InvalidPercentageException } from '../errors';
 Decimal.set({ precision: 30, rounding: Decimal.ROUND_HALF_UP });
 
 export class Percentage {
-  private static readonly MIN: Decimal = new Decimal(0);
   private static readonly MAX: Decimal = new Decimal(100);
 
   private readonly _value: Decimal;

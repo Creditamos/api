@@ -1,29 +1,8 @@
 {
+  "extends": "@creditamos/typescript/backend",
   "compilerOptions": {
-    "module": "commonjs",
-    "moduleResolution": "bundler",
-
-    "target": "ES2022",
-
-    "sourceMap": true,
-    "outDir": "./dist",
     "rootDir": "./src",
-
-    "removeComments": true,
-
-    "emitDecoratorMetadata": true,
-    "experimentalDecorators": true,
-
-    "allowSyntheticDefaultImports": true,
-    "esModuleInterop": true,
-
-    "incremental": true,
-    "skipLibCheck": true,
-    "strict": true,
-    "forceConsistentCasingInFileNames": true,
-
-    "resolveJsonModule": true,
-
+    "outDir": "./dist",
     "types": ["node"]
   },
   "include": ["src/**/*"],

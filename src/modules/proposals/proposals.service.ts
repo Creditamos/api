@@ -1,12 +1,12 @@
-import { Injectable, BadRequestException } from '@nestjs/common';
-import { EntityManager } from '@mikro-orm/postgresql';
-import { EntityRepository } from '@mikro-orm/core';
+import type { EntityRepository } from '@mikro-orm/core';
 import { InjectRepository } from '@mikro-orm/nestjs';
-import { CreditProposal } from '../../entities/credit-proposal.entity';
-import { Client } from '../../entities/client.entity';
-import { Product } from '../../entities/product.entity';
-import { Operator } from '../../entities/operator.entity';
+import type { EntityManager } from '@mikro-orm/postgresql';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { Money } from '../../value-objects/money.vo';
+import { Client } from '../clients/client.entity';
+import { Operator } from '../operators/operator.entity';
+import { Product } from '../products/product.entity';
+import { CreditProposal } from './credit-proposal.entity';
 
 @Injectable()
 export class ProposalsService {

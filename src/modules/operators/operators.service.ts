@@ -1,7 +1,7 @@
-import { Injectable } from '@nestjs/common';
-import { EntityRepository } from '@mikro-orm/core';
+import type { EntityRepository } from '@mikro-orm/core';
 import { InjectRepository } from '@mikro-orm/nestjs';
-import { Operator } from '../../entities/operator.entity';
+import { Injectable } from '@nestjs/common';
+import { Operator } from './operator.entity';
 
 export interface OperatorListItem {
   id: string;

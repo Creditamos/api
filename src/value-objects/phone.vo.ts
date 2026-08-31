@@ -45,17 +45,11 @@ export class Phone {
     }
 
     if (this._digits.length === 13) {
-      return this._digits.replace(
-        /(\d{2})(\d{2})(\d{5})(\d{4})/,
-        '+$1 ($2) $3-$4',
-      );
+      return this._digits.replace(/(\d{2})(\d{2})(\d{5})(\d{4})/, '+$1 ($2) $3-$4');
     }
 
     if (this._digits.length === 12) {
-      return this._digits.replace(
-        /(\d{2})(\d{2})(\d{4})(\d{4})/,
-        '+$1 ($2) $3-$4',
-      );
+      return this._digits.replace(/(\d{2})(\d{2})(\d{4})(\d{4})/, '+$1 ($2) $3-$4');
     }
 
     return this._digits;

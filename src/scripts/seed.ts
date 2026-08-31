@@ -1,13 +1,11 @@
 import { MikroORM } from '@mikro-orm/postgresql';
 import mikroOrmConfig from '../mikro-orm.config';
-import {
-  Supplier,
-  Product,
-  Operator,
-  Client,
-  CreditProposal,
-  BotSession,
-} from '../entities';
+import { Client } from '../modules/clients/client.entity';
+import { Operator } from '../modules/operators/operator.entity';
+import { Product } from '../modules/products/product.entity';
+import { CreditProposal } from '../modules/proposals/credit-proposal.entity';
+import { Supplier } from '../modules/suppliers/supplier.entity';
+import { BotSession } from '../modules/whatsapp/bot-session.entity';
 import { Money } from '../value-objects/money.vo';
 
 async function seed(): Promise<void> {

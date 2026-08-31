@@ -1,5 +1,5 @@
 import { Controller, Get } from '@nestjs/common';
-import { OperatorsService, OperatorListItem } from './operators.service';
+import type { OperatorListItem, OperatorsService } from './operators.service';
 
 @Controller('operators')
 export class OperatorsController {

@@ -1,13 +1,13 @@
+import { ApiPropertyOptional } from '@nestjs/swagger';
 import {
-  IsString,
-  IsOptional,
   IsBoolean,
   IsIn,
+  IsOptional,
+  IsString,
   IsUUID,
   MaxLength,
   MinLength,
 } from 'class-validator';
-import { ApiPropertyOptional } from '@nestjs/swagger';
 
 export class UpdateClientDto {
   @ApiPropertyOptional({ format: 'uuid' })

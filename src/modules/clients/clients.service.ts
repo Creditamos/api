@@ -1,8 +1,8 @@
-import { Injectable } from '@nestjs/common';
-import { EntityManager } from '@mikro-orm/postgresql';
-import { EntityRepository } from '@mikro-orm/core';
+import type { EntityRepository } from '@mikro-orm/core';
 import { InjectRepository } from '@mikro-orm/nestjs';
-import { Client } from '../../entities/client.entity';
+import type { EntityManager } from '@mikro-orm/postgresql';
+import { Injectable } from '@nestjs/common';
+import { Client } from './client.entity';
 
 @Injectable()
 export class ClientsService {
@@ -114,7 +114,10 @@ export class ClientsService {
       master_agent_name: string | null;
     }[]
   > {
-    const clients = await this.repo.find({ isActive: true }, { populate: ['headquarters', 'masterAgent'] });
+    const clients = await this.repo.find(
+      { isActive: true },
+      { populate: ['headquarters', 'masterAgent'] },
+    );
     return clients.map((c) => ({
       client_id: c.id,
       client_name: c.name,

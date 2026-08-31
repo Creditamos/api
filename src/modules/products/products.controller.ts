@@ -1,5 +1,5 @@
 import { Controller, Get } from '@nestjs/common';
-import { ProductsService, ProductListItem } from './products.service';
+import type { ProductListItem, ProductsService } from './products.service';
 
 @Controller('products')
 export class ProductsController {

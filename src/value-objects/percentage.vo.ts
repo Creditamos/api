@@ -17,8 +17,7 @@ export class Percentage {
   }
 
   public static create(value: string | number | Decimal): Percentage {
-    const decimal: Decimal =
-      value instanceof Decimal ? value : new Decimal(value);
+    const decimal: Decimal = value instanceof Decimal ? value : new Decimal(value);
 
     if (decimal.isNaN() || !decimal.isFinite()) {
       throw new InvalidPercentageException('Invalid percentage value');

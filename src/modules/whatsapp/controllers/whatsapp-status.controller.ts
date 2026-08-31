@@ -1,7 +1,7 @@
 import { Controller, Get, Logger } from '@nestjs/common';
-import { WhatsappStateService } from '../services/whatsapp-state.service';
-import { EvolutionManagerService } from '../services/evolution-manager.service';
 import type { WhatsappStatusResponse } from '../dto/whatsapp-event.dto';
+import type { EvolutionManagerService } from '../services/evolution-manager.service';
+import type { WhatsappStateService } from '../services/whatsapp-state.service';
 
 @Controller('whatsapp/status')
 export class WhatsappStatusController {

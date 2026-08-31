@@ -2,6 +2,9 @@
   "name": "@creditamos/backend",
   "version": "1.0.0",
   "private": true,
+  "workspaces": [
+    "./biome"
+  ],
   "scripts": {
     "dev": "bun build src/main.ts --outdir dist --target bun --external @nestjs/websockets --external @nestjs/microservices --external class-transformer --external class-validator --external swagger-ui-dist --watch && bun run dist/main.js",
     "start": "bun run dist/main.js",
@@ -14,7 +17,13 @@
     "migrate:reset": "bun src/scripts/migrate.ts reset",
     "migrate:fresh": "bun src/scripts/migrate.ts fresh",
     "migrate:dry": "bun src/scripts/migrate.ts migrate --dry-run",
-    "seed": "bun run src/scripts/seed.ts"
+    "seed": "bun run src/scripts/seed.ts",
+    "lint": "biome lint .",
+    "lint:fix": "biome lint --write .",
+    "format": "biome format --write .",
+    "format:check": "biome format .",
+    "check": "biome check .",
+    "check:fix": "biome check --write ."
   },
   "dependencies": {
     "@mikro-orm/core": "7.1.14",
@@ -34,6 +43,8 @@
     "swagger-ui-dist": "^5.32.14"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.5.11",
+    "@creditamos/biome": "workspace:*",
     "@types/bun": "1.4.0",
     "@types/decimal.js": "7.4.3",
     "@types/express": "5.0.6",

@@ -1,11 +1,12 @@
-import { Module } from '@nestjs/common';
 import { MikroOrmModule } from '@mikro-orm/nestjs';
-import { Operator } from '../../entities/operator.entity';
+import { Module } from '@nestjs/common';
+import { Supplier } from '../suppliers/supplier.entity';
+import { Operator } from './operator.entity';
 import { OperatorsController } from './operators.controller';
 import { OperatorsService } from './operators.service';
 
 @Module({
-  imports: [MikroOrmModule.forFeature([Operator])],
+  imports: [MikroOrmModule.forFeature([Operator, Supplier])],
   controllers: [OperatorsController],
   providers: [OperatorsService],
   exports: [OperatorsService],

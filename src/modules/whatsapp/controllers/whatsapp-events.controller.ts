@@ -1,7 +1,7 @@
-import { Controller, Post, Body, Logger } from '@nestjs/common';
-import { WhatsappEventDto } from '../dto/whatsapp-event.dto';
-import { WhatsappStateService, ConnectionStatus } from '../services/whatsapp-state.service';
-import { EvolutionManagerService } from '../services/evolution-manager.service';
+import { Body, Controller, Logger, Post } from '@nestjs/common';
+import type { WhatsappEventDto } from '../dto/whatsapp-event.dto';
+import type { EvolutionManagerService } from '../services/evolution-manager.service';
+import type { ConnectionStatus, WhatsappStateService } from '../services/whatsapp-state.service';
 
 @Controller('whatsapp/events')
 export class WhatsappEventsController {
@@ -67,11 +67,7 @@ export class WhatsappEventsController {
   }
 
   private isBase64Image(value: string): boolean {
-    return (
-      value.startsWith('data:image/') ||
-      value.startsWith('iVBOR') ||
-      value.length > 1024
-    );
+    return value.startsWith('data:image/') || value.startsWith('iVBOR') || value.length > 1024;
   }
 
   private handleConnectionEvent(data?: Record<string, unknown>): void {
@@ -80,8 +76,7 @@ export class WhatsappEventsController {
       return;
     }
 
-    const rawState: unknown =
-      data.state ?? (data as Record<string, unknown>).connectionState;
+    const rawState: unknown = data.state ?? (data as Record<string, unknown>).connectionState;
 
     if (typeof rawState !== 'string') {
       this.logger.warn('CONNECTION_UPDATE event received without a state');

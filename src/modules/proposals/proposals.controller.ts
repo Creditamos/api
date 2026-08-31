@@ -1,17 +1,17 @@
 import {
-  Controller,
-  Get,
-  Post,
-  Put,
-  Delete,
-  Param,
   Body,
+  Controller,
+  Delete,
+  Get,
   HttpException,
   HttpStatus,
+  Param,
+  Post,
+  Put,
 } from '@nestjs/common';
-import { ProposalsService } from './proposals.service';
-import { CreateProposalDto } from './dto/create-proposal.dto';
-import { UpdateProposalStatusDto } from './dto/update-proposal-status.dto';
+import type { CreateProposalDto } from './dto/create-proposal.dto';
+import type { UpdateProposalStatusDto } from './dto/update-proposal-status.dto';
+import type { ProposalsService } from './proposals.service';
 
 @Controller('proposals')
 export class ProposalsController {
@@ -47,14 +47,8 @@ export class ProposalsController {
   }
 
   @Put(':id/status')
-  async updateStatus(
-    @Param('id') id: string,
-    @Body() updateStatusDto: UpdateProposalStatusDto,
-  ) {
-    const proposal = await this.proposalsService.updateStatus(
-      id,
-      updateStatusDto.status,
-    );
+  async updateStatus(@Param('id') id: string, @Body() updateStatusDto: UpdateProposalStatusDto) {
+    const proposal = await this.proposalsService.updateStatus(id, updateStatusDto.status);
     if (!proposal) {
       throw new HttpException('Proposal not found', HttpStatus.NOT_FOUND);
     }

@@ -1,17 +1,17 @@
-import { Injectable } from '@nestjs/common';
-import { EntityManager } from '@mikro-orm/postgresql';
-import { EntityRepository } from '@mikro-orm/core';
+import type { EntityRepository } from '@mikro-orm/core';
 import { InjectRepository } from '@mikro-orm/nestjs';
-import { BotSession } from '../../entities/bot-session.entity';
-import { Client } from '../../entities/client.entity';
-import { CreditProposal } from '../../entities/credit-proposal.entity';
-import { Product } from '../../entities/product.entity';
-import { Document } from '../../value-objects/document.vo';
-import { Money } from '../../value-objects/money.vo';
+import type { EntityManager } from '@mikro-orm/postgresql';
+import { Injectable } from '@nestjs/common';
 import { InvalidDocumentException } from '../../errors/invalid-document.exception';
 import { InvalidMoneyException } from '../../errors/invalid-money.exception';
-import { WhatsappProvider } from './providers/whatsapp.provider';
+import { Document } from '../../value-objects/document.vo';
+import { Money } from '../../value-objects/money.vo';
+import { Client } from '../clients/client.entity';
+import { Product } from '../products/product.entity';
+import { CreditProposal } from '../proposals/credit-proposal.entity';
+import { BotSession } from '../whatsapp/bot-session.entity';
 import type { WebhookPayloadDto, WebhookResponse } from './dto/webhook-payload.dto';
+import type { WhatsappProvider } from './providers/whatsapp.provider';
 
 const PRE_APPROVED_LIMIT: string = '10000.00';
 
@@ -33,11 +33,10 @@ export class WebhooksService {
       session = BotSession.create({ phone: payload.phone });
       await this.em.persist(session).flush();
 
-      return this.respond(
-        payload.phone,
-        'Welcome to Creditamos. Please send your CPF or CNPJ.',
-        { phone: session.phone, step: session.currentStep },
-      );
+      return this.respond(payload.phone, 'Welcome to Creditamos. Please send your CPF or CNPJ.', {
+        phone: session.phone,
+        step: session.currentStep,
+      });
     }
 
     switch (session.currentStep) {
@@ -48,10 +47,7 @@ export class WebhooksService {
       case 'WAITING_AMOUNT':
         return this.handleAmount(session, payload.phone, payload.message);
       default:
-        return this.respond(
-          payload.phone,
-          'Unexpected conversation state. Please start over.',
-        );
+        return this.respond(payload.phone, 'Unexpected conversation state. Please start over.');
     }
   }
 
@@ -120,10 +116,7 @@ export class WebhooksService {
     }
 
     if (!session.documentNumber) {
-      return this.respond(
-        phone,
-        'Your session is missing a document. Please start over.',
-      );
+      return this.respond(phone, 'Your session is missing a document. Please start over.');
     }
 
     const client: Client | null = await this.clientRepo.findOne({
@@ -136,10 +129,7 @@ export class WebhooksService {
 
     const product: Product | null = await this.productRepo.findOne({ isActive: true });
     if (!product) {
-      return this.respond(
-        phone,
-        'No product is currently available. Please try again later.',
-      );
+      return this.respond(phone, 'No product is currently available. Please try again later.');
     }
 
     const proposal: CreditProposal = CreditProposal.create({

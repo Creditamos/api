@@ -1,13 +1,5 @@
-import {
-  IsNotEmpty,
-  IsOptional,
-  IsString,
-  IsNumber,
-  IsIn,
-  IsUUID,
-  Min,
-} from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsIn, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, Min } from 'class-validator';
 
 export class CreateProposalDto {
   @ApiProperty({ example: '09531702098', description: 'CPF/CNPJ do cliente' })

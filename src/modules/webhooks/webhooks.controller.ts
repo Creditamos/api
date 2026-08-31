@@ -1,7 +1,7 @@
-import { Controller, Post, Body, UseGuards, HttpException, HttpStatus } from '@nestjs/common';
-import { WebhooksService } from './webhooks.service';
-import { WebhookPayloadDto } from './dto/webhook-payload.dto';
+import { Body, Controller, HttpException, HttpStatus, Post, UseGuards } from '@nestjs/common';
+import type { WebhookPayloadDto } from './dto/webhook-payload.dto';
 import { WebhookAuthGuard } from './guards/webhook-auth.guard';
+import type { WebhooksService } from './webhooks.service';
 
 @Controller('webhooks')
 export class WebhooksController {
@@ -15,10 +15,7 @@ export class WebhooksController {
       return { success: true };
     } catch (error) {
       if (error instanceof HttpException) throw error;
-      throw new HttpException(
-        'Internal server error',
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
+      throw new HttpException('Internal server error', HttpStatus.INTERNAL_SERVER_ERROR);
     }
   }
 }

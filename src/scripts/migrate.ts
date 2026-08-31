@@ -1,9 +1,9 @@
 #!/usr/bin/env bun
-import { SQL } from "bun";
-import { readdir, readFile, stat, writeFile } from "node:fs/promises";
-import { join } from "node:path";
-import { createHash } from "node:crypto";
-import { Stats } from "node:fs";
+import { createHash } from 'node:crypto';
+import type { Stats } from 'node:fs';
+import { readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { SQL } from 'bun';
 
 interface MigrationFile {
   filename: string;
@@ -20,17 +20,17 @@ interface AppliedMigration {
   execution_ms: number;
 }
 
-const MIGRATIONS_DIR: string = join(__dirname, "..", "..", "migrations");
+const MIGRATIONS_DIR: string = join(__dirname, '..', '..', 'migrations');
 const LOCK_KEY: number = 8291602;
 const STATEMENT_TIMEOUT_MS: number = 30_000;
 
 function sha256(content: string): string {
-  return createHash("sha256").update(content).digest("hex");
+  return createHash('sha256').update(content).digest('hex');
 }
 
 function nowTimestamp(): string {
   const d: Date = new Date();
-  const pad = (n: number): string => String(n).padStart(2, "0");
+  const pad = (n: number): string => String(n).padStart(2, '0');
   return `${d.getFullYear()}_${pad(d.getMonth() + 1)}_${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
 }
 
@@ -43,7 +43,7 @@ async function loadMigrationFiles(): Promise<MigrationFile[]> {
   const entries: string[] = await readdir(MIGRATIONS_DIR);
   const migrations: MigrationFile[] = [];
 
-  for (const filename of entries.filter((f) => f.endsWith(".sql"))) {
+  for (const filename of entries.filter((f) => f.endsWith('.sql'))) {
     const timestamp: string | null = parseFilename(filename);
 
     if (!timestamp) {
@@ -56,12 +56,14 @@ async function loadMigrationFiles(): Promise<MigrationFile[]> {
 
     if (!fileStat.isFile()) continue;
 
-    const sql: string = await readFile(filePath, "utf-8");
+    const sql: string = await readFile(filePath, 'utf-8');
 
     migrations.push({ filename, timestamp, sql, checksum: sha256(sql) });
   }
 
-  return migrations.sort((a: MigrationFile, b: MigrationFile) => a.timestamp.localeCompare(b.timestamp));
+  return migrations.sort((a: MigrationFile, b: MigrationFile) =>
+    a.timestamp.localeCompare(b.timestamp),
+  );
 }
 
 async function ensureMigrationTable(db: SQL): Promise<void> {
@@ -79,7 +81,8 @@ async function ensureMigrationTable(db: SQL): Promise<void> {
 }
 
 async function getAppliedMigrations(db: SQL): Promise<Map<string, AppliedMigration>> {
-  const rows = await db`SELECT version, filename, checksum, applied_at, execution_ms FROM schema_migrations ORDER BY version`;
+  const rows =
+    await db`SELECT version, filename, checksum, applied_at, execution_ms FROM schema_migrations ORDER BY version`;
   const applied = new Map<string, AppliedMigration>();
   for (const row of rows) {
     applied.set(row.version, row as unknown as AppliedMigration);
@@ -93,21 +96,21 @@ function validateChecksum(migration: MigrationFile, applied: AppliedMigration): 
 
 function splitStatements(sql: string): string[] {
   const statements: string[] = [];
-  let current: string = "";
+  let current: string = '';
   let inDollarQuote: boolean = false;
 
   for (let i = 0; i < sql.length; i++) {
-    if (sql[i] === "$" && sql[i + 1] === "$") {
+    if (sql[i] === '$' && sql[i + 1] === '$') {
       inDollarQuote = !inDollarQuote;
-      current += "$$";
+      current += '$$';
       i++;
       continue;
     }
 
-    if (!inDollarQuote && sql[i] === ";") {
-      current += ";";
+    if (!inDollarQuote && sql[i] === ';') {
+      current += ';';
       statements.push(current);
-      current = "";
+      current = '';
       continue;
     }
 
@@ -126,44 +129,42 @@ function reverseSql(sql: string): string[] | null {
   const drops: string[] = [];
 
   for (const stmt of statements) {
-    const normalized: string = stmt.trim().replace(/;$/, "").trim();
+    const normalized: string = stmt.trim().replace(/;$/, '').trim();
     if (!normalized) continue;
 
-    const firstLine: string = normalized.split("\n")[0].trim();
+    const firstLine: string = normalized.split('\n')[0].trim();
 
     if (/^DROP\s/i.test(firstLine)) return null;
 
-    const createTableMatch = firstLine.match(
-      /^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(\S+)/i
-    );
+    const createTableMatch = firstLine.match(/^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(\S+)/i);
     if (createTableMatch) {
-      const tableName = createTableMatch[1].replace(/"/g, "");
+      const tableName = createTableMatch[1].replace(/"/g, '');
       drops.push(`DROP TABLE IF EXISTS ${tableName} CASCADE;`);
       continue;
     }
 
     const createViewMatch: RegExpMatchArray | null = firstLine.match(
-      /^CREATE\s+VIEW\s+(?:IF\s+NOT\s+EXISTS\s+)?(\S+)/i
+      /^CREATE\s+VIEW\s+(?:IF\s+NOT\s+EXISTS\s+)?(\S+)/i,
     );
     if (createViewMatch) {
-      const viewName = createViewMatch[1].replace(/"/g, "");
+      const viewName = createViewMatch[1].replace(/"/g, '');
       drops.push(`DROP VIEW IF EXISTS ${viewName} CASCADE;`);
       continue;
     }
 
     const indexMatch: RegExpMatchArray | null = firstLine.match(
-      /^CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:IF\s+NOT\s+EXISTS\s+)?(\S+)/i
+      /^CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:IF\s+NOT\s+EXISTS\s+)?(\S+)/i,
     );
     if (indexMatch) {
-      drops.push(`DROP INDEX IF EXISTS ${indexMatch[1].replace(/"/g, "")};`);
+      drops.push(`DROP INDEX IF EXISTS ${indexMatch[1].replace(/"/g, '')};`);
       continue;
     }
 
     const createMvwMatch: RegExpMatchArray | null = firstLine.match(
-      /^CREATE\s+MATERIALIZED\s+VIEW\s+(?:IF\s+NOT\s+EXISTS\s+)?(\S+)/i
+      /^CREATE\s+MATERIALIZED\s+VIEW\s+(?:IF\s+NOT\s+EXISTS\s+)?(\S+)/i,
     );
     if (createMvwMatch) {
-      const viewName = createMvwMatch[1].replace(/"/g, "");
+      const viewName = createMvwMatch[1].replace(/"/g, '');
       drops.push(`DROP MATERIALIZED VIEW IF EXISTS ${viewName} CASCADE;`);
       continue;
     }
@@ -205,27 +206,27 @@ async function showStatus(db: SQL): Promise<void> {
   console.log(`Migration status for creditamos\n`);
 
   if (applied.size === 0) {
-    console.log("No migrations applied yet.\n");
+    console.log('No migrations applied yet.\n');
   } else {
-    console.log("Applied migrations:");
+    console.log('Applied migrations:');
     for (const [version, row] of applied) {
       const file: MigrationFile | undefined = migrations.find((m) => m.timestamp === version);
       const checksumOk: boolean = file ? validateChecksum(file, row) : false;
-      const status = file ? (checksumOk ? "ok" : "CHECKSUM MISMATCH") : "FILE MISSING";
+      const status = file ? (checksumOk ? 'ok' : 'CHECKSUM MISMATCH') : 'FILE MISSING';
       console.log(
-        `  ${version}  ${row.filename}  ${status}  (${row.execution_ms}ms, ${row.applied_at.toISOString()})`
+        `  ${version}  ${row.filename}  ${status}  (${row.execution_ms}ms, ${row.applied_at.toISOString()})`,
       );
     }
-    console.log("");
+    console.log('');
   }
 
   const appliedVersions: Set<string> = new Set<string>(applied.keys());
   const pending: MigrationFile[] = migrations.filter((m) => !appliedVersions.has(m.timestamp));
 
   if (pending.length === 0) {
-    console.log("All migrations applied.");
+    console.log('All migrations applied.');
   } else {
-    console.log("Pending migrations:");
+    console.log('Pending migrations:');
     for (const m of pending) {
       console.log(`  ${m.timestamp}  ${m.filename}`);
     }
@@ -233,18 +234,18 @@ async function showStatus(db: SQL): Promise<void> {
 }
 
 async function runReset(db: SQL): Promise<void> {
-  console.log("Rolling back all migrations...\n");
+  console.log('Rolling back all migrations...\n');
 
   await ensureMigrationTable(db);
   const applied: Map<string, AppliedMigration> = await getAppliedMigrations(db);
   const migrations: MigrationFile[] = await loadMigrationFiles();
 
   const toRollback: AppliedMigration[] = Array.from(applied.values()).sort((a, b) =>
-    b.version.localeCompare(a.version)
+    b.version.localeCompare(a.version),
   );
 
   if (toRollback.length === 0) {
-    console.log("Nothing to rollback.");
+    console.log('Nothing to rollback.');
     return;
   }
 
@@ -259,7 +260,7 @@ async function runReset(db: SQL): Promise<void> {
 
     const reversed: string[] | null = reverseSql(file.sql);
     if (!reversed) {
-      console.log("SKIPPED (cannot auto-reverse)");
+      console.log('SKIPPED (cannot auto-reverse)');
       continue;
     }
 
@@ -270,17 +271,21 @@ async function runReset(db: SQL): Promise<void> {
         }
         await tx`DELETE FROM schema_migrations WHERE version = ${row.version}`;
       });
-      console.log("done");
-    } catch (error: any) {
-      console.log(`FAILED (${error.message})`);
+      console.log('done');
+    } catch (error: unknown) {
+      if (error instanceof Error) {
+        console.log(`FAILED (${error.message})`);
+      } else {
+        console.log('FAILED (Unknown error)');
+      }
     }
   }
 
-  console.log("\nRollback complete.");
+  console.log('\nRollback complete.');
 }
 
 async function runFresh(db: SQL): Promise<void> {
-  console.log("Dropping all tables and re-running migrations...\n");
+  console.log('Dropping all tables and re-running migrations...\n');
 
   await db.unsafe(`
     DO $$ DECLARE
@@ -298,8 +303,8 @@ async function runFresh(db: SQL): Promise<void> {
     END $$;
   `);
 
-  console.log("All tables/views/materialized views dropped.\n");
-  console.log("Running all migrations...\n");
+  console.log('All tables/views/materialized views dropped.\n');
+  console.log('Running all migrations...\n');
 
   await ensureMigrationTable(db);
   const migrations: MigrationFile[] = await loadMigrationFiles();
@@ -311,10 +316,10 @@ async function runFresh(db: SQL): Promise<void> {
       console.log(`done (${ms}ms)`);
     } catch (error: unknown) {
       if (error instanceof Error) {
-        console.log("FAILED");
+        console.log('FAILED');
         console.error(`  ${error.message}`);
       } else {
-        console.log("FAILED");
+        console.log('FAILED');
         console.error(`  Unknown error occurred`);
       }
       process.exit(1);
@@ -344,7 +349,7 @@ Example:
 async function acquireLock(db: SQL): Promise<void> {
   const [{ locked }] = await db`SELECT pg_try_advisory_lock(${LOCK_KEY}) AS locked`;
   if (!locked) {
-    throw new Error("Could not acquire advisory lock. Another migration is running.");
+    throw new Error('Could not acquire advisory lock. Another migration is running.');
   }
 }
 
@@ -355,13 +360,15 @@ async function releaseLock(db: SQL): Promise<void> {
 async function runCreate(args: string[]): Promise<void> {
   const name: string | undefined = args[0];
   if (!name) {
-    console.error("Usage: bun run migrate:make <name> [--table=<table>]");
+    console.error('Usage: bun run migrate:make <name> [--table=<table>]');
     process.exit(1);
   }
 
   if (!/^[a-z0-9_]+$/.test(name)) {
     console.error(`Invalid migration name: ${name}`);
-    console.error("Use only lowercase letters, numbers and underscores (e.g. create_suppliers_table).");
+    console.error(
+      'Use only lowercase letters, numbers and underscores (e.g. create_suppliers_table).',
+    );
     process.exit(1);
   }
 
@@ -377,8 +384,8 @@ async function runCreate(args: string[]): Promise<void> {
     // file does not exist — ok to create
   }
 
-  const tableArg: string | undefined = args.find((a) => a.startsWith("--table="));
-  const table: string | undefined = tableArg?.split("=")[1]?.trim() || "";
+  const tableArg: string | undefined = args.find((a) => a.startsWith('--table='));
+  const table: string | undefined = tableArg?.split('=')[1]?.trim() || '';
 
   if (!/^[a-z0-9_]+$/.test(table)) {
     console.error(`Invalid --table value: ${table}`);
@@ -386,7 +393,7 @@ async function runCreate(args: string[]): Promise<void> {
   }
 
   const inferredTable: string | undefined = name.match(/^create_(.+)_table$/)?.[1]?.toLowerCase();
-  const target: string = table || inferredTable || "";
+  const target: string = table || inferredTable || '';
 
   let sql: string = `-- Migration: ${name}\n\n`;
   if (target) {
@@ -397,40 +404,40 @@ async function runCreate(args: string[]): Promise<void> {
       `    updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP`,
       `);`,
       ``,
-    ].join("\n");
+    ].join('\n');
   }
 
-  await writeFile(filePath, sql, "utf-8");
+  await writeFile(filePath, sql, 'utf-8');
   console.log(`Created migration: migrations/${filename}`);
 }
 
 async function main(): Promise<void> {
-  const command: string = process.argv[2] || "migrate";
+  const command: string = process.argv[2] || 'migrate';
   const args: string[] = process.argv.slice(3);
-  const dryRun: boolean = process.argv.includes("--dry-run");
+  const dryRun: boolean = process.argv.includes('--dry-run');
 
-  if (command === "help" || process.argv.includes("--help") || process.argv.includes("-h")) {
+  if (command === 'help' || process.argv.includes('--help') || process.argv.includes('-h')) {
     console.log(usage);
     return;
   }
 
-  if (command === "create") {
+  if (command === 'create') {
     await runCreate(args);
     return;
   }
 
   const db: SQL = new SQL({
-    hostname: process.env.DB_HOST || "localhost",
-    port: parseInt(process.env.DB_PORT || "5432", 10),
-    database: process.env.DB_NAME || "creditamos",
-    username: process.env.DB_USER || "postgres",
-    password: process.env.DB_PASSWORD || "postgres",
+    hostname: process.env.DB_HOST || 'localhost',
+    port: parseInt(process.env.DB_PORT || '5432', 10),
+    database: process.env.DB_NAME || 'creditamos',
+    username: process.env.DB_USER || 'postgres',
+    password: process.env.DB_PASSWORD || 'postgres',
     max: 1,
   });
 
   try {
     const testRow = await db`SELECT 1 AS ok`;
-    if (!testRow[0]?.ok) throw new Error("Connection test failed");
+    if (!testRow[0]?.ok) throw new Error('Connection test failed');
     console.log(`Connected to ${db.options.hostname}:${db.options.port}/${db.options.database}`);
   } catch (error: unknown) {
     if (error instanceof Error) {
@@ -444,16 +451,16 @@ async function main(): Promise<void> {
   let locked = false;
 
   try {
-    if (command !== "status" || !dryRun) {
+    if (command !== 'status' || !dryRun) {
       await acquireLock(db);
       locked = true;
     }
 
-    if (command === "status") {
+    if (command === 'status') {
       await showStatus(db);
-    } else if (command === "reset") {
+    } else if (command === 'reset') {
       await runReset(db);
-    } else if (command === "fresh") {
+    } else if (command === 'fresh') {
       await runFresh(db);
     } else {
       await ensureMigrationTable(db);
@@ -461,7 +468,7 @@ async function main(): Promise<void> {
       const migrations: MigrationFile[] = await loadMigrationFiles();
 
       console.log(
-        `Found ${migrations.length} migration file(s), ${applied.size} already applied\n`
+        `Found ${migrations.length} migration file(s), ${applied.size} already applied\n`,
       );
 
       const pending: MigrationFile[] = [];
@@ -474,23 +481,23 @@ async function main(): Promise<void> {
           console.error(`  expected: ${m.checksum}`);
           console.error(`  got:      ${existing.checksum}`);
           console.error(
-            "  This migration was modified after being applied. Manual intervention required."
+            '  This migration was modified after being applied. Manual intervention required.',
           );
           process.exit(1);
         }
       }
 
       if (pending.length === 0) {
-        console.log("Database is up to date.");
+        console.log('Database is up to date.');
       } else {
-        console.log("Pending migrations:");
+        console.log('Pending migrations:');
         for (const m of pending) {
           console.log(`  - ${m.filename}`);
         }
-        console.log("");
+        console.log('');
 
         if (dryRun) {
-          console.log("Dry run — no changes applied.");
+          console.log('Dry run — no changes applied.');
         } else {
           let count = 0;
           for (const migration of pending) {
@@ -500,7 +507,7 @@ async function main(): Promise<void> {
               console.log(`done (${ms}ms)`);
               count++;
             } catch (error: unknown) {
-              console.log("FAILED");
+              console.log('FAILED');
               if (error instanceof Error) {
                 console.error(`\n  Error in ${migration.filename}:`);
                 console.error(`  ${error.message}`);
@@ -508,7 +515,7 @@ async function main(): Promise<void> {
                 console.error(`\n  Error in ${migration.filename}:`);
                 console.error(`  Unknown error occurred`);
               }
-              console.error("\nMigration stopped. Fix the error and re-run.");
+              console.error('\nMigration stopped. Fix the error and re-run.');
               process.exit(1);
             }
           }

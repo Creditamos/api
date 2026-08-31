@@ -1,6 +1,6 @@
-import { Entity, PrimaryKey, Property, ManyToOne } from '@mikro-orm/decorators/legacy';
+import { Entity, ManyToOne, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
 import { randomUUIDv7 } from 'bun';
-import { Supplier } from './supplier.entity';
+import { Supplier } from '../suppliers/supplier.entity';
 
 interface ProductProps {
   supplier: Supplier;
@@ -28,7 +28,7 @@ export class Product {
   @Property({ type: 'timestamptz', defaultRaw: 'CURRENT_TIMESTAMP' })
   public createdAt: Date = new Date();
 
-  private constructor() { }
+  private constructor() {}
 
   public static create(props: ProductProps): Product {
     const product: Product = new this();

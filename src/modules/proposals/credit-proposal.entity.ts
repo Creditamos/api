@@ -1,9 +1,9 @@
-import { Entity, PrimaryKey, Property, ManyToOne } from '@mikro-orm/decorators/legacy';
+import { Entity, ManyToOne, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
 import { randomUUIDv7 } from 'bun';
-import { Client } from './client.entity';
-import { Product } from './product.entity';
-import { Operator } from './operator.entity';
-import { Money } from '../value-objects/money.vo';
+import { Money } from '../../value-objects/money.vo';
+import { Client } from '../clients/client.entity';
+import { Operator } from '../operators/operator.entity';
+import { Product } from '../products/product.entity';
 
 interface CreditProposalProps {
   client: Client;
@@ -39,7 +39,7 @@ export class CreditProposal {
   @Property({ type: 'timestamptz', defaultRaw: 'CURRENT_TIMESTAMP' })
   public updatedAt: Date = new Date();
 
-  private constructor() { }
+  private constructor() {}
 
   public static create(props: CreditProposalProps): CreditProposal {
     const proposal: CreditProposal = new this();

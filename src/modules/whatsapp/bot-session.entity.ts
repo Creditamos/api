@@ -33,7 +33,7 @@ export class BotSession {
   @Property({ type: 'timestamptz', defaultRaw: 'CURRENT_TIMESTAMP' })
   public updatedAt: Date = new Date();
 
-  private constructor() { }
+  private constructor() {}
 
   public static create(props: BotSessionProps): BotSession {
     const session: BotSession = new this();

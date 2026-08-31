@@ -1,7 +1,7 @@
-import { Injectable } from '@nestjs/common';
-import { EntityRepository } from '@mikro-orm/core';
+import type { EntityRepository } from '@mikro-orm/core';
 import { InjectRepository } from '@mikro-orm/nestjs';
-import { Product } from '../../entities/product.entity';
+import { Injectable } from '@nestjs/common';
+import { Product } from './product.entity';
 
 export interface ProductListItem {
   id: string;
@@ -14,9 +14,7 @@ export interface ProductListItem {
 
 @Injectable()
 export class ProductsService {
-  public constructor(
-    @InjectRepository(Product) private readonly repo: EntityRepository<Product>,
-  ) {}
+  public constructor(@InjectRepository(Product) private readonly repo: EntityRepository<Product>) {}
 
   async findAll(): Promise<ProductListItem[]> {
     const products = await this.repo.find({ isActive: true }, { populate: ['supplier'] });

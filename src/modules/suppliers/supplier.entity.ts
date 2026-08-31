@@ -23,7 +23,7 @@ export class Supplier {
   @Property({ type: 'timestamptz', defaultRaw: 'CURRENT_TIMESTAMP' })
   public createdAt: Date = new Date();
 
-  private constructor() { }
+  private constructor() {}
 
   public static create(props: SupplierProps): Supplier {
     const supplier: Supplier = new this();

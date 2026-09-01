@@ -1,4 +1,4 @@
-import { Entity, ManyToOne, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
+import { Entity, ManyToOne, PrimaryKey, Property } from '@mikro-orm/decorators/es';
 import { randomUUIDv7 } from 'bun';
 import { Supplier } from '../suppliers/supplier.entity';
 
@@ -16,13 +16,13 @@ export class Product {
   @ManyToOne(() => Supplier, { joinColumn: 'supplier_id' })
   public supplier!: Supplier;
 
-  @Property({ length: 100 })
+  @Property({ type: 'string', length: 100 })
   public name!: string;
 
-  @Property({ length: 20 })
+  @Property({ type: 'string', length: 20 })
   public clientType!: string;
 
-  @Property({ default: true })
+  @Property({ type: 'boolean', default: true })
   public isActive: boolean = true;
 
   @Property({ type: 'timestamptz', defaultRaw: 'CURRENT_TIMESTAMP' })

@@ -1,4 +1,4 @@
-import { Entity, ManyToOne, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
+import { Entity, ManyToOne, PrimaryKey, Property } from '@mikro-orm/decorators/es';
 import { randomUUIDv7 } from 'bun';
 import { Supplier } from '../suppliers/supplier.entity';
 
@@ -20,25 +20,25 @@ export class Operator {
   @ManyToOne(() => Supplier, { joinColumn: 'supplier_id' })
   public supplier!: Supplier;
 
-  @Property({ length: 255 })
+  @Property({ type: 'string', length: 255 })
   public fullName!: string;
 
-  @Property({ length: 14, unique: true })
+  @Property({ type: 'string', length: 14, unique: true })
   public documentNumber!: string;
 
-  @Property({ length: 20, nullable: true })
+  @Property({ type: 'string', length: 20, nullable: true })
   public identityDocument?: string;
 
   @Property({ type: 'date', nullable: true })
   public birthDate?: Date;
 
-  @Property({ length: 20, nullable: true })
+  @Property({ type: 'string', length: 20, nullable: true })
   public phone?: string;
 
-  @Property({ length: 255, nullable: true, unique: true })
+  @Property({ type: 'string', length: 255, nullable: true, unique: true })
   public email?: string;
 
-  @Property({ default: true })
+  @Property({ type: 'boolean', default: true })
   public isActive: boolean = true;
 
   @Property({ type: 'timestamptz', defaultRaw: 'CURRENT_TIMESTAMP' })

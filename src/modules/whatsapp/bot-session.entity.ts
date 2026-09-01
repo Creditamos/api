@@ -1,4 +1,4 @@
-import { Entity, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
+import { Entity, PrimaryKey, Property } from '@mikro-orm/decorators/es';
 import { randomUUIDv7 } from 'bun';
 
 export type BotStep = 'IDLE' | 'WAITING_DOCUMENT' | 'WAITING_AMOUNT';
@@ -15,13 +15,13 @@ export class BotSession {
   @PrimaryKey({ type: 'uuid' })
   public id: string = randomUUIDv7();
 
-  @Property({ length: 20, unique: true })
+  @Property({ type: 'string', length: 20, unique: true })
   public phone!: string;
 
-  @Property({ length: 18, nullable: true })
+  @Property({ type: 'string', length: 18, nullable: true })
   public documentNumber?: string;
 
-  @Property({ length: 20 })
+  @Property({ type: 'string', length: 20 })
   public currentStep: BotStep = 'IDLE';
 
   @Property({ type: 'timestamptz' })

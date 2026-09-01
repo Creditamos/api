@@ -1,4 +1,4 @@
-import { Entity, ManyToOne, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
+import { Entity, ManyToOne, PrimaryKey, Property } from '@mikro-orm/decorators/es';
 import { randomUUIDv7 } from 'bun';
 
 interface ClientProps {
@@ -21,25 +21,25 @@ export class Client {
   @ManyToOne(() => Client, { joinColumn: 'master_agent_id', nullable: true })
   public masterAgent?: Client;
 
-  @Property({ length: 50 })
+  @Property({ type: 'string', length: 50 })
   public category!: string;
 
-  @Property({ length: 50, nullable: true })
+  @Property({ type: 'string', length: 50, nullable: true })
   public subcategory?: string;
 
-  @Property({ length: 20 })
+  @Property({ type: 'string', length: 20 })
   public personType!: string;
 
-  @Property({ length: 18, unique: true })
+  @Property({ type: 'string', length: 18, unique: true })
   public documentNumber!: string;
 
-  @Property({ length: 255 })
+  @Property({ type: 'string', length: 255 })
   public name!: string;
 
-  @Property({ length: 20, nullable: true })
+  @Property({ type: 'string', length: 20, nullable: true })
   public phone?: string;
 
-  @Property({ default: true })
+  @Property({ type: 'boolean', default: true })
   public isActive: boolean = true;
 
   @Property({ type: 'timestamptz', defaultRaw: 'CURRENT_TIMESTAMP' })

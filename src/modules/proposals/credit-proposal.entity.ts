@@ -1,4 +1,4 @@
-import { Entity, ManyToOne, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
+import { Entity, ManyToOne, PrimaryKey, Property } from '@mikro-orm/decorators/es';
 import { randomUUIDv7 } from 'bun';
 import { Money } from '../../value-objects/money.vo';
 import { Client } from '../clients/client.entity';
@@ -30,7 +30,7 @@ export class CreditProposal {
   @Property({ type: 'decimal', precision: 15, scale: 2 })
   public requestedAmount!: string;
 
-  @Property({ length: 50, default: 'PENDING' })
+  @Property({ type: 'string', length: 50, default: 'PENDING' })
   public status: string = 'PENDING';
 
   @Property({ type: 'timestamptz', defaultRaw: 'CURRENT_TIMESTAMP' })

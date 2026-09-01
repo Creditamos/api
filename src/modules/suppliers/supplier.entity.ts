@@ -1,4 +1,4 @@
-import { Entity, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
+import { Entity, PrimaryKey, Property } from '@mikro-orm/decorators/es';
 import { randomUUIDv7 } from 'bun';
 
 interface SupplierProps {
@@ -11,13 +11,13 @@ export class Supplier {
   @PrimaryKey({ type: 'uuid' })
   public id: string = randomUUIDv7();
 
-  @Property({ length: 100 })
+  @Property({ type: 'string', length: 100 })
   public name!: string;
 
-  @Property({ length: 50 })
+  @Property({ type: 'string', length: 50 })
   public category!: string;
 
-  @Property({ default: true })
+  @Property({ type: 'boolean', default: true })
   public isActive: boolean = true;
 
   @Property({ type: 'timestamptz', defaultRaw: 'CURRENT_TIMESTAMP' })

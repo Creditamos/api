@@ -11,19 +11,19 @@ export class ClientsService {
     private readonly em: EntityManager,
   ) {}
 
-  async findAll(): Promise<Client[]> {
+  public async findAll(): Promise<Client[]> {
     return this.repo.find({ isActive: true });
   }
 
-  async findByDocument(documentNumber: string): Promise<Client | null> {
+  public async findByDocument(documentNumber: string): Promise<Client | null> {
     return this.repo.findOne({ documentNumber, isActive: true });
   }
 
-  async findOne(id: string): Promise<Client | null> {
+  public async findOne(id: string): Promise<Client | null> {
     return this.repo.findOne({ id });
   }
 
-  async create(data: {
+  public async create(data: {
     headquarters_id?: string;
     master_agent_id?: string;
     category: string;
@@ -56,7 +56,7 @@ export class ClientsService {
     return client;
   }
 
-  async update(
+  public async update(
     id: string,
     data: Partial<{
       headquarters_id: string;
@@ -95,7 +95,7 @@ export class ClientsService {
     return client;
   }
 
-  async deactivate(id: string): Promise<boolean> {
+  public async deactivate(id: string): Promise<boolean> {
     const client = await this.repo.findOne({ id });
     if (!client) return false;
     client.isActive = false;
@@ -103,7 +103,7 @@ export class ClientsService {
     return true;
   }
 
-  async getNetwork(): Promise<
+  public async getNetwork(): Promise<
     {
       client_id: string;
       client_name: string;

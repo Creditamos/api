@@ -1,8 +1,17 @@
 import { Body, Controller, Logger, Post } from '@nestjs/common';
+import { SkipThrottle } from '@nestjs/throttler';
+import { IsPublic } from '../../../common/decorators/public.decorator';
+import type { MessageQueueService } from '../../queue/message-queue.service';
+import type {
+  EvolutionPayloadAdapter,
+  ParsedInboundMessage,
+} from '../adapters/evolution-payload.adapter';
 import type { WhatsappEventDto } from '../dto/whatsapp-event.dto';
 import type { EvolutionManagerService } from '../services/evolution-manager.service';
 import type { ConnectionStatus, WhatsappStateService } from '../services/whatsapp-state.service';
 
+@IsPublic()
+@SkipThrottle()
 @Controller('whatsapp/events')
 export class WhatsappEventsController {
   private readonly logger: Logger = new Logger(WhatsappEventsController.name);
@@ -10,13 +19,17 @@ export class WhatsappEventsController {
   public constructor(
     private readonly whatsappStateService: WhatsappStateService,
     private readonly evolutionManagerService: EvolutionManagerService,
+    private readonly evolutionPayloadAdapter: EvolutionPayloadAdapter,
+    private readonly messageQueueService: MessageQueueService,
   ) {}
 
   @Post()
   public async receiveEvent(@Body() payload: WhatsappEventDto): Promise<{ received: boolean }> {
     const event: string = (payload.event ?? '').toLowerCase();
 
-    if (event.includes('qrcode')) {
+    if (event.includes('messages.upsert') || event.includes('message.upsert')) {
+      await this.handleIncomingMessage(payload.data);
+    } else if (event.includes('qrcode')) {
       await this.handleQrcodeEvent(payload.data);
     } else if (event.includes('connection')) {
       this.handleConnectionEvent(payload.data);
@@ -25,6 +38,40 @@ export class WhatsappEventsController {
     }
 
     return { received: true };
+  }
+
+  private async handleIncomingMessage(data?: Record<string, unknown>): Promise<void> {
+    if (!data) {
+      this.logger.warn('MESSAGES_UPSERT event received without data');
+      return;
+    }
+
+    const parsed: ParsedInboundMessage | null = this.evolutionPayloadAdapter.parse(data);
+
+    if (!parsed) {
+      this.logger.warn('MESSAGES_UPSERT event received without a parsable message');
+      return;
+    }
+
+    if (parsed.fromMe) {
+      return;
+    }
+
+    if (parsed.isGroup) {
+      this.logger.log(`Ignoring group message from ${parsed.phone}`);
+      return;
+    }
+
+    if (!parsed.hasText) {
+      this.logger.log(`Ignoring non-text message from ${parsed.phone}`);
+      return;
+    }
+
+    await this.messageQueueService.addMessage({
+      phone: parsed.phone,
+      message: parsed.message,
+      externalId: parsed.messageId,
+    });
   }
 
   private async handleQrcodeEvent(data?: Record<string, unknown>): Promise<void> {

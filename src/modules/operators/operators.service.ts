@@ -19,7 +19,7 @@ export class OperatorsService {
     @InjectRepository(Operator) private readonly repo: EntityRepository<Operator>,
   ) {}
 
-  async findAll(): Promise<OperatorListItem[]> {
+  public async findAll(): Promise<OperatorListItem[]> {
     const operators = await this.repo.find({ isActive: true }, { populate: ['supplier'] });
 
     return operators.map((operator) => ({

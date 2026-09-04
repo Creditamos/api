@@ -33,7 +33,7 @@ export class ProposalsController {
   }
 
   @Get(':id')
-  async findOne(@Param('id') id: string) {
+  public async findOne(@Param('id') id: string) {
     const proposal = await this.proposalsService.findOne(id);
     if (!proposal) {
       throw new HttpException('Proposal not found', HttpStatus.NOT_FOUND);
@@ -47,7 +47,7 @@ export class ProposalsController {
   }
 
   @Put(':id/status')
-  async updateStatus(@Param('id') id: string, @Body() updateStatusDto: UpdateProposalStatusDto) {
+  public async updateStatus(@Param('id') id: string, @Body() updateStatusDto: UpdateProposalStatusDto) {
     const proposal = await this.proposalsService.updateStatus(id, updateStatusDto.status);
     if (!proposal) {
       throw new HttpException('Proposal not found', HttpStatus.NOT_FOUND);
@@ -56,7 +56,7 @@ export class ProposalsController {
   }
 
   @Delete(':id')
-  async delete(@Param('id') id: string) {
+  public async delete(@Param('id') id: string) {
     const success = await this.proposalsService.delete(id);
     if (!success) {
       throw new HttpException('Proposal not found', HttpStatus.NOT_FOUND);

@@ -13,5 +13,6 @@ import { WebhooksService } from './webhooks.service';
   imports: [MikroOrmModule.forFeature([BotSession, Client, CreditProposal, Product])],
   controllers: [WebhooksController],
   providers: [WebhooksService, WebhookAuthGuard, WhatsappProvider],
+  exports: [WebhooksService, WhatsappProvider],
 })
 export class WebhooksModule {}

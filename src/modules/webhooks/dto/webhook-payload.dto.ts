@@ -1,5 +1,5 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { IsString, MaxLength, MinLength } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 
 export class WebhookPayloadDto {
   @ApiProperty({ maxLength: 20, example: '5511999990000' })
@@ -13,6 +13,12 @@ export class WebhookPayloadDto {
   @MinLength(1)
   @MaxLength(500)
   public message!: string;
+
+  @ApiPropertyOptional({ maxLength: 64, example: '3EB0C8203A' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  public externalId?: string;
 }
 
 export interface WebhookResponse {

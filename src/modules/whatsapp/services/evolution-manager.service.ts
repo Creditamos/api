@@ -104,7 +104,7 @@ export class EvolutionManagerService implements OnModuleInit {
       webhook: {
         url: this.eventsWebhookUrl,
         byEvents: true,
-        events: ['qrcode.updated', 'connection.update'],
+        events: ['qrcode.updated', 'connection.update', 'messages.upsert'],
       },
     };
 

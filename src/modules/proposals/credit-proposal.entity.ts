@@ -11,6 +11,7 @@ interface CreditProposalProps {
   requestedAmount: Money;
   status?: string;
   operator?: Operator;
+  externalKey?: string;
 }
 
 @Entity({ tableName: 'credit_proposals' })
@@ -33,6 +34,9 @@ export class CreditProposal {
   @Property({ type: 'string', length: 50, default: 'PENDING' })
   public status: string = 'PENDING';
 
+  @Property({ type: 'string', length: 64, nullable: true, unique: true })
+  public externalKey?: string;
+
   @Property({ type: 'timestamptz', defaultRaw: 'CURRENT_TIMESTAMP' })
   public createdAt: Date = new Date();
 
@@ -49,6 +53,7 @@ export class CreditProposal {
     proposal.requestedAmount = props.requestedAmount.toString();
     proposal.status = props.status ?? 'PENDING';
     proposal.operator = props.operator;
+    proposal.externalKey = props.externalKey;
 
     return proposal;
   }

@@ -18,17 +18,17 @@ export class ClientsController {
   public constructor(private readonly clientsService: ClientsService) {}
 
   @Get()
-  findAll() {
+  public findAll() {
     return this.clientsService.findAll();
   }
 
   @Get('network')
-  getNetwork() {
+  public getNetwork() {
     return this.clientsService.getNetwork();
   }
 
   @Get('document/:documentNumber')
-  async findByDocument(@Param('documentNumber') documentNumber: string) {
+  public async findByDocument(@Param('documentNumber') documentNumber: string) {
     const client = await this.clientsService.findByDocument(documentNumber);
     if (!client) {
       throw new HttpException('Client not found', HttpStatus.NOT_FOUND);
@@ -37,7 +37,7 @@ export class ClientsController {
   }
 
   @Get(':id')
-  async findOne(@Param('id') id: string) {
+  public async findOne(@Param('id') id: string) {
     const client = await this.clientsService.findOne(id);
     if (!client) {
       throw new HttpException('Client not found', HttpStatus.NOT_FOUND);
@@ -51,7 +51,7 @@ export class ClientsController {
   }
 
   @Put(':id')
-  async update(@Param('id') id: string, @Body() updateClientDto: UpdateClientDto) {
+  public async update(@Param('id') id: string, @Body() updateClientDto: UpdateClientDto) {
     const client = await this.clientsService.update(id, updateClientDto);
     if (!client) {
       throw new HttpException('Client not found', HttpStatus.NOT_FOUND);
@@ -60,7 +60,7 @@ export class ClientsController {
   }
 
   @Delete(':id')
-  async deactivate(@Param('id') id: string) {
+  public async deactivate(@Param('id') id: string) {
     const success = await this.clientsService.deactivate(id);
     if (!success) {
       throw new HttpException('Client not found', HttpStatus.NOT_FOUND);

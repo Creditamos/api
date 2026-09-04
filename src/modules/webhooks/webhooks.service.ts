@@ -39,6 +39,16 @@ export class WebhooksService {
       });
     }
 
+    if (this.isCancelCommand(payload.message)) {
+      session.reset();
+      await this.em.persist(session).flush();
+
+      return this.respond(payload.phone, 'Session reset. Send your CPF or CNPJ to start over.', {
+        phone: session.phone,
+        step: session.currentStep,
+      });
+    }
+
     switch (session.currentStep) {
       case 'IDLE':
         return this.handleDocument(session, payload.phone, payload.message);
@@ -69,15 +79,18 @@ export class WebhooksService {
       throw error;
     }
 
-    const client: Client | null = await this.clientRepo.findOne({
-      documentNumber: document.toString(),
-      isActive: true,
-    });
+    const client: Client | null = await this.clientRepo.findOne(
+      {
+        documentNumber: document.toString(),
+        isActive: true,
+      },
+      { populate: ['headquarters'] },
+    );
 
     if (!client) {
       return this.respond(
         phone,
-        'No client was found for the document you sent. Please try again.',
+        'No client was found for the document you sent. Check the number and try again, or type "0" to start over.',
       );
     }
 
@@ -85,12 +98,15 @@ export class WebhooksService {
     session.setCurrentStep('WAITING_AMOUNT');
     await this.em.persist(session).flush();
 
+    const company: string = client.headquarters?.name ?? client.name;
+
     return this.respond(
       phone,
-      `Hello ${client.name}. Your pre-approved limit is R$ ${PRE_APPROVED_LIMIT}. How much would you like to request?`,
+      `Hello ${client.name} from ${company}. Your pre-approved limit is R$ ${PRE_APPROVED_LIMIT}. How much would you like to request? (or type "0" to cancel)`,
       {
         clientId: client.id,
         clientName: client.name,
+        company,
         preApprovedLimit: PRE_APPROVED_LIMIT,
         step: session.currentStep,
       },
@@ -107,9 +123,16 @@ export class WebhooksService {
       money = this.parseAmount(message);
     } catch (error) {
       if (error instanceof InvalidMoneyException) {
+        if (this.looksLikeDocument(message)) {
+          return this.respond(
+            phone,
+            'The doc moment is over. Send the credit amount you want, or type "0" to start over.',
+          );
+        }
+
         return this.respond(
           phone,
-          'The amount you sent is invalid. Please send a valid monetary value.',
+          'The amount you sent is invalid. Send a valid monetary value, e.g. 2500 or 12.500,00, or type "0" to start over.',
         );
       }
       throw error;
@@ -157,6 +180,22 @@ export class WebhooksService {
   ): Promise<WebhookResponse> {
     await this.whatsappProvider.sendMessage(phone, message);
     return { message, ...(data ? { data } : {}) };
+  }
+
+  private isCancelCommand(message: string): boolean {
+    const normalized: string = message.trim().toLowerCase();
+    return (
+      normalized === '0' ||
+      normalized === 'sair' ||
+      normalized === 'cancelar' ||
+      normalized === 'reiniciar' ||
+      normalized === 'menu'
+    );
+  }
+
+  private looksLikeDocument(message: string): boolean {
+    const digits: string = message.replace(/\D/g, '');
+    return digits.length === 11 || digits.length === 14;
   }
 
   private parseAmount(message: string): Money {

@@ -16,7 +16,7 @@ export interface ProductListItem {
 export class ProductsService {
   public constructor(@InjectRepository(Product) private readonly repo: EntityRepository<Product>) {}
 
-  async findAll(): Promise<ProductListItem[]> {
+  public async findAll(): Promise<ProductListItem[]> {
     const products = await this.repo.find({ isActive: true }, { populate: ['supplier'] });
 
     return products.map((product) => ({

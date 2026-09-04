@@ -18,23 +18,23 @@ export class ProposalsService {
     private readonly em: EntityManager,
   ) {}
 
-  async findAll(): Promise<CreditProposal[]> {
+  public async findAll(): Promise<CreditProposal[]> {
     return this.repo.find({}, { populate: ['client', 'product', 'operator'] });
   }
 
-  async findByClientId(clientId: string): Promise<CreditProposal[]> {
+  public async findByClientId(clientId: string): Promise<CreditProposal[]> {
     return this.repo.find({ client: clientId }, { populate: ['product', 'operator'] });
   }
 
-  async findByStatus(status: string): Promise<CreditProposal[]> {
+  public async findByStatus(status: string): Promise<CreditProposal[]> {
     return this.repo.find({ status }, { populate: ['client', 'product', 'operator'] });
   }
 
-  async findOne(id: string): Promise<CreditProposal | null> {
+  public async findOne(id: string): Promise<CreditProposal | null> {
     return this.repo.findOne({ id }, { populate: ['client', 'product', 'operator'] });
   }
 
-  async create(data: {
+  public async create(data: {
     client_document: string;
     product_id: string;
     operator_id?: string;
@@ -68,7 +68,7 @@ export class ProposalsService {
     return proposal;
   }
 
-  async updateStatus(id: string, status: string): Promise<CreditProposal | null> {
+  public async updateStatus(id: string, status: string): Promise<CreditProposal | null> {
     const proposal = await this.repo.findOne({ id });
     if (!proposal) return null;
     proposal.status = status;
@@ -77,7 +77,7 @@ export class ProposalsService {
     return proposal;
   }
 
-  async delete(id: string): Promise<boolean> {
+  public async delete(id: string): Promise<boolean> {
     const proposal = await this.repo.findOne({ id });
     if (!proposal) return false;
     await this.em.remove(proposal).flush();

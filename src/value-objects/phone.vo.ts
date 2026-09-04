@@ -71,6 +71,46 @@ export class Phone {
     return this._digits === other._digits;
   }
 
+  public matches(other: Phone): boolean {
+    return Phone.matches(this._digits, other._digits);
+  }
+
+  public static canonical(input: string): string {
+    let digits: string = input.replace(/\D/g, '');
+
+    if (digits.length >= 12 && digits.startsWith(Phone.BRAZIL_COUNTRY_CODE)) {
+      digits = digits.slice(Phone.BRAZIL_COUNTRY_CODE.length);
+    }
+
+    return digits.replace(/^0+/, '');
+  }
+
+  public static matches(a: string | undefined | null, b: string | undefined | null): boolean {
+    if (!a || !b) {
+      return false;
+    }
+
+    const canonicalA: string = Phone.canonical(a);
+    const canonicalB: string = Phone.canonical(b);
+
+    if (canonicalA.length === 0 || canonicalB.length === 0) {
+      return false;
+    }
+
+    if (canonicalA === canonicalB) {
+      return true;
+    }
+
+    const shortest: string = canonicalA.length <= canonicalB.length ? canonicalA : canonicalB;
+    const longest: string = canonicalA.length <= canonicalB.length ? canonicalB : canonicalA;
+
+    if (shortest.length < Phone.MIN_DIGITS) {
+      return false;
+    }
+
+    return longest.endsWith(shortest);
+  }
+
   public toString(): string {
     return this._digits;
   }

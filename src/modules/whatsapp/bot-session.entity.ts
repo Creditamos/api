@@ -65,6 +65,13 @@ export class BotSession {
     return this.expiresAt.getTime() <= Date.now();
   }
 
+  public reset(): void {
+    this.documentNumber = undefined;
+    this.currentStep = 'IDLE';
+    this.expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+    this.touch();
+  }
+
   private touch(): void {
     this.updatedAt = new Date();
   }

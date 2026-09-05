@@ -44,8 +44,8 @@ export class HttpExceptionFilter implements ExceptionFilter {
   private formatValidationErrors(messages: string[]): Record<string, string[]> {
     const errors: Record<string, string[]> = {};
     for (const msg of messages) {
-      const match = msg.match(/^(\w+)\s/);
-      const field = match ? match[1] : 'field';
+      const match: RegExpMatchArray | null = msg.match(/^(\w+)\s/);
+      const field: string = match ? match[1] : 'field';
       if (!errors[field]) errors[field] = [];
       errors[field].push(msg);
     }

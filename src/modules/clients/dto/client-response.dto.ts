@@ -1,4 +1,4 @@
-import { Client } from '../client.entity';
+import type { Client } from '../client.entity';
 
 export interface ClientResponse {
   id: string;

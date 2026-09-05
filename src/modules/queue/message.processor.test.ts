@@ -1,13 +1,13 @@
+import { describe, expect, it } from 'bun:test';
 import type { EntityRepository } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Job } from 'bullmq';
-import { describe, expect, it } from 'bun:test';
-import type { WhatsappProvider } from '../whatsapp/providers/whatsapp.provider';
+import { Client } from '../clients/client.entity';
+import type { Product } from '../products/product.entity';
 import { DOCUMENT_NOT_FOUND_MESSAGE } from '../whatsapp/bot-messages';
 import { BotSession } from '../whatsapp/bot-session.entity';
-import { ConsultationLog } from '../whatsapp/consultation-log.entity';
-import { Client } from '../clients/client.entity';
-import { Product } from '../products/product.entity';
+import type { ConsultationLog } from '../whatsapp/consultation-log.entity';
+import type { WhatsappProvider } from '../whatsapp/providers/whatsapp.provider';
 import { MessageProcessor } from './message.processor';
 
 const SENDER_PHONE: string = '55119998887766';

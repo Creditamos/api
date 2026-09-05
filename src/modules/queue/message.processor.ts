@@ -12,7 +12,6 @@ import { Phone } from '../../value-objects/phone.vo';
 import { Client } from '../clients/client.entity';
 import { Product } from '../products/product.entity';
 import { CreditProposal } from '../proposals/credit-proposal.entity';
-import type { WhatsappProvider } from '../whatsapp/providers/whatsapp.provider';
 import {
   DOCUMENT_NOT_FOUND_MESSAGE,
   OWNERSHIP_NOT_VERIFIED_LOG_HINT,
@@ -21,6 +20,7 @@ import {
 import { BotSession } from '../whatsapp/bot-session.entity';
 import type { ConsultationOutcome } from '../whatsapp/consultation-log.entity';
 import { ConsultationLog } from '../whatsapp/consultation-log.entity';
+import type { WhatsappProvider } from '../whatsapp/providers/whatsapp.provider';
 import { MESSAGE_PROCESSING_QUEUE } from './queue.constants';
 
 interface ProcessCommandJob {

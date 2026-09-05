@@ -1,9 +1,9 @@
 import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable, Logger } from '@nestjs/common';
 import type { Queue } from 'bullmq';
-import type { WhatsappProvider } from '../whatsapp/providers/whatsapp.provider';
 import { RATE_LIMIT_MESSAGE } from '../whatsapp/bot-messages';
-import { PhoneRateLimiterService } from './phone-rate-limiter.service';
+import type { WhatsappProvider } from '../whatsapp/providers/whatsapp.provider';
+import type { PhoneRateLimiterService } from './phone-rate-limiter.service';
 import { MESSAGE_PROCESSING_QUEUE } from './queue.constants';
 
 export interface EnqueuedMessage {

@@ -1,4 +1,4 @@
-import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import { Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
 import IORedis, { type Redis } from 'ioredis';
 
 const WINDOW_SECONDS = 60;
@@ -27,7 +27,10 @@ export class PhoneRateLimiterService implements OnModuleDestroy {
       }
       return current <= MAX_MESSAGES_PER_WINDOW;
     } catch (error) {
-      this.logger.warn(`Rate limiter unavailable, allowing message (${phone})`, (error as Error).stack);
+      this.logger.warn(
+        `Rate limiter unavailable, allowing message (${phone})`,
+        (error as Error).stack,
+      );
       return true;
     }
   }

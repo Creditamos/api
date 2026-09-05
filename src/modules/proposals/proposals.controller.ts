@@ -47,7 +47,10 @@ export class ProposalsController {
   }
 
   @Put(':id/status')
-  public async updateStatus(@Param('id') id: string, @Body() updateStatusDto: UpdateProposalStatusDto) {
+  public async updateStatus(
+    @Param('id') id: string,
+    @Body() updateStatusDto: UpdateProposalStatusDto,
+  ) {
     const proposal = await this.proposalsService.updateStatus(id, updateStatusDto.status);
     if (!proposal) {
       throw new HttpException('Proposal not found', HttpStatus.NOT_FOUND);

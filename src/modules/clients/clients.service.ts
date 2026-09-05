@@ -5,11 +5,14 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConsultationLog } from '../whatsapp/consultation-log.entity';
 import { Client } from './client.entity';
 import {
+  type ClientNetworkResponse,
+  toNetworkResponseList,
+} from './dto/client-network-response.dto';
+import {
   type ClientResponse,
   toClientResponse,
   toClientResponseList,
 } from './dto/client-response.dto';
-import { type ClientNetworkResponse, toNetworkResponseList } from './dto/client-network-response.dto';
 
 const FULL_DOCUMENT_LENGTH = 11;
 

@@ -10,8 +10,8 @@ import { WhatsappProvider } from '../whatsapp/providers/whatsapp.provider';
 import { ConsultationLogCleanupService } from './consultation-log-cleanup.service';
 import { MessageProcessor } from './message.processor';
 import { MessageQueueService } from './message-queue.service';
-import { MESSAGE_PROCESSING_QUEUE, SESSION_CLEANUP_QUEUE } from './queue.constants';
 import { PhoneRateLimiterService } from './phone-rate-limiter.service';
+import { MESSAGE_PROCESSING_QUEUE, SESSION_CLEANUP_QUEUE } from './queue.constants';
 import { SessionCleanupService } from './session-cleanup.service';
 
 @Module({

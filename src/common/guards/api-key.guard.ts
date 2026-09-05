@@ -13,9 +13,7 @@ import { IS_PUBLIC_KEY } from '../metadata/public.metadata';
 export class ApiKeyGuard implements CanActivate {
   private static readonly HEADER: string = 'x-api-key';
 
-  public constructor(
-    private readonly reflector: Reflector
-  ) {}
+  public constructor(private readonly reflector: Reflector) {}
 
   public canActivate(context: ExecutionContext): boolean {
     const isPublic: boolean = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [

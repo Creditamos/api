@@ -1,5 +1,5 @@
 import { Body, Controller, Logger, Post } from '@nestjs/common';
-import { SkipThrottle } from '@nestjs/throttler';
+import { Throttle } from '@nestjs/throttler';
 import { IsPublic } from '../../../common/decorators/public.decorator';
 import type { MessageQueueService } from '../../queue/message-queue.service';
 import type {
@@ -11,7 +11,7 @@ import type { EvolutionManagerService } from '../services/evolution-manager.serv
 import type { ConnectionStatus, WhatsappStateService } from '../services/whatsapp-state.service';
 
 @IsPublic()
-@SkipThrottle()
+@Throttle({ default: { limit: 300, ttl: 60000 } })
 @Controller('whatsapp/events')
 export class WhatsappEventsController {
   private readonly logger: Logger = new Logger(WhatsappEventsController.name);

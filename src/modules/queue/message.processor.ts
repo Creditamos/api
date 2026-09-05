@@ -12,10 +12,11 @@ import { Phone } from '../../value-objects/phone.vo';
 import { Client } from '../clients/client.entity';
 import { Product } from '../products/product.entity';
 import { CreditProposal } from '../proposals/credit-proposal.entity';
-import type { WhatsappProvider } from '../webhooks/providers/whatsapp.provider';
+import type { WhatsappProvider } from '../whatsapp/providers/whatsapp.provider';
 import {
   DOCUMENT_NOT_FOUND_MESSAGE,
   OWNERSHIP_NOT_VERIFIED_LOG_HINT,
+  WELCOME_MESSAGE,
 } from '../whatsapp/bot-messages';
 import { BotSession } from '../whatsapp/bot-session.entity';
 import type { ConsultationOutcome } from '../whatsapp/consultation-log.entity';
@@ -71,7 +72,7 @@ export class MessageProcessor extends WorkerHost {
       session = BotSession.create({ phone });
       await this.em.persist(session).flush();
 
-      await this.send(phone, 'Bem-vindo à Creditamos. Envie seu CPF ou CNPJ para começar.');
+      await this.send(phone, WELCOME_MESSAGE);
       return;
     }
 

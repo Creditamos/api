@@ -11,7 +11,6 @@ import { ProductsModule } from './modules/products/products.module';
 import { ProposalsModule } from './modules/proposals/proposals.module';
 import { QueueModule } from './modules/queue/queue.module';
 import { SuppliersModule } from './modules/suppliers/suppliers.module';
-import { WebhooksModule } from './modules/webhooks/webhooks.module';
 import { WhatsappModule } from './modules/whatsapp/whatsapp.module';
 
 @Module({
@@ -34,7 +33,6 @@ import { WhatsappModule } from './modules/whatsapp/whatsapp.module';
     ProposalsModule,
     ProductsModule,
     OperatorsModule,
-    WebhooksModule,
     WhatsappModule,
     QueueModule,
   ],

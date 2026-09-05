@@ -2,7 +2,7 @@ import type { EntityRepository } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Job } from 'bullmq';
 import { describe, expect, it } from 'bun:test';
-import type { WhatsappProvider } from '../webhooks/providers/whatsapp.provider';
+import type { WhatsappProvider } from '../whatsapp/providers/whatsapp.provider';
 import { DOCUMENT_NOT_FOUND_MESSAGE } from '../whatsapp/bot-messages';
 import { BotSession } from '../whatsapp/bot-session.entity';
 import { ConsultationLog } from '../whatsapp/consultation-log.entity';

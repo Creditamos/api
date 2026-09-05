@@ -1,6 +1,9 @@
 import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable, Logger } from '@nestjs/common';
 import type { Queue } from 'bullmq';
+import type { WhatsappProvider } from '../whatsapp/providers/whatsapp.provider';
+import { RATE_LIMIT_MESSAGE } from '../whatsapp/bot-messages';
+import { PhoneRateLimiterService } from './phone-rate-limiter.service';
 import { MESSAGE_PROCESSING_QUEUE } from './queue.constants';
 
 export interface EnqueuedMessage {
@@ -16,9 +19,17 @@ export class MessageQueueService {
   public constructor(
     @InjectQueue(MESSAGE_PROCESSING_QUEUE)
     private readonly messageQueue: Queue<EnqueuedMessage>,
+    private readonly rateLimiter: PhoneRateLimiterService,
+    private readonly whatsappProvider: WhatsappProvider,
   ) {}
 
   public async addMessage(message: EnqueuedMessage): Promise<void> {
+    if (!(await this.rateLimiter.isAllowed(message.phone))) {
+      this.logger.warn(`Rate limit exceeded for phone ${message.phone}`);
+      await this.whatsappProvider.sendMessage(message.phone, RATE_LIMIT_MESSAGE);
+      return;
+    }
+
     const jobId: string | undefined = message.externalId;
 
     try {

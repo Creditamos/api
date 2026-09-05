@@ -1,10 +1,10 @@
 import { Entity, PrimaryKey, Property } from '@mikro-orm/decorators/es';
 import { randomUUIDv7 } from 'bun';
 
-export type ConsultationOutcome = 'GRANTED' | 'DENIED' | 'NOT_FOUND' | 'INVALID';
+export type ConsultationOutcome = 'GRANTED' | 'DENIED' | 'NOT_FOUND' | 'INVALID' | 'REST_LOOKUP';
 
 interface ConsultationLogProps {
-  phone: string;
+  phone?: string;
   documentNumber?: string;
   outcome: ConsultationOutcome;
 }
@@ -14,8 +14,8 @@ export class ConsultationLog {
   @PrimaryKey({ type: 'uuid' })
   public id: string = randomUUIDv7();
 
-  @Property({ type: 'string', length: 20 })
-  public phone!: string;
+  @Property({ type: 'string', length: 20, nullable: true })
+  public phone?: string;
 
   @Property({ type: 'string', length: 18, nullable: true })
   public documentNumber?: string;

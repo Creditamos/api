@@ -1,0 +1,60 @@
+import { Client } from '../client.entity';
+
+export interface ClientResponse {
+  id: string;
+  headquarters: string | null;
+  masterAgent: string | null;
+  category: string;
+  subcategory: string | null;
+  personType: string;
+  documentNumber: string;
+  name: string;
+  phone: string | null;
+  isActive: boolean;
+  createdAt: Date;
+}
+
+function replaceDigits(original: string, masked: string): string {
+  let di = 0;
+  return original.replace(/\d/g, () => masked[di++] ?? '');
+}
+
+export function maskDocument(value: string): string {
+  const digits = value.replace(/\d/g, '');
+  if (digits.length <= 4) return '*'.repeat(digits.length);
+  const masked = digits.slice(0, -4).replace(/\d/g, '*') + digits.slice(-4);
+  return replaceDigits(value, masked);
+}
+
+export function maskPhone(value: string | null): string | null {
+  if (!value) return null;
+  const digits = value.replace(/\d/g, '');
+  if (digits.length <= 6) return '*'.repeat(digits.length);
+  const keepStart = 2;
+  const keepEnd = 4;
+  const masked =
+    digits.slice(0, keepStart) +
+    '*'.repeat(digits.length - keepStart - keepEnd) +
+    digits.slice(-keepEnd);
+  return replaceDigits(value, masked);
+}
+
+export function toClientResponse(client: Client): ClientResponse {
+  return {
+    id: client.id,
+    headquarters: client.headquarters?.id ?? null,
+    masterAgent: client.masterAgent?.id ?? null,
+    category: client.category,
+    subcategory: client.subcategory ?? null,
+    personType: client.personType,
+    documentNumber: maskDocument(client.documentNumber),
+    name: client.name,
+    phone: maskPhone(client.phone ?? null),
+    isActive: client.isActive,
+    createdAt: client.createdAt,
+  };
+}
+
+export function toClientResponseList(clients: Client[]): ClientResponse[] {
+  return clients.map(toClientResponse);
+}

@@ -1,26 +1,46 @@
 import type { EntityRepository } from '@mikro-orm/core';
 import { InjectRepository } from '@mikro-orm/nestjs';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
+import { ConsultationLog } from '../whatsapp/consultation-log.entity';
 import { Client } from './client.entity';
+import {
+  type ClientResponse,
+  toClientResponse,
+  toClientResponseList,
+} from './dto/client-response.dto';
+import { type ClientNetworkResponse, toNetworkResponseList } from './dto/client-network-response.dto';
+
+const FULL_DOCUMENT_LENGTH = 11;
 
 @Injectable()
 export class ClientsService {
+  private readonly logger: Logger = new Logger(ClientsService.name);
+
   public constructor(
     @InjectRepository(Client) private readonly repo: EntityRepository<Client>,
+    @InjectRepository(ConsultationLog)
+    private readonly consultationLogRepo: EntityRepository<ConsultationLog>,
     private readonly em: EntityManager,
   ) {}
 
-  public async findAll(): Promise<Client[]> {
-    return this.repo.find({ isActive: true });
+  public async findAll(): Promise<ClientResponse[]> {
+    const clients = await this.repo.find({ isActive: true });
+    return toClientResponseList(clients);
   }
 
-  public async findByDocument(documentNumber: string): Promise<Client | null> {
-    return this.repo.findOne({ documentNumber, isActive: true });
+  public async findByDocument(documentNumber: string): Promise<ClientResponse | null> {
+    if (documentNumber.replace(/\D/g, '').length >= FULL_DOCUMENT_LENGTH) {
+      const client = await this.repo.findOne({ documentNumber, isActive: true });
+      await this.logRestConsultation(documentNumber, client ? 'GRANTED' : 'NOT_FOUND');
+      return client ? toClientResponse(client) : null;
+    }
+    return null;
   }
 
-  public async findOne(id: string): Promise<Client | null> {
-    return this.repo.findOne({ id });
+  public async findOne(id: string): Promise<ClientResponse | null> {
+    const client = await this.repo.findOne({ id });
+    return client ? toClientResponse(client) : null;
   }
 
   public async create(data: {
@@ -32,7 +52,7 @@ export class ClientsService {
     document_number: string;
     name: string;
     phone?: string;
-  }): Promise<Client> {
+  }): Promise<ClientResponse> {
     const client = Client.create({
       category: data.category,
       subcategory: data.subcategory,
@@ -53,7 +73,7 @@ export class ClientsService {
     }
 
     await this.em.persist(client).flush();
-    return client;
+    return toClientResponse(client);
   }
 
   public async update(
@@ -69,7 +89,7 @@ export class ClientsService {
       phone: string;
       is_active: boolean;
     }>,
-  ): Promise<Client | null> {
+  ): Promise<ClientResponse | null> {
     const client = await this.repo.findOne({ id });
     if (!client) return null;
 
@@ -92,7 +112,7 @@ export class ClientsService {
     }
 
     await this.em.persist(client).flush();
-    return client;
+    return toClientResponse(client);
   }
 
   public async deactivate(id: string): Promise<boolean> {
@@ -103,29 +123,33 @@ export class ClientsService {
     return true;
   }
 
-  public async getNetwork(): Promise<
-    {
-      client_id: string;
-      client_name: string;
-      document_number: string;
-      category: string;
-      subcategory: string | null;
-      headquarters_name: string | null;
-      master_agent_name: string | null;
-    }[]
-  > {
+  public async getNetwork(): Promise<ClientNetworkResponse[]> {
     const clients = await this.repo.find(
       { isActive: true },
       { populate: ['headquarters', 'masterAgent'] },
     );
-    return clients.map((c) => ({
-      client_id: c.id,
-      client_name: c.name,
-      document_number: c.documentNumber,
-      category: c.category,
-      subcategory: c.subcategory ?? null,
-      headquarters_name: c.headquarters?.name ?? null,
-      master_agent_name: c.masterAgent?.name ?? null,
-    }));
+    return toNetworkResponseList(
+      clients.map((c) => ({
+        client_id: c.id,
+        client_name: c.name,
+        document_number: c.documentNumber,
+        category: c.category,
+        subcategory: c.subcategory ?? null,
+        headquarters_name: c.headquarters?.name ?? null,
+        master_agent_name: c.masterAgent?.name ?? null,
+      })),
+    );
+  }
+
+  private async logRestConsultation(
+    documentNumber: string,
+    outcome: ConsultationLog['outcome'],
+  ): Promise<void> {
+    try {
+      const log = ConsultationLog.create({ documentNumber, outcome });
+      await this.em.persist(log).flush();
+    } catch (error) {
+      this.logger.warn('Failed to persist consultation log', (error as Error).stack);
+    }
   }
 }

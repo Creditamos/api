@@ -1,10 +1,10 @@
 import { Controller, Get, Logger } from '@nestjs/common';
-import { IsPublic } from '../../../common/decorators/public.decorator';
+import { Throttle } from '@nestjs/throttler';
 import type { WhatsappStatusResponse } from '../dto/whatsapp-event.dto';
 import type { EvolutionManagerService } from '../services/evolution-manager.service';
 import type { WhatsappStateService } from '../services/whatsapp-state.service';
 
-@IsPublic()
+@Throttle({ default: { limit: 120, ttl: 60000 } })
 @Controller('whatsapp/status')
 export class WhatsappStatusController {
   private readonly logger = new Logger(WhatsappStatusController.name);

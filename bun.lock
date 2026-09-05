@@ -5,7 +5,7 @@
     "": {
       "name": "@creditamos/backend",
       "dependencies": {
-        "@creditamos/atlas": "git+ssh://git@github.com/Creditamos/atlas.git#master",
+        "@creditamos/atlas": "git+ssh://git@github.com/Creditamos/atlas.git#e599de8ab917ece16d931f23ee448eec4a2a7656",
         "@mikro-orm/core": "7.1.14",
         "@mikro-orm/decorators": "7.1.14",
         "@mikro-orm/nestjs": "7.0.2",

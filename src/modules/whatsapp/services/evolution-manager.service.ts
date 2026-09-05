@@ -1,5 +1,6 @@
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import axios, { AxiosError } from 'axios';
+import { requireEnv } from '../../../common/config/required-env';
 
 interface CreateInstancePayload {
   instanceName: string;
@@ -16,18 +17,13 @@ interface CreateInstancePayload {
 export class EvolutionManagerService implements OnModuleInit {
   private readonly logger: Logger = new Logger(EvolutionManagerService.name);
 
-  private readonly apiUrl: string = process.env.EVOLUTION_API_URL ?? '';
-  private readonly apiToken: string = process.env.EVOLUTION_API_TOKEN ?? '';
+  private readonly apiUrl: string = requireEnv('EVOLUTION_API_URL');
+  private readonly apiToken: string = requireEnv('EVOLUTION_API_TOKEN');
   private readonly instance: string = process.env.EVOLUTION_INSTANCE ?? 'creditamos-bot';
   private readonly eventsWebhookUrl: string =
     process.env.EVOLUTION_EVENTS_WEBHOOK_URL ?? 'http://localhost:3001/api/whatsapp/events';
 
   public async onModuleInit(): Promise<void> {
-    if (!this.apiUrl || !this.apiToken) {
-      this.logger.warn('EVOLUTION_API_URL or EVOLUTION_API_TOKEN is not configured');
-      return;
-    }
-
     try {
       const connected: boolean = await this.isInstanceConnected();
       if (connected) {
@@ -71,10 +67,6 @@ export class EvolutionManagerService implements OnModuleInit {
   }
 
   public async fetchQrcodeCode(): Promise<string | null> {
-    if (!this.apiUrl || !this.apiToken) {
-      return null;
-    }
-
     try {
       const url: string = `${this.apiUrl}/instance/connect/${this.instance}`;
       const response = await axios.get(url, {

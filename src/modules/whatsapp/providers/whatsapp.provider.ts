@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import axios, { AxiosError } from 'axios';
+import { requireEnv } from '../../../common/config/required-env';
 
 interface SendTextPayload {
   number: string;
@@ -10,16 +11,15 @@ interface SendTextPayload {
 @Injectable()
 export class WhatsappProvider {
   private readonly logger: Logger = new Logger(WhatsappProvider.name);
+  private readonly apiUrl: string;
+  private readonly apiToken: string;
+
+  public constructor() {
+    this.apiUrl = requireEnv('WHATSAPP_API_URL');
+    this.apiToken = requireEnv('WHATSAPP_API_TOKEN');
+  }
 
   public async sendMessage(phone: string, text: string): Promise<void> {
-    const url: string = process.env.WHATSAPP_API_URL ?? '';
-    const apiToken: string = process.env.WHATSAPP_API_TOKEN ?? '';
-
-    if (!url || !apiToken) {
-      this.logger.warn('WHATSAPP_API_URL or WHATSAPP_API_TOKEN is not configured');
-      return;
-    }
-
     const payload: SendTextPayload = {
       number: phone,
       text,
@@ -27,9 +27,9 @@ export class WhatsappProvider {
     };
 
     try {
-      await axios.post(url, payload, {
+      await axios.post(this.apiUrl, payload, {
         headers: {
-          apikey: apiToken,
+          apikey: this.apiToken,
           'Content-Type': 'application/json',
         },
         timeout: 10000,

@@ -1,5 +1,6 @@
 export { ClientNotFoundException } from './client-not-found.exception';
 export { DomainException } from './domain-exception';
+export { InactiveCompanyException } from './inactive-company.exception';
 export { InvalidAddressException } from './invalid-address.exception';
 export { InvalidCreditScoreException } from './invalid-credit-score.exception';
 export { InvalidDocumentException } from './invalid-document.exception';

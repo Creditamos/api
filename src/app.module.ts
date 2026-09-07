@@ -4,8 +4,11 @@ import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { ApiKeyGuard } from './common/guards/api-key.guard';
+import { SessionGuard } from './common/guards/session.guard';
 import mikroOrmConfig from './mikro-orm.config';
+import { AuthModule } from './modules/auth/auth.module';
 import { ClientsModule } from './modules/clients/clients.module';
+import { HealthModule } from './modules/health/health.module';
 import { OperatorsModule } from './modules/operators/operators.module';
 import { ProductsModule } from './modules/products/products.module';
 import { ProposalsModule } from './modules/proposals/proposals.module';
@@ -28,6 +31,8 @@ import { WhatsappModule } from './modules/whatsapp/whatsapp.module';
         limit: 60,
       },
     ]),
+    AuthModule,
+    HealthModule,
     ClientsModule,
     SuppliersModule,
     ProposalsModule,
@@ -37,6 +42,7 @@ import { WhatsappModule } from './modules/whatsapp/whatsapp.module';
     QueueModule,
   ],
   providers: [
+    // Ordem determinística: rate limit → identidade máquina → sessão admin
     {
       provide: APP_GUARD,
       useClass: ThrottlerGuard,
@@ -44,6 +50,10 @@ import { WhatsappModule } from './modules/whatsapp/whatsapp.module';
     {
       provide: APP_GUARD,
       useClass: ApiKeyGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: SessionGuard,
     },
   ],
 })

@@ -10,6 +10,13 @@ export interface ClientResponse {
   documentNumber: string;
   name: string;
   phone: string | null;
+  bankCode: string | null;
+  agency: string | null;
+  account: string | null;
+  accountDigit: string | null;
+  accountType: string | null;
+  frontDocumentUrl: string | null;
+  backDocumentUrl: string | null;
   isActive: boolean;
   createdAt: Date;
 }
@@ -50,6 +57,13 @@ export function toClientResponse(client: Client): ClientResponse {
     documentNumber: maskDocument(client.documentNumber),
     name: client.name,
     phone: maskPhone(client.phone ?? null),
+    bankCode: client.bankCode ?? null,
+    agency: client.agency ?? null,
+    account: client.account ?? null,
+    accountDigit: client.accountDigit ?? null,
+    accountType: client.accountType ?? null,
+    frontDocumentUrl: client.frontDocumentUrl ?? null,
+    backDocumentUrl: client.backDocumentUrl ?? null,
     isActive: client.isActive,
     createdAt: client.createdAt,
   };

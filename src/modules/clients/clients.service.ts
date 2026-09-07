@@ -1,7 +1,8 @@
 import type { EntityRepository } from '@mikro-orm/core';
 import { InjectRepository } from '@mikro-orm/nestjs';
-import type { EntityManager } from '@mikro-orm/postgresql';
-import { Injectable, Logger } from '@nestjs/common';
+import { EntityManager } from '@mikro-orm/postgresql';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Document } from '../../value-objects/document.vo';
 import { ConsultationLog } from '../whatsapp/consultation-log.entity';
 import { Client } from './client.entity';
 import {
@@ -22,8 +23,6 @@ export class ClientsService {
 
   public constructor(
     @InjectRepository(Client) private readonly repo: EntityRepository<Client>,
-    @InjectRepository(ConsultationLog)
-    private readonly consultationLogRepo: EntityRepository<ConsultationLog>,
     private readonly em: EntityManager,
   ) {}
 
@@ -55,24 +54,45 @@ export class ClientsService {
     document_number: string;
     name: string;
     phone?: string;
+    bank_code?: string;
+    agency?: string;
+    account?: string;
+    account_digit?: string;
+    account_type?: 'CHECKING' | 'SAVINGS';
+    front_document_url?: string;
+    back_document_url?: string;
   }): Promise<ClientResponse> {
+    const document = this.parseDocument(data.document_number);
     const client = Client.create({
       category: data.category,
       subcategory: data.subcategory,
       personType: data.person_type,
-      documentNumber: data.document_number,
-      name: data.name,
-      phone: data.phone,
+      documentNumber: document,
+      name: data.name.trim().replace(/\s+/g, ' '),
+      phone: data.phone?.replace(/\D/g, '') || undefined,
+      bankCode: data.bank_code?.replace(/\D/g, '') || undefined,
+      agency: data.agency?.replace(/\D/g, '') || undefined,
+      account: data.account?.replace(/\D/g, '') || undefined,
+      accountDigit: data.account_digit?.replace(/\D/g, '') || undefined,
+      accountType: data.account_type,
+      frontDocumentUrl: data.front_document_url,
+      backDocumentUrl: data.back_document_url,
     });
 
     if (data.headquarters_id) {
       const hq = await this.repo.findOne({ id: data.headquarters_id });
-      if (hq) client.headquarters = hq;
+      if (!hq) {
+        throw new BadRequestException(`Headquarters not found: ${data.headquarters_id}`);
+      }
+      client.headquarters = hq;
     }
 
     if (data.master_agent_id) {
       const agent = await this.repo.findOne({ id: data.master_agent_id });
-      if (agent) client.masterAgent = agent;
+      if (!agent) {
+        throw new BadRequestException(`Master agent not found: ${data.master_agent_id}`);
+      }
+      client.masterAgent = agent;
     }
 
     await this.em.persist(client).flush();
@@ -90,6 +110,13 @@ export class ClientsService {
       document_number: string;
       name: string;
       phone: string;
+      bank_code: string;
+      agency: string;
+      account: string;
+      account_digit: string;
+      account_type: 'CHECKING' | 'SAVINGS';
+      front_document_url: string;
+      back_document_url: string;
       is_active: boolean;
     }>,
   ): Promise<ClientResponse | null> {
@@ -99,19 +126,35 @@ export class ClientsService {
     if (data.category !== undefined) client.category = data.category;
     if (data.subcategory !== undefined) client.subcategory = data.subcategory;
     if (data.person_type !== undefined) client.personType = data.person_type;
-    if (data.document_number !== undefined) client.documentNumber = data.document_number;
-    if (data.name !== undefined) client.name = data.name;
-    if (data.phone !== undefined) client.phone = data.phone;
+    if (data.document_number !== undefined)
+      client.documentNumber = this.parseDocument(data.document_number);
+    if (data.name !== undefined) client.name = data.name.trim().replace(/\s+/g, ' ');
+    if (data.phone !== undefined) client.phone = data.phone.replace(/\D/g, '') || undefined;
+    if (data.bank_code !== undefined)
+      client.bankCode = data.bank_code.replace(/\D/g, '') || undefined;
+    if (data.agency !== undefined) client.agency = data.agency.replace(/\D/g, '') || undefined;
+    if (data.account !== undefined) client.account = data.account.replace(/\D/g, '') || undefined;
+    if (data.account_digit !== undefined)
+      client.accountDigit = data.account_digit.replace(/\D/g, '') || undefined;
+    if (data.account_type !== undefined) client.accountType = data.account_type;
+    if (data.front_document_url !== undefined) client.frontDocumentUrl = data.front_document_url;
+    if (data.back_document_url !== undefined) client.backDocumentUrl = data.back_document_url;
     if (data.is_active !== undefined) client.isActive = data.is_active;
 
     if (data.headquarters_id) {
       const hq = await this.repo.findOne({ id: data.headquarters_id });
-      if (hq) client.headquarters = hq;
+      if (!hq) {
+        throw new BadRequestException(`Headquarters not found: ${data.headquarters_id}`);
+      }
+      client.headquarters = hq;
     }
 
     if (data.master_agent_id) {
       const agent = await this.repo.findOne({ id: data.master_agent_id });
-      if (agent) client.masterAgent = agent;
+      if (!agent) {
+        throw new BadRequestException(`Master agent not found: ${data.master_agent_id}`);
+      }
+      client.masterAgent = agent;
     }
 
     await this.em.persist(client).flush();
@@ -124,6 +167,28 @@ export class ClientsService {
     client.isActive = false;
     await this.em.persist(client).flush();
     return true;
+  }
+
+  /** Persiste as URLs geradas pelo upload multipart (frente/verso do documento). */
+  public async attachKycDocuments(
+    id: string,
+    files: { frontDocumentUrl?: string; backDocumentUrl?: string },
+  ): Promise<ClientResponse> {
+    const client = await this.repo.findOne({ id });
+    if (!client) throw new NotFoundException(`Client not found: ${id}`);
+    if (files.frontDocumentUrl) client.frontDocumentUrl = files.frontDocumentUrl;
+    if (files.backDocumentUrl) client.backDocumentUrl = files.backDocumentUrl;
+    await this.em.persist(client).flush();
+    return toClientResponse(client);
+  }
+
+  /** Sanitiza (só dígitos) e valida via Document.vo — garante CPF/CNPJ com dígito válido. */
+  private parseDocument(input: string): string {
+    try {
+      return Document.create(input).value;
+    } catch {
+      throw new BadRequestException('document_number must be a valid CPF or CNPJ');
+    }
   }
 
   public async getNetwork(): Promise<ClientNetworkResponse[]> {

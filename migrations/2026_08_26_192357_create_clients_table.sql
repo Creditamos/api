@@ -8,6 +8,13 @@ CREATE TABLE clients (
     document_number VARCHAR(18) UNIQUE NOT NULL,
     name VARCHAR(255) NOT NULL,
     phone VARCHAR(20),
+    bank_code VARCHAR(10),
+    agency VARCHAR(10),
+    account VARCHAR(20),
+    account_digit VARCHAR(2),
+    account_type VARCHAR(10) CHECK (account_type IN ('CHECKING', 'SAVINGS')),
+    front_document_url VARCHAR(1024),
+    back_document_url VARCHAR(1024),
     is_active BOOLEAN DEFAULT true,
     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );

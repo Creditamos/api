@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -8,14 +9,33 @@ import {
   Param,
   Post,
   Put,
+  UploadedFiles,
+  UseInterceptors,
 } from '@nestjs/common';
-import type { ClientsService } from './clients.service';
-import type { CreateClientDto } from './dto/create-client.dto';
-import type { UpdateClientDto } from './dto/update-client.dto';
+import { FileFieldsInterceptor } from '@nestjs/platform-express';
+import { ApiBody, ApiConsumes } from '@nestjs/swagger';
+import { AdminAuth } from '../../common/decorators/admin-auth.decorator';
+import {
+  KYC_MAX_FILE_SIZE,
+  StorageService,
+  type UploadedKycFile,
+} from '../storage/storage.service';
+import { ClientsService } from './clients.service';
+import { CreateClientDto } from './dto/create-client.dto';
+import { UpdateClientDto } from './dto/update-client.dto';
 
+interface KycUploadFiles {
+  front?: UploadedKycFile[];
+  back?: UploadedKycFile[];
+}
+
+@AdminAuth()
 @Controller('clients')
 export class ClientsController {
-  public constructor(private readonly clientsService: ClientsService) {}
+  public constructor(
+    private readonly clientsService: ClientsService,
+    private readonly storageService: StorageService,
+  ) {}
 
   @Get()
   public findAll() {
@@ -48,6 +68,50 @@ export class ClientsController {
   @Post()
   create(@Body() createClientDto: CreateClientDto) {
     return this.clientsService.create(createClientDto);
+  }
+
+  /**
+   * Onboarding KYC em uma chamada: JSON + multipart (frente/verso do documento).
+   * Campos de arquivo: `front` e `back` (imagem/PDF, máx 10MB cada).
+   */
+  @Post(':id/kyc-documents')
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        front: { type: 'string', format: 'binary' },
+        back: { type: 'string', format: 'binary' },
+      },
+    },
+  })
+  @UseInterceptors(
+    FileFieldsInterceptor(
+      [
+        { name: 'front', maxCount: 1 },
+        { name: 'back', maxCount: 1 },
+      ],
+      {
+        storage: undefined, // memory storage: StorageService decide local vs S3
+        limits: { fileSize: KYC_MAX_FILE_SIZE, files: 2 },
+      },
+    ),
+  )
+  public async uploadKycDocuments(@Param('id') id: string, @UploadedFiles() files: KycUploadFiles) {
+    const front = files?.front?.[0];
+    const back = files?.back?.[0];
+    if (!front && !back) {
+      throw new BadRequestException('Send at least one file: `front` and/or `back`');
+    }
+    const stored = await this.clientsService.attachKycDocuments(id, {
+      ...(front
+        ? { frontDocumentUrl: (await this.storageService.saveKycDocument(front, id, 'front')).url }
+        : {}),
+      ...(back
+        ? { backDocumentUrl: (await this.storageService.saveKycDocument(back, id, 'back')).url }
+        : {}),
+    });
+    return stored;
   }
 
   @Put(':id')

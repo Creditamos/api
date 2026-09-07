@@ -1,13 +1,21 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
 import {
   IsBoolean,
   IsIn,
   IsOptional,
   IsString,
+  IsUrl,
   IsUUID,
+  Matches,
   MaxLength,
   MinLength,
 } from 'class-validator';
+import { IsValidDocument } from '../../../common/decorators/is-valid-document.decorator';
+import type { AccountType } from './create-client.dto';
+
+const onlyDigits = ({ value }: { value: unknown }): string | unknown =>
+  typeof value === 'string' ? value.replace(/\D/g, '') : value;
 
 export class UpdateClientDto {
   @ApiPropertyOptional({ format: 'uuid' })
@@ -41,15 +49,20 @@ export class UpdateClientDto {
   })
   public person_type?: string;
 
-  @ApiPropertyOptional({ maxLength: 18 })
+  @ApiPropertyOptional({ description: 'CPF/CNPJ — only digits are persisted', maxLength: 18 })
   @IsOptional()
+  @Transform(onlyDigits)
   @IsString()
-  @MinLength(1)
-  @MaxLength(18)
+  @MinLength(11)
+  @MaxLength(14)
+  @IsValidDocument({ message: 'document_number must be a valid CPF or CNPJ' })
   public document_number?: string;
 
   @ApiPropertyOptional({ maxLength: 255 })
   @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : value,
+  )
   @IsString()
   @MinLength(1)
   @MaxLength(255)
@@ -57,9 +70,62 @@ export class UpdateClientDto {
 
   @ApiPropertyOptional({ maxLength: 20 })
   @IsOptional()
+  @Transform(onlyDigits)
   @IsString()
   @MaxLength(20)
   public phone?: string;
+
+  @ApiPropertyOptional({ maxLength: 10 })
+  @IsOptional()
+  @Transform(onlyDigits)
+  @IsString()
+  @Matches(/^\d{1,10}$/, { message: 'bank_code must contain only digits' })
+  @MaxLength(10)
+  public bank_code?: string;
+
+  @ApiPropertyOptional({ maxLength: 10 })
+  @IsOptional()
+  @Transform(onlyDigits)
+  @IsString()
+  @Matches(/^\d{1,10}$/, { message: 'agency must contain only digits' })
+  @MaxLength(10)
+  public agency?: string;
+
+  @ApiPropertyOptional({ maxLength: 20 })
+  @IsOptional()
+  @Transform(onlyDigits)
+  @IsString()
+  @Matches(/^\d{1,20}$/, { message: 'account must contain only digits' })
+  @MaxLength(20)
+  public account?: string;
+
+  @ApiPropertyOptional({ maxLength: 2 })
+  @IsOptional()
+  @Transform(onlyDigits)
+  @IsString()
+  @Matches(/^[0-9Xx]{1,2}$/, { message: 'account_digit must be numeric' })
+  @MaxLength(2)
+  public account_digit?: string;
+
+  @ApiPropertyOptional({ enum: ['CHECKING', 'SAVINGS'] })
+  @IsOptional()
+  @IsString()
+  @IsIn(['CHECKING', 'SAVINGS'], { message: 'account_type must be CHECKING or SAVINGS' })
+  public account_type?: AccountType;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @IsUrl({ require_tld: false }, { message: 'front_document_url must be a valid URL or path' })
+  @MaxLength(1024)
+  public front_document_url?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @IsUrl({ require_tld: false }, { message: 'back_document_url must be a valid URL or path' })
+  @MaxLength(1024)
+  public back_document_url?: string;
 
   @ApiPropertyOptional()
   @IsOptional()

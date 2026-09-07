@@ -1,25 +1,54 @@
 import 'reflect-metadata';
+import { isAbsolute, join } from 'node:path';
 import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 import { HttpExceptionFilter } from './filters/http-exception.filter';
 
-async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+function parseCorsOrigins(): string[] {
+  return (process.env.CORS_ORIGINS ?? '')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+}
 
-  app.enableCors();
+async function bootstrap() {
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+
+  // O browser fala apenas com o BFF same-origin. CORS só é habilitado com
+  // origens explícitas (nunca `*` em produção); sem CORS_ORIGINS, a API não
+  // aceita requisições cross-origin de browser.
+  const corsOrigins: string[] = parseCorsOrigins();
+
+  if (corsOrigins.length > 0) {
+    app.enableCors({ origin: corsOrigins, credentials: true });
+  }
+
   app.setGlobalPrefix('api');
+  const uploadsDir: string = process.env.STORAGE_LOCAL_DIR ?? './uploads';
+  app.useStaticAssets(
+    isAbsolute(uploadsDir) ? uploadsDir : join(process.cwd(), uploadsDir),
+    {
+      prefix: process.env.STORAGE_LOCAL_PREFIX ?? '/uploads',
+    },
+  );
   app.enableShutdownHooks();
 
-  const config = new DocumentBuilder()
-    .setTitle('Creditamos API')
-    .setDescription('Creditamos backend API')
-    .setVersion('1.0')
-    .addApiKey({ type: 'apiKey', name: 'x-api-key', in: 'header' }, 'x-api-key')
-    .build();
-  const document = SwaggerModule.createDocument(app, config);
-  SwaggerModule.setup('api/docs', app, document);
+  const swaggerEnabled: boolean =
+    process.env.SWAGGER_ENABLED === 'true' || process.env.NODE_ENV !== 'production';
+
+  if (swaggerEnabled) {
+    const config = new DocumentBuilder()
+      .setTitle('Creditamos API')
+      .setDescription('Creditamos backend API')
+      .setVersion('1.0')
+      .addApiKey({ type: 'apiKey', name: 'x-api-key', in: 'header' }, 'x-api-key')
+      .build();
+    const document = SwaggerModule.createDocument(app, config);
+    SwaggerModule.setup('api/docs', app, document);
+  }
 
   app.useGlobalPipes(
     new ValidationPipe({

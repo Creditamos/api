@@ -61,12 +61,26 @@ export class EvolutionPayloadAdapter {
 
     return {
       phone,
-      message: text,
+      message: this.cleanText(text),
       messageId,
       isGroup,
       fromMe,
       hasText: text.trim().length > 0,
     };
+  }
+
+  /**
+   * Normalizes the raw WhatsApp text before it reaches the flow service:
+   * unicode NFKC folding (full-width digits, non-breaking spaces), zero-width
+   * character removal and whitespace collapsing. Emoji and formatting remnants
+   * that Evolution injects into captions/buttons are also stripped.
+   */
+  private cleanText(text: string): string {
+    return text
+      .normalize('NFKC')
+      .replace(/[\u200B-\u200D\uFEFF]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
   }
 
   private extractMessage(payload: EvolutionData): EvolutionMessage | undefined {

@@ -10,7 +10,10 @@ interface SendTextPayload {
 
 @Injectable()
 export class WhatsappProvider {
-  private readonly logger: Logger = new Logger(WhatsappProvider.name);
+  private readonly logger: Logger = new Logger(
+    WhatsappProvider.name
+  );
+  
   private readonly apiUrl: string;
   private readonly apiToken: string;
 
@@ -19,9 +22,11 @@ export class WhatsappProvider {
     this.apiToken = requireEnv('WHATSAPP_API_TOKEN');
   }
 
-  public async sendMessage(phone: string, text: string): Promise<void> {
+  public async sendMessage(
+    phone: string, text: string
+  ): Promise<void> {
     const payload: SendTextPayload = {
-      number: phone,
+      number: this.toEvolutionNumber(phone),
       text,
       delay: 1000,
     };
@@ -38,9 +43,25 @@ export class WhatsappProvider {
       this.logger.error(`Failed to send WhatsApp message to ${phone}`, (error as Error).stack);
       if (error instanceof AxiosError) {
         this.logger.error(
-          `WhatsApp API responded with status ${error.response?.status}: ${error.response?.data}`,
+          `WhatsApp API responded with status ${error.response?.status}: ${JSON.stringify(
+            error.response?.data ?? error.message,
+          )}`,
         );
       }
     }
+  }
+
+  /**
+   * Evolution's sendText endpoint requires the number in E.164-style
+   * international format without the leading '+'. Internal phone numbers are
+   * stored in canonical (country-code-less) form, so the Brazilian code is
+   * prepended when missing.
+   */
+  private toEvolutionNumber(phone: string): string {
+    const digits: string = phone.replace(/\D/g, '');
+    if (!digits.startsWith('55') && (digits.length === 10 || digits.length === 11)) {
+      return `55${digits}`;
+    }
+    return digits;
   }
 }

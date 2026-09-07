@@ -1,16 +1,18 @@
-import { Body, Controller, Logger, Post } from '@nestjs/common';
+import { Body, Controller, Logger, Post, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { IsPublic } from '../../../common/decorators/public.decorator';
-import type { MessageQueueService } from '../../queue/message-queue.service';
-import type {
+import { WebhookSecretGuard } from '../../../common/guards/webhook-secret.guard';
+import { MessageQueueService } from '../../queue/message-queue.service';
+import {
   EvolutionPayloadAdapter,
-  ParsedInboundMessage,
+  type ParsedInboundMessage,
 } from '../adapters/evolution-payload.adapter';
-import type { WhatsappEventDto } from '../dto/whatsapp-event.dto';
-import type { EvolutionManagerService } from '../services/evolution-manager.service';
-import type { ConnectionStatus, WhatsappStateService } from '../services/whatsapp-state.service';
+import { WhatsappEventDto } from '../dto/whatsapp-event.dto';
+import { EvolutionManagerService } from '../services/evolution-manager.service';
+import { WhatsappStateService, ConnectionStatus } from '../services/whatsapp-state.service';
 
 @IsPublic()
+@UseGuards(WebhookSecretGuard)
 @Throttle({ default: { limit: 300, ttl: 60000 } })
 @Controller('whatsapp/events')
 export class WhatsappEventsController {
@@ -25,7 +27,18 @@ export class WhatsappEventsController {
 
   @Post()
   public async receiveEvent(@Body() payload: WhatsappEventDto): Promise<{ received: boolean }> {
-    const event: string = (payload.event ?? '').toLowerCase();
+    return this.handleEvent(payload);
+  }
+
+  @Post(':event')
+  public async receiveSuffixedEvent(
+    @Body() payload: WhatsappEventDto,
+  ): Promise<{ received: boolean }> {
+    return this.handleEvent(payload);
+  }
+
+  private async handleEvent(payload: WhatsappEventDto): Promise<{ received: boolean }> {
+    const event: string = (payload.event ?? '').toLowerCase().replaceAll('_', '.');
 
     if (event.includes('messages.upsert') || event.includes('message.upsert')) {
       await this.handleIncomingMessage(payload.data);

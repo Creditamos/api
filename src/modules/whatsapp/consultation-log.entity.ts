@@ -1,4 +1,4 @@
-import { Entity, PrimaryKey, Property } from '@mikro-orm/decorators/es';
+import { Entity, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
 import { randomUUIDv7 } from 'bun';
 
 export type ConsultationOutcome = 'GRANTED' | 'DENIED' | 'NOT_FOUND' | 'INVALID' | 'REST_LOOKUP';

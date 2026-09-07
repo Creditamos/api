@@ -1,8 +1,8 @@
 CREATE TABLE consultation_logs (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
-    phone VARCHAR(20) NOT NULL,
+    phone VARCHAR(20),
     document_number VARCHAR(18),
-    outcome VARCHAR(12) CHECK (outcome IN ('GRANTED', 'DENIED', 'NOT_FOUND', 'INVALID')),
+    outcome VARCHAR(12) CHECK (outcome IN ('GRANTED', 'DENIED', 'NOT_FOUND', 'INVALID', 'REST_LOOKUP')),
     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );
 

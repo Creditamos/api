@@ -2,20 +2,39 @@ import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import axios, { AxiosError } from 'axios';
 import { requireEnv } from '../../../common/config/required-env';
 
+interface CreateWebhookPayload {
+  url: string;
+  byEvents: boolean;
+  events: string[];
+  headers: Record<string, string>;
+}
+
 interface CreateInstancePayload {
   instanceName: string;
   integration: string;
   qrcode: boolean;
-  webhook: {
-    url: string;
-    byEvents: boolean;
-    events: string[];
-  };
+  webhook: CreateWebhookPayload;
+}
+
+interface WebhookConfig {
+  url: string;
+  enabled: boolean;
+  byEvents: boolean;
+  events: string[];
+  headers: Record<string, string>;
 }
 
 @Injectable()
 export class EvolutionManagerService implements OnModuleInit {
-  private readonly logger: Logger = new Logger(EvolutionManagerService.name);
+  private readonly logger: Logger = new Logger(
+    EvolutionManagerService.name
+  );
+
+  private static readonly WEBHOOK_EVENTS: string[] = [
+    'QRCODE_UPDATED',
+    'CONNECTION_UPDATE',
+    'MESSAGES_UPSERT',
+  ];
 
   private readonly apiUrl: string = requireEnv('EVOLUTION_API_URL');
   private readonly apiToken: string = requireEnv('EVOLUTION_API_TOKEN');
@@ -23,15 +42,18 @@ export class EvolutionManagerService implements OnModuleInit {
   private readonly eventsWebhookUrl: string =
     process.env.EVOLUTION_EVENTS_WEBHOOK_URL ?? 'http://localhost:3001/api/whatsapp/events';
 
+  private readonly webhookSecret: string = requireEnv('EVOLUTION_WEBHOOK_SECRET');
+
   public async onModuleInit(): Promise<void> {
     try {
       const connected: boolean = await this.isInstanceConnected();
       if (connected) {
         this.logger.log(`Evolution instance "${this.instance}" is already connected`);
-        return;
+      } else {
+        await this.ensureInstance();
       }
 
-      await this.ensureInstance();
+      await this.ensureWebhookConfigured();
     } catch (error) {
       this.logger.error(
         `Failed to initialize Evolution instance "${this.instance}"`,
@@ -93,11 +115,7 @@ export class EvolutionManagerService implements OnModuleInit {
       instanceName: this.instance,
       integration: 'WHATSAPP-BAILEYS',
       qrcode: true,
-      webhook: {
-        url: this.eventsWebhookUrl,
-        byEvents: true,
-        events: ['qrcode.updated', 'connection.update', 'messages.upsert'],
-      },
+      webhook: this.buildWebhookConfig(),
     };
 
     try {
@@ -115,6 +133,64 @@ export class EvolutionManagerService implements OnModuleInit {
       }
       throw error;
     }
+  }
+
+  public async ensureWebhookConfigured(): Promise<void> {
+    const url: string = `${this.apiUrl}/webhook/find/${this.instance}`;
+
+    try {
+      const response = await axios.get(url, {
+        headers: this.buildHeaders(),
+        timeout: 10000,
+      });
+
+      const data: Record<string, unknown> = (response.data ?? {}) as Record<string, unknown>;
+      const headers = (data.headers ?? {}) as Record<string, unknown>;
+      const registeredEvents: unknown[] = Array.isArray(data.events) ? data.events : [];
+      const isConfigured =
+        data.enabled !== false &&
+        data.webhookByEvents !== false &&
+        headers['x-webhook-secret'] === this.webhookSecret &&
+        EvolutionManagerService.WEBHOOK_EVENTS.every((event) => registeredEvents.includes(event));
+
+      if (isConfigured) {
+        this.logger.log(`Evolution webhook for "${this.instance}" is correctly configured`);
+        return;
+      }
+
+      this.logger.warn(`Evolution webhook for "${this.instance}" is misconfigured — updating`);
+      await this.setWebhook();
+    } catch (error) {
+      if (error instanceof AxiosError && error.response?.status === 404) {
+        this.logger.warn(`No webhook registered for "${this.instance}" — creating`);
+        await this.setWebhook();
+        return;
+      }
+      throw error;
+    }
+  }
+
+  private buildWebhookConfig(): WebhookConfig {
+    return {
+      url: this.eventsWebhookUrl,
+      enabled: true,
+      byEvents: true,
+      events: EvolutionManagerService.WEBHOOK_EVENTS,
+      headers: {
+        'x-webhook-secret': this.webhookSecret,
+      },
+    };
+  }
+
+  private async setWebhook(): Promise<void> {
+    const url: string = `${this.apiUrl}/webhook/set/${this.instance}`;
+    const payload: { webhook: WebhookConfig } = { webhook: this.buildWebhookConfig() };
+
+    await axios.post(url, payload, {
+      headers: this.buildHeaders(),
+      timeout: 10000,
+    });
+    this.logger.log(`Evolution webhook for "${this.instance}" updated`);
   }
 
   private isAlreadyExists(error: AxiosError): boolean {

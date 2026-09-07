@@ -4,12 +4,15 @@ import {
   type ExceptionFilter,
   HttpException,
   HttpStatus,
+  Logger,
 } from '@nestjs/common';
 import type { HttpArgumentsHost } from '@nestjs/common/interfaces';
 import type { Response } from 'express';
 
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
+  private readonly logger: Logger = new Logger(HttpExceptionFilter.name);
+
   public catch(exception: unknown, host: ArgumentsHost): void {
     const ctx: HttpArgumentsHost = host.switchToHttp();
     const response = ctx.getResponse<Response>();
@@ -20,7 +23,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
 
     if (exception instanceof HttpException) {
       status = exception.getStatus();
-      const res = exception.getResponse();
+      const res: string | object = exception.getResponse();
 
       if (typeof res === 'string') {
         message = res;
@@ -31,6 +34,9 @@ export class HttpExceptionFilter implements ExceptionFilter {
           errors = this.formatValidationErrors(body.message as string[]);
         }
       }
+    } else {
+      const error: Error = exception instanceof Error ? exception : new Error(String(exception));
+      this.logger.error(error.message, error.stack, 'unhandled_exception');
     }
 
     response.status(status).json({

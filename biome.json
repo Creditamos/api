@@ -1,6 +1,8 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.5.11/schema.json",
-  "extends": ["@creditamos/biome/backend"],
+  "extends": [
+    "@creditamos/biome/backend"
+  ],
   "files": {
     "includes": [
       "**",
@@ -20,6 +22,9 @@
     "rules": {
       "correctness": {
         "noUnusedFunctionParameters": "off"
+      },
+      "style": {
+        "useImportType": "off"
       }
     }
   }

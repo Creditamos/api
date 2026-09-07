@@ -1,0 +1,64 @@
+import { describe, expect, it } from 'bun:test';
+import { InvalidProposalStatusException, InvalidStatusTransitionException } from '../errors';
+import { ProposalStatus, ProposalStatusEnum } from './proposal-status.vo';
+
+describe('ProposalStatus.create', () => {
+  it('creates a status from a valid value', () => {
+    expect(ProposalStatus.create('PENDING').value).toBe(ProposalStatusEnum.PENDING);
+  });
+
+  it('normalizes lowercase input', () => {
+    expect(ProposalStatus.create('approved').value).toBe(ProposalStatusEnum.APPROVED);
+  });
+
+  it('rejects unknown statuses', () => {
+    expect(() => ProposalStatus.create('banana')).toThrow(InvalidProposalStatusException);
+    expect(() => ProposalStatus.create('REVIEW')).toThrow(InvalidProposalStatusException);
+  });
+});
+
+describe('ProposalStatus.transitionTo', () => {
+  it('allows documented transitions', () => {
+    const analyzing: ProposalStatus = ProposalStatus.create('PENDING').transitionTo(
+      ProposalStatusEnum.ANALYZING,
+    );
+    expect(analyzing.value).toBe(ProposalStatusEnum.ANALYZING);
+
+    const approved: ProposalStatus = analyzing.transitionTo(ProposalStatusEnum.APPROVED);
+    expect(approved.value).toBe(ProposalStatusEnum.APPROVED);
+  });
+
+  it('rejects illegal transitions', () => {
+    expect(() =>
+      ProposalStatus.create('APPROVED').transitionTo(ProposalStatusEnum.REJECTED),
+    ).toThrow(InvalidStatusTransitionException);
+  });
+
+  it('rejects transitions from terminal states', () => {
+    expect(() =>
+      ProposalStatus.create('REJECTED').transitionTo(ProposalStatusEnum.ANALYZING),
+    ).toThrow(InvalidStatusTransitionException);
+  });
+});
+
+describe('ProposalStatus helpers', () => {
+  it('flags terminal states', () => {
+    expect(ProposalStatus.create('APPROVED').isTerminal()).toBe(true);
+    expect(ProposalStatus.create('REJECTED').isTerminal()).toBe(true);
+    expect(ProposalStatus.create('CANCELLED').isTerminal()).toBe(true);
+    expect(ProposalStatus.create('PENDING').isTerminal()).toBe(false);
+  });
+
+  it('flags PENDING and ANALYZING', () => {
+    expect(ProposalStatus.create('PENDING').isPending()).toBe(true);
+    expect(ProposalStatus.create('ANALYZING').isAnalyzing()).toBe(true);
+  });
+
+  it('compares and serializes', () => {
+    const status: ProposalStatus = ProposalStatus.create('PENDING');
+    expect(status.equals(ProposalStatus.create('pending'))).toBe(true);
+    expect(status.equals(ProposalStatus.create('APPROVED'))).toBe(false);
+    expect(status.toString()).toBe('PENDING');
+    expect(status.toJSON()).toBe(ProposalStatusEnum.PENDING);
+  });
+});

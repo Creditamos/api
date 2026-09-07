@@ -1,11 +1,9 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsIn, IsString } from 'class-validator';
+import { IsEnum } from 'class-validator';
+import { ProposalStatusEnum } from '../../../value-objects/proposal-status.vo';
 
 export class UpdateProposalStatusDto {
-  @ApiProperty({ enum: ['PENDING', 'APPROVED', 'REJECTED', 'REVIEW'] })
-  @IsString()
-  @IsIn(['PENDING', 'APPROVED', 'REJECTED', 'REVIEW'], {
-    message: 'status must be PENDING, APPROVED, REJECTED, or REVIEW',
-  })
+  @ApiProperty({ enum: ProposalStatusEnum })
+  @IsEnum(ProposalStatusEnum)
   public status!: string;
 }

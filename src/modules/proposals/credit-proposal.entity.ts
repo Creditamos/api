@@ -1,4 +1,4 @@
-import { Entity, ManyToOne, PrimaryKey, Property } from '@mikro-orm/decorators/es';
+import { Entity, ManyToOne, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
 import { randomUUIDv7 } from 'bun';
 import { Money } from '../../value-objects/money.vo';
 import { Client } from '../clients/client.entity';
@@ -9,6 +9,7 @@ interface CreditProposalProps {
   client: Client;
   product: Product;
   requestedAmount: Money;
+  preApprovedLimit?: Money;
   status?: string;
   operator?: Operator;
   externalKey?: string;
@@ -31,6 +32,9 @@ export class CreditProposal {
   @Property({ type: 'decimal', precision: 15, scale: 2 })
   public requestedAmount!: string;
 
+  @Property({ type: 'decimal', precision: 15, scale: 2, nullable: true })
+  public preApprovedLimit?: string;
+
   @Property({ type: 'string', length: 50, default: 'PENDING' })
   public status: string = 'PENDING';
 
@@ -51,6 +55,7 @@ export class CreditProposal {
     proposal.client = props.client;
     proposal.product = props.product;
     proposal.requestedAmount = props.requestedAmount.toString();
+    proposal.preApprovedLimit = props.preApprovedLimit?.toString();
     proposal.status = props.status ?? 'PENDING';
     proposal.operator = props.operator;
     proposal.externalKey = props.externalKey;

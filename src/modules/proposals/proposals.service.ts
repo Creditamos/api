@@ -1,20 +1,33 @@
 import type { EntityRepository } from '@mikro-orm/core';
 import { InjectRepository } from '@mikro-orm/nestjs';
-import type { EntityManager } from '@mikro-orm/postgresql';
+import { EntityManager } from '@mikro-orm/postgresql';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { Money } from '../../value-objects/money.vo';
+import { ProposalStatus } from '../../value-objects/proposal-status.vo';
 import { Client } from '../clients/client.entity';
 import { Operator } from '../operators/operator.entity';
 import { Product } from '../products/product.entity';
+import { CompanySupplier } from '../suppliers/company-supplier.entity';
 import { CreditProposal } from './credit-proposal.entity';
 
 @Injectable()
 export class ProposalsService {
   public constructor(
-    @InjectRepository(CreditProposal) private readonly repo: EntityRepository<CreditProposal>,
-    @InjectRepository(Client) private readonly clientRepo: EntityRepository<Client>,
-    @InjectRepository(Product) private readonly productRepo: EntityRepository<Product>,
-    @InjectRepository(Operator) private readonly operatorRepo: EntityRepository<Operator>,
+    @InjectRepository(CreditProposal)
+    private readonly repo: EntityRepository<CreditProposal>,
+    
+    @InjectRepository(Client)
+    private readonly clientRepo: EntityRepository<Client>,
+    
+    @InjectRepository(Product)
+    private readonly productRepo: EntityRepository<Product>,
+    
+    @InjectRepository(CompanySupplier)
+    private readonly companySupplierRepo: EntityRepository<CompanySupplier>,
+    
+    @InjectRepository(Operator) 
+    private readonly operatorRepo: EntityRepository<Operator>,
+    
     private readonly em: EntityManager,
   ) {}
 
@@ -42,13 +55,33 @@ export class ProposalsService {
     status?: string;
   }): Promise<CreditProposal> {
     const documentNumber = data.client_document.replace(/\D/g, '');
-    const client = await this.clientRepo.findOne({ documentNumber, isActive: true });
+    const client = await this.clientRepo.findOne(
+      { documentNumber, isActive: true },
+      { populate: ['headquarters'] },
+    );
     if (!client) {
       throw new BadRequestException('Cliente não encontrado para o CPF informado');
     }
 
-    const product = await this.productRepo.findOne({ id: data.product_id });
+    const headquarters: Client | undefined = client.headquarters;
+    if (!headquarters?.isActive) {
+      throw new BadRequestException('A empresa do cliente está inativa');
+    }
+
+    const product = await this.productRepo.findOne(
+      { id: data.product_id },
+      { populate: ['supplier'] },
+    );
     if (!product) throw new BadRequestException('Product not found');
+
+    const binding = await this.companySupplierRepo.findOne({
+      headquarters: headquarters.id,
+      supplier: product.supplier.id,
+      isActive: true,
+    });
+    if (!binding || !product.supplier.isActive) {
+      throw new BadRequestException('Product not available for this company');
+    }
 
     const money = Money.create(data.requested_amount);
 
@@ -56,7 +89,7 @@ export class ProposalsService {
       client,
       product,
       requestedAmount: money,
-      status: data.status ?? 'PENDING',
+      status: ProposalStatus.create(data.status ?? 'PENDING').toString(),
     });
 
     if (data.operator_id) {
@@ -71,7 +104,9 @@ export class ProposalsService {
   public async updateStatus(id: string, status: string): Promise<CreditProposal | null> {
     const proposal = await this.repo.findOne({ id });
     if (!proposal) return null;
-    proposal.status = status;
+    const current: ProposalStatus = ProposalStatus.create(proposal.status);
+    const next: ProposalStatus = current.transitionTo(ProposalStatus.create(status).value);
+    proposal.status = next.toString();
     proposal.updatedAt = new Date();
     await this.em.persist(proposal).flush();
     return proposal;

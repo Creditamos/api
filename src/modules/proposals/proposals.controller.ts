@@ -9,10 +9,12 @@ import {
   Post,
   Put,
 } from '@nestjs/common';
-import type { CreateProposalDto } from './dto/create-proposal.dto';
-import type { UpdateProposalStatusDto } from './dto/update-proposal-status.dto';
-import type { ProposalsService } from './proposals.service';
+import { AdminAuth } from '../../common/decorators/admin-auth.decorator';
+import { CreateProposalDto } from './dto/create-proposal.dto';
+import { UpdateProposalStatusDto } from './dto/update-proposal-status.dto';
+import { ProposalsService } from './proposals.service';
 
+@AdminAuth()
 @Controller('proposals')
 export class ProposalsController {
   public constructor(private readonly proposalsService: ProposalsService) {}

@@ -1,5 +1,6 @@
-import { Entity, ManyToOne, PrimaryKey, Property } from '@mikro-orm/decorators/es';
+import { Entity, ManyToOne, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
 import { randomUUIDv7 } from 'bun';
+import { registerEntity } from '../../common/entity-registry';
 import { Supplier } from '../suppliers/supplier.entity';
 
 interface ProductProps {
@@ -40,3 +41,5 @@ export class Product {
     return product;
   }
 }
+
+registerEntity('Product', () => Product);

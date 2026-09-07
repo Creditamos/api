@@ -1,11 +1,12 @@
 import type { SeedContext, Seeder } from '@creditamos/atlas';
-import type { EntityManager } from '@mikro-orm/core';
+import { EntityManager } from '@mikro-orm/core';
+import { BotSession } from '../../src/modules/bot-flow/bot-session.entity';
 import { Client } from '../../src/modules/clients/client.entity';
 import { Operator } from '../../src/modules/operators/operator.entity';
 import { Product } from '../../src/modules/products/product.entity';
 import { CreditProposal } from '../../src/modules/proposals/credit-proposal.entity';
+import { CompanySupplier } from '../../src/modules/suppliers/company-supplier.entity';
 import { Supplier } from '../../src/modules/suppliers/supplier.entity';
-import { BotSession } from '../../src/modules/whatsapp/bot-session.entity';
 import { Money } from '../../src/value-objects/money.vo';
 
 export default class BootstrapDataSeeder implements Seeder<EntityManager> {
@@ -15,6 +16,7 @@ export default class BootstrapDataSeeder implements Seeder<EntityManager> {
     const em = ctx.em;
 
     await em.nativeDelete(CreditProposal, {});
+    await em.nativeDelete(CompanySupplier, {});
     await em.nativeDelete(Client, {});
     await em.nativeDelete(Product, {});
     await em.nativeDelete(Operator, {});
@@ -27,19 +29,19 @@ export default class BootstrapDataSeeder implements Seeder<EntityManager> {
     });
     em.persist(supplier);
 
-    const personalProduct = Product.create({
+    const personalProduct: Product = Product.create({
       supplier,
       name: 'Crédito Pessoal',
       clientType: 'INDIVIDUAL',
     });
-    const businessProduct = Product.create({
+    const businessProduct: Product = Product.create({
       supplier,
       name: 'Crédito Empresarial',
       clientType: 'CORPORATE',
     });
     em.persist([personalProduct, businessProduct]);
 
-    const operators = [
+    const operators: Operator[] = [
       Operator.create({
         supplier,
         fullName: 'Ana Souza',
@@ -78,72 +80,81 @@ export default class BootstrapDataSeeder implements Seeder<EntityManager> {
     ];
     em.persist(operators);
 
-    const masterAgent = Client.create({
-      category: 'MASTER_AGENT',
+    const company = Client.create({
+      category: 'HEADQUARTERS',
       personType: 'CORPORATE',
       documentNumber: '43003962000107',
-      name: 'Master Agente Regional',
+      name: 'Alfa Comércio LTDA',
+      phone: '5511999990000',
     });
-    em.persist(masterAgent);
+    em.persist(company);
 
-    const clientOne = Client.create({
-      category: 'RESELLER',
+    const employeeOne: Client = Client.create({
+      category: 'EMPLOYEE',
       personType: 'INDIVIDUAL',
       documentNumber: '09531702098',
       name: 'Carlos Pereira',
       phone: '5511999991000',
     });
-    clientOne.masterAgent = masterAgent;
-    em.persist(clientOne);
+    employeeOne.headquarters = company;
+    em.persist(employeeOne);
 
-    const clientTwo = Client.create({
-      category: 'RESELLER',
+    const employeeTwo: Client = Client.create({
+      category: 'EMPLOYEE',
       personType: 'INDIVIDUAL',
       documentNumber: '78420810770',
       name: 'Mariana Lima',
       phone: '5511999992000',
     });
-    clientTwo.masterAgent = masterAgent;
-    em.persist(clientTwo);
+    employeeTwo.headquarters = company;
+    em.persist(employeeTwo);
 
-    const clientThree = Client.create({
-      category: 'RESELLER',
+    const employeeThree: Client = Client.create({
+      category: 'EMPLOYEE',
       personType: 'INDIVIDUAL',
       documentNumber: '35890399063',
       name: 'Roberto Alves',
       phone: '5511999993000',
     });
-    clientThree.masterAgent = masterAgent;
-    em.persist(clientThree);
+    employeeThree.headquarters = company;
+    em.persist(employeeThree);
 
-    const proposals = [
+    const bindingOne: CompanySupplier = CompanySupplier.create({
+      headquarters: company,
+      supplier,
+      marginRate: '0.0250',
+      maxTerm: 24,
+    });
+    em.persist(bindingOne);
+
+    const proposals: CreditProposal[] = [
       CreditProposal.create({
-        client: clientOne,
+        client: employeeOne,
         product: personalProduct,
         requestedAmount: Money.create('2500.00'),
         status: 'PENDING',
       }),
       CreditProposal.create({
-        client: clientOne,
+        client: employeeOne,
         product: personalProduct,
         requestedAmount: Money.create('5000.00'),
         status: 'APPROVED',
       }),
       CreditProposal.create({
-        client: clientTwo,
+        client: employeeTwo,
         product: personalProduct,
         requestedAmount: Money.create('3200.00'),
-        status: 'REVIEW',
+        status: 'ANALYZING',
       }),
       CreditProposal.create({
-        client: clientTwo,
-        product: businessProduct,
+        client: employeeTwo,
+        product: personalProduct,
         requestedAmount: Money.create('3200.00'),
         status: 'PENDING',
       }),
       CreditProposal.create({
-        client: clientThree,
-        product: businessProduct,
+        client: employeeThree,
+        product: personalProduct,
         requestedAmount: Money.create('12000.00'),
         status: 'REJECTED',
       }),

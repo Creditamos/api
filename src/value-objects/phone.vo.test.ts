@@ -8,7 +8,7 @@ describe('Phone.canonical', () => {
   });
 
   it('strips brazilian country code from long numbers', () => {
-    expect(Phone.canonical('55119998887766')).toBe('11998887766');
+    expect(Phone.canonical('5511998887766')).toBe('11998887766');
   });
 
   it('keeps national numbers untouched', () => {
@@ -16,7 +16,7 @@ describe('Phone.canonical', () => {
   });
 
   it('strips leading zeros', () => {
-    expect(Phone.canonical('01199887766')).toBe('11998887766');
+    expect(Phone.canonical('011998887766')).toBe('11998887766');
   });
 
   it('returns empty string for input without digits', () => {
@@ -26,11 +26,11 @@ describe('Phone.canonical', () => {
 
 describe('Phone.matches', () => {
   it('matches formatted national against international with DDI', () => {
-    expect(Phone.matches('55119998887766', '(11) 99888-7766')).toBe(true);
+    expect(Phone.matches('5511998887766', '(11) 99888-7766')).toBe(true);
   });
 
   it('matches when both sides use DDI with different masks', () => {
-    expect(Phone.matches('+55 11 99888-7766', '55119998887766')).toBe(true);
+    expect(Phone.matches('+55 11 99888-7766', '5511998887766')).toBe(true);
   });
 
   it('matches landline with DDD against same number with DDI', () => {
@@ -38,31 +38,31 @@ describe('Phone.matches', () => {
   });
 
   it('matches stored number with leading zero against clean sender', () => {
-    expect(Phone.matches('11998887766', '01199887766')).toBe(true);
+    expect(Phone.matches('11998887766', '011998887766')).toBe(true);
   });
 
   it('does not match different numbers', () => {
-    expect(Phone.matches('55119998887766', '5511777766554')).toBe(false);
+    expect(Phone.matches('5511998887766', '5511777766554')).toBe(false);
   });
 
   it('does not match when one side is missing', () => {
-    expect(Phone.matches('55119998887766', undefined)).toBe(false);
-    expect(Phone.matches(null, '55119998887766')).toBe(false);
+    expect(Phone.matches('5511998887766', undefined)).toBe(false);
+    expect(Phone.matches(null, '5511998887766')).toBe(false);
     expect(Phone.matches(undefined, null)).toBe(false);
   });
 
   it('does not match when one side is empty', () => {
-    expect(Phone.matches('55119998887766', '')).toBe(false);
+    expect(Phone.matches('5511998887766', '')).toBe(false);
   });
 
   it('fails closed for short stored fragments', () => {
-    expect(Phone.matches('55119998887766', '99887766')).toBe(false);
+    expect(Phone.matches('5511998887766', '99887766')).toBe(false);
   });
 });
 
 describe('Phone.matches (instance)', () => {
   it('delegates to static matcher', () => {
-    const a: Phone = Phone.create('55119998887766');
+    const a: Phone = Phone.create('5511998887766');
     const b: Phone = Phone.create('(11) 99888-7766');
 
     expect(a.matches(b)).toBe(true);
@@ -75,6 +75,6 @@ describe('Phone.create', () => {
   });
 
   it('rejects numbers with too many digits', () => {
-    expect(() => Phone.create('551199988877669')).toThrow(InvalidPhoneException);
+    expect(() => Phone.create('55119988877669')).toThrow(InvalidPhoneException);
   });
 });

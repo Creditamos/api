@@ -9,7 +9,7 @@ const RETENTION_DAYS: number = 90;
 @Injectable()
 export class ConsultationLogCleanupService implements OnModuleInit, OnModuleDestroy {
   private readonly logger: Logger = new Logger(ConsultationLogCleanupService.name);
-  private timer: ReturnType<typeof setInterval> | undefined;
+  private timer: NodeJS.Timeout | undefined;
 
   public constructor(
     @InjectRepository(ConsultationLog)

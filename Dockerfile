@@ -1,13 +1,13 @@
 # API Creditamos (NestJS + Bun)
 #
-# Contexto de build: RAIZ do monorepo.
+# Contexto de build: ./backend/api (definido no docker-compose).
 # A dependência privada @creditamos/atlas (git+ssh) não pode ser clonada dentro
 # do build do Docker, então o node_modules resolvido no host é copiado como está.
 # Pré-requisito: `bun install` em backend/api antes de gerar a imagem.
 
 FROM oven/bun:1.4-alpine AS build
 WORKDIR /app
-COPY backend/api/ .
+COPY . .
 # O transform de decorators nativo do Bun quebra NestJS (defineMetadata crash).
 # Compilamos com tsc (mesma versão do package.json); o bunx baixa o binário
 # nativo da plataforma do container (sem mexer no lockfile / atlás git+ssh).

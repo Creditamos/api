@@ -1,0 +1,10 @@
+# Contexto de build: ./backend/api (docker-compose). Segredos/artefatos ficam
+# fora; node_modules é copiado de propósito (dependência privada @creditamos/atlas
+# resolvida no host, ver Dockerfile).
+.env
+.env.*
+dist
+uploads
+.git
+*.tsbuildinfo
+node_modules/.cache

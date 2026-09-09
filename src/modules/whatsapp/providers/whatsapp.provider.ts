@@ -10,10 +10,8 @@ interface SendTextPayload {
 
 @Injectable()
 export class WhatsappProvider {
-  private readonly logger: Logger = new Logger(
-    WhatsappProvider.name
-  );
-  
+  private readonly logger: Logger = new Logger(WhatsappProvider.name);
+
   private readonly apiUrl: string;
   private readonly apiToken: string;
 
@@ -22,9 +20,7 @@ export class WhatsappProvider {
     this.apiToken = requireEnv('WHATSAPP_API_TOKEN');
   }
 
-  public async sendMessage(
-    phone: string, text: string
-  ): Promise<void> {
+  public async sendMessage(phone: string, text: string): Promise<void> {
     const payload: SendTextPayload = {
       number: this.toEvolutionNumber(phone),
       text,

@@ -2,14 +2,14 @@ import { Body, Controller, Logger, Post, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { IsPublic } from '../../../common/decorators/public.decorator';
 import { WebhookSecretGuard } from '../../../common/guards/webhook-secret.guard';
-import { MessageQueueService } from '../../queue/message-queue.service';
+import { MessageQueueService } from '../../queue/services/message-queue.service';
 import {
   EvolutionPayloadAdapter,
   type ParsedInboundMessage,
 } from '../adapters/evolution-payload.adapter';
 import { WhatsappEventDto } from '../dto/whatsapp-event.dto';
 import { EvolutionManagerService } from '../services/evolution-manager.service';
-import { WhatsappStateService, ConnectionStatus } from '../services/whatsapp-state.service';
+import { ConnectionStatus, WhatsappStateService } from '../services/whatsapp-state.service';
 
 @IsPublic()
 @UseGuards(WebhookSecretGuard)

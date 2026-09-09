@@ -9,9 +9,7 @@ import { WhatsappStateService } from '../services/whatsapp-state.service';
 @Throttle({ default: { limit: 120, ttl: 60000 } })
 @Controller('whatsapp/status')
 export class WhatsappStatusController {
-  private readonly logger: Logger = new Logger(
-    WhatsappStatusController.name
-  );
+  private readonly logger: Logger = new Logger(WhatsappStatusController.name);
 
   private static readonly QRCODE_TTL_MS: number = 15_000;
 

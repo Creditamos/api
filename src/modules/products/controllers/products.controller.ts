@@ -1,6 +1,6 @@
 import { Controller, Get, Param } from '@nestjs/common';
-import { AdminAuth } from '../../common/decorators/admin-auth.decorator';
-import { ProductsService, type ProductListItem } from './products.service';
+import { AdminAuth } from '../../../common/decorators/admin-auth.decorator';
+import { type ProductListItem, ProductsService } from '../services/products.service';
 
 @AdminAuth()
 @Controller('products')

@@ -1,8 +1,8 @@
 import { Entity, ManyToOne, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
 import { randomUUIDv7 } from 'bun';
-import { registerEntity } from '../../common/entity-registry';
-import { Client } from '../clients/client.entity';
-import { Supplier } from './supplier.entity';
+import { registerEntity } from '../../../common/entity-registry';
+import { Client } from '../../clients/entities/client.entity';
+import { Supplier } from '../supplier.entity';
 
 interface CompanySupplierProps {
   headquarters: Client;

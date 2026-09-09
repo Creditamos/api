@@ -1,0 +1,6 @@
+CREATE TABLE scopes (
+    id UUID PRIMARY KEY DEFAULT uuidv7(),
+    name VARCHAR(50) UNIQUE NOT NULL,
+    description VARCHAR(255),
+    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+);

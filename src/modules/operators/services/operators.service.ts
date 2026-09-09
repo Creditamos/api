@@ -1,13 +1,14 @@
 import type { EntityRepository } from '@mikro-orm/core';
 import { InjectRepository } from '@mikro-orm/nestjs';
 import { Injectable } from '@nestjs/common';
-import { Operator } from './operator.entity';
+import { Operator } from '../entities/operator.entity';
 
 export interface OperatorListItem {
   id: string;
   supplier: string | null;
+  code: string;
   fullName: string;
-  documentNumber: string;
+  cpf: string;
   email: string | null;
   isActive: boolean;
   createdAt: string;
@@ -25,8 +26,9 @@ export class OperatorsService {
     return operators.map((operator) => ({
       id: operator.id,
       supplier: operator.supplier?.name ?? null,
+      code: operator.code,
       fullName: operator.fullName,
-      documentNumber: operator.documentNumber,
+      cpf: operator.cpf,
       email: operator.email ?? null,
       isActive: operator.isActive,
       createdAt: operator.createdAt.toISOString(),

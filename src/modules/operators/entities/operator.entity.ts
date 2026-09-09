@@ -1,12 +1,13 @@
 import { Entity, ManyToOne, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
 import { randomUUIDv7 } from 'bun';
-import { Supplier } from '../suppliers/supplier.entity';
+import { Supplier } from '../../suppliers/supplier.entity';
 
 interface OperatorProps {
   supplier: Supplier;
+  code: string;
   fullName: string;
-  documentNumber: string;
-  identityDocument?: string;
+  cpf: string;
+  rg?: string;
   birthDate?: Date;
   phone?: string;
   email?: string;
@@ -20,14 +21,18 @@ export class Operator {
   @ManyToOne(() => Supplier, { joinColumn: 'supplier_id' })
   public supplier!: Supplier;
 
+  /** Número/código de negócio do operador — não é a PK. */
+  @Property({ type: 'string', length: 20, unique: true })
+  public code!: string;
+
   @Property({ type: 'string', length: 255 })
   public fullName!: string;
 
-  @Property({ type: 'string', length: 14, unique: true })
-  public documentNumber!: string;
+  @Property({ type: 'string', length: 11, unique: true })
+  public cpf!: string;
 
   @Property({ type: 'string', length: 20, nullable: true })
-  public identityDocument?: string;
+  public rg?: string;
 
   @Property({ type: 'date', nullable: true })
   public birthDate?: Date;
@@ -50,9 +55,10 @@ export class Operator {
     const operator: Operator = new this();
 
     operator.supplier = props.supplier;
+    operator.code = props.code;
     operator.fullName = props.fullName;
-    operator.documentNumber = props.documentNumber;
-    operator.identityDocument = props.identityDocument;
+    operator.cpf = props.cpf;
+    operator.rg = props.rg;
     operator.birthDate = props.birthDate;
     operator.phone = props.phone;
     operator.email = props.email;

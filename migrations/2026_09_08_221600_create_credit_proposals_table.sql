@@ -13,4 +13,6 @@ CREATE TABLE credit_proposals (
 );
 
 CREATE INDEX idx_credit_proposals_client_id ON credit_proposals (client_id);
+CREATE INDEX idx_credit_proposals_product_id ON credit_proposals (product_id);
+CREATE INDEX idx_credit_proposals_operator_id ON credit_proposals (operator_id);
 CREATE INDEX idx_credit_proposals_status ON credit_proposals (status);

@@ -7,17 +7,16 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
-import { ADMIN_AUTH_KEY } from '../metadata/admin-auth.metadata';
 import { IS_PUBLIC_KEY } from '../metadata/public.metadata';
-import { ROLES_KEY } from '../metadata/roles.metadata';
+import { ADMIN_AUTH_KEY, SCOPES_KEY } from '../metadata/scopes.metadata';
 import { constantTimeEquals } from '../utils/constant-time.util';
 
 /**
  * Guard de identidade máquina→API (`x-api-key`).
  *
- * Rotas `@IsPublic()` seguem sem credencial; rotas `@AdminAuth()`/`@Roles()`
+ * Rotas `@IsPublic()` seguem sem credencial; rotas `@AdminAuth()`/`@Scope()`
  * são decididas pelo SessionGuard (a API key sozinha não autentica um
- * administrador — o BFF a injeta em todo request do browser).
+ * usuário do painel — o BFF a injeta em todo request do browser).
  */
 @Injectable()
 export class ApiKeyGuard implements CanActivate {
@@ -38,7 +37,7 @@ export class ApiKeyGuard implements CanActivate {
 
     const requiresAdminSession: boolean =
       this.reflector.getAllAndOverride<boolean>(ADMIN_AUTH_KEY, [handler, controller]) === true ||
-      (this.reflector.getAllAndOverride<string[]>(ROLES_KEY, [handler, controller])?.length ?? 0) >
+      (this.reflector.getAllAndOverride<string[]>(SCOPES_KEY, [handler, controller])?.length ?? 0) >
         0;
 
     if (requiresAdminSession) {

@@ -1,5 +1,5 @@
 import { type CustomDecorator, SetMetadata } from '@nestjs/common';
-import { ADMIN_AUTH_KEY } from '../metadata/admin-auth.metadata';
+import { ADMIN_AUTH_KEY } from '../metadata/scopes.metadata';
 
 /**
  * Marca o endpoint como exclusivo de administradores autenticados

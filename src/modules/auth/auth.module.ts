@@ -1,21 +1,25 @@
 import { MikroOrmModule } from '@mikro-orm/nestjs';
 import { Module } from '@nestjs/common';
-import { AdminSession } from './admin-session.entity';
-import { AdminSessionCleanupService } from './admin-session-cleanup.service';
-import { AdminUser } from './admin-user.entity';
-import { AuthController } from './auth.controller';
-import { AuthService } from './auth.service';
+import { AuthController } from './controllers/auth.controller';
+import { Role } from './entities/role.entity';
+import { RoleScope } from './entities/role-scope.entity';
+import { Scope } from './entities/scope.entity';
+import { Session } from './entities/session.entity';
+import { User } from './entities/user.entity';
+import { UserRole } from './entities/user-role.entity';
+import { AuthService } from './services/auth.service';
+import { SessionCleanupService } from './services/session-cleanup.service';
 
 /**
- * Autenticação administrativa (sessão opaca em cookie HttpOnly).
+ * Autenticação do painel (sessão opaca em cookie HttpOnly).
  *
  * O SessionGuard é registrado globalmente no AppModule (após Throttler e
  * ApiKeyGuard) para ordem determinística de execução.
  */
 @Module({
-  imports: [MikroOrmModule.forFeature([AdminUser, AdminSession])],
+  imports: [MikroOrmModule.forFeature([User, Session, Role, Scope, UserRole, RoleScope])],
   controllers: [AuthController],
-  providers: [AuthService, AdminSessionCleanupService],
+  providers: [AuthService, SessionCleanupService],
   exports: [AuthService],
 })
 export class AuthModule {}

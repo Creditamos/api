@@ -1,29 +1,15 @@
 import { Body, Controller, Get, Post, Req, Res } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
-import { AdminAuth } from '../../common/decorators/admin-auth.decorator';
-import { IsPublic } from '../../common/decorators/public.decorator';
-import type { AdminPublicProfile, AdminUser } from './admin-user.entity';
-import { AuthService } from './auth.service';
-import { LoginDto } from './dto/login.dto';
+import { AdminAuth } from '../../../common/decorators/admin-auth.decorator';
+import { IsPublic } from '../../../common/decorators/public.decorator';
+import { LoginDto } from '../dto/login.dto';
+import { User, type UserPublicProfile } from '../entities/user.entity';
+import { AuthService } from '../services/auth.service';
+import { clientIp } from '../utils/client-ip.util';
+import { userAgent } from '../utils/user-agent.util';
 
 const LOGIN_RATE_LIMIT = { default: { limit: 5, ttl: 60_000 } };
-
-function clientIp(request: Request): string | undefined {
-  const header: string | string[] | undefined = request.headers['x-forwarded-for'];
-  const forwarded: string | undefined = Array.isArray(header) ? header[0] : header;
-
-  if (forwarded && forwarded.length > 0) {
-    return forwarded.split(',')[0]?.trim();
-  }
-
-  return request.socket?.remoteAddress;
-}
-
-function userAgent(request: Request): string | undefined {
-  const header: string | string[] | undefined = request.headers['user-agent'];
-  return Array.isArray(header) ? header[0] : header;
-}
 
 @Controller('auth')
 export class AuthController {
@@ -40,8 +26,8 @@ export class AuthController {
     @Body() dto: LoginDto,
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
-  ): Promise<AdminPublicProfile> {
-    const { token, admin } = await this.authService.login(dto, {
+  ): Promise<UserPublicProfile> {
+    const { token, user } = await this.authService.login(dto, {
       ipAddress: clientIp(request),
       userAgent: userAgent(request),
     });
@@ -56,14 +42,14 @@ export class AuthController {
       maxAge: ttlSeconds * 1000,
     });
 
-    return admin;
+    return user;
   }
 
   @AdminAuth()
   @Get('me')
-  public me(@Req() request: Request): AdminPublicProfile {
-    const admin: AdminUser = request.admin as AdminUser;
-    return admin.toPublic();
+  public me(@Req() request: Request): Promise<UserPublicProfile> {
+    const user: User = request.user as User;
+    return Promise.resolve(user.toPublic());
   }
 
   @AdminAuth()
@@ -72,7 +58,7 @@ export class AuthController {
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ): Promise<{ success: true }> {
-    await this.authService.logout(request.adminSessionId as string, request.admin?.id as string);
+    await this.authService.logout(request.sessionId as string, request.user?.id as string);
 
     const { cookieName, secure } = this.authService.sessionConfig;
 

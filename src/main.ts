@@ -28,12 +28,9 @@ async function bootstrap() {
 
   app.setGlobalPrefix('api');
   const uploadsDir: string = process.env.STORAGE_LOCAL_DIR ?? './uploads';
-  app.useStaticAssets(
-    isAbsolute(uploadsDir) ? uploadsDir : join(process.cwd(), uploadsDir),
-    {
-      prefix: process.env.STORAGE_LOCAL_PREFIX ?? '/uploads',
-    },
-  );
+  app.useStaticAssets(isAbsolute(uploadsDir) ? uploadsDir : join(process.cwd(), uploadsDir), {
+    prefix: process.env.STORAGE_LOCAL_PREFIX ?? '/uploads',
+  });
   app.enableShutdownHooks();
 
   const swaggerEnabled: boolean =

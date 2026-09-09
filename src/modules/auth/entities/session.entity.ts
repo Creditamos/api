@@ -1,9 +1,10 @@
 import { Entity, ManyToOne, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
 import { randomUUIDv7 } from 'bun';
-import { AdminUser } from './admin-user.entity';
+import { entityRef } from '../../../common/entity-registry';
+import type { User } from './user.entity';
 
-interface AdminSessionProps {
-  admin: AdminUser;
+interface SessionProps {
+  user: User;
   tokenHash: string;
   expiresAt: Date;
   ipAddress?: string;
@@ -11,16 +12,16 @@ interface AdminSessionProps {
 }
 
 /**
- * Sessão de administrador. O token opaco entregue ao browser nunca é
+ * Sessão de usuário do painel. O token opaco entregue ao browser nunca é
  * persistido — apenas o SHA-256 (hex) em `tokenHash`.
  */
-@Entity({ tableName: 'admin_sessions' })
-export class AdminSession {
+@Entity({ tableName: 'sessions' })
+export class Session {
   @PrimaryKey({ type: 'uuid' })
   public id: string = randomUUIDv7();
 
-  @ManyToOne(() => AdminUser, { joinColumn: 'admin_user_id' })
-  public admin!: AdminUser;
+  @ManyToOne(() => entityRef<User>('User'), { joinColumn: 'user_id' })
+  public user!: User;
 
   @Property({ type: 'string', length: 64, unique: true })
   public tokenHash!: string;
@@ -42,10 +43,10 @@ export class AdminSession {
 
   private constructor() {}
 
-  public static create(props: AdminSessionProps): AdminSession {
-    const session: AdminSession = new this();
+  public static create(props: SessionProps): Session {
+    const session: Session = new this();
 
-    session.admin = props.admin;
+    session.user = props.user;
     session.tokenHash = props.tokenHash;
     session.expiresAt = props.expiresAt;
     session.ipAddress = props.ipAddress?.slice(0, 45);

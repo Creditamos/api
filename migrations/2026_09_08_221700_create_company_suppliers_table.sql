@@ -9,5 +9,4 @@ CREATE TABLE company_suppliers (
     CONSTRAINT uq_company_suppliers_headquarters_supplier UNIQUE (headquarters_id, supplier_id)
 );
 
-CREATE INDEX idx_company_suppliers_headquarters_id ON company_suppliers (headquarters_id);
 CREATE INDEX idx_company_suppliers_supplier_id ON company_suppliers (supplier_id);

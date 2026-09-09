@@ -1,9 +1,9 @@
 import { Entity, ManyToOne, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
 import { randomUUIDv7 } from 'bun';
-import { Money } from '../../value-objects/money.vo';
-import { Client } from '../clients/client.entity';
-import { Operator } from '../operators/operator.entity';
-import { Product } from '../products/product.entity';
+import { Money } from '../../../value-objects/money.vo';
+import { Client } from '../../clients/entities/client.entity';
+import { Operator } from '../../operators/entities/operator.entity';
+import { Product } from '../../products/entities/product.entity';
 
 interface CreditProposalProps {
   client: Client;

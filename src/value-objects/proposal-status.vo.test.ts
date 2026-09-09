@@ -13,16 +13,16 @@ describe('ProposalStatus.create', () => {
 
   it('rejects unknown statuses', () => {
     expect(() => ProposalStatus.create('banana')).toThrow(InvalidProposalStatusException);
-    expect(() => ProposalStatus.create('REVIEW')).toThrow(InvalidProposalStatusException);
+    expect(() => ProposalStatus.create('CREATED')).toThrow(InvalidProposalStatusException);
   });
 });
 
 describe('ProposalStatus.transitionTo', () => {
   it('allows documented transitions', () => {
     const analyzing: ProposalStatus = ProposalStatus.create('PENDING').transitionTo(
-      ProposalStatusEnum.ANALYZING,
+      ProposalStatusEnum.REVIEW,
     );
-    expect(analyzing.value).toBe(ProposalStatusEnum.ANALYZING);
+    expect(analyzing.value).toBe(ProposalStatusEnum.REVIEW);
 
     const approved: ProposalStatus = analyzing.transitionTo(ProposalStatusEnum.APPROVED);
     expect(approved.value).toBe(ProposalStatusEnum.APPROVED);
@@ -35,9 +35,9 @@ describe('ProposalStatus.transitionTo', () => {
   });
 
   it('rejects transitions from terminal states', () => {
-    expect(() =>
-      ProposalStatus.create('REJECTED').transitionTo(ProposalStatusEnum.ANALYZING),
-    ).toThrow(InvalidStatusTransitionException);
+    expect(() => ProposalStatus.create('REJECTED').transitionTo(ProposalStatusEnum.REVIEW)).toThrow(
+      InvalidStatusTransitionException,
+    );
   });
 });
 
@@ -49,9 +49,9 @@ describe('ProposalStatus helpers', () => {
     expect(ProposalStatus.create('PENDING').isTerminal()).toBe(false);
   });
 
-  it('flags PENDING and ANALYZING', () => {
+  it('flags PENDING and REVIEW', () => {
     expect(ProposalStatus.create('PENDING').isPending()).toBe(true);
-    expect(ProposalStatus.create('ANALYZING').isAnalyzing()).toBe(true);
+    expect(ProposalStatus.create('REVIEW').isAnalyzing()).toBe(true);
   });
 
   it('compares and serializes', () => {

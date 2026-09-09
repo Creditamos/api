@@ -2,32 +2,32 @@ import type { EntityRepository } from '@mikro-orm/core';
 import { InjectRepository } from '@mikro-orm/nestjs';
 import { EntityManager } from '@mikro-orm/postgresql';
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { Money } from '../../value-objects/money.vo';
-import { ProposalStatus } from '../../value-objects/proposal-status.vo';
-import { Client } from '../clients/client.entity';
-import { Operator } from '../operators/operator.entity';
-import { Product } from '../products/product.entity';
-import { CompanySupplier } from '../suppliers/company-supplier.entity';
-import { CreditProposal } from './credit-proposal.entity';
+import { Money } from '../../../value-objects/money.vo';
+import { ProposalStatus } from '../../../value-objects/proposal-status.vo';
+import { Client } from '../../clients/entities/client.entity';
+import { Operator } from '../../operators/entities/operator.entity';
+import { Product } from '../../products/entities/product.entity';
+import { CompanySupplier } from '../../suppliers/entities/company-supplier.entity';
+import { CreditProposal } from '../entities/credit-proposal.entity';
 
 @Injectable()
 export class ProposalsService {
   public constructor(
     @InjectRepository(CreditProposal)
     private readonly repo: EntityRepository<CreditProposal>,
-    
+
     @InjectRepository(Client)
     private readonly clientRepo: EntityRepository<Client>,
-    
+
     @InjectRepository(Product)
     private readonly productRepo: EntityRepository<Product>,
-    
+
     @InjectRepository(CompanySupplier)
     private readonly companySupplierRepo: EntityRepository<CompanySupplier>,
-    
-    @InjectRepository(Operator) 
+
+    @InjectRepository(Operator)
     private readonly operatorRepo: EntityRepository<Operator>,
-    
+
     private readonly em: EntityManager,
   ) {}
 

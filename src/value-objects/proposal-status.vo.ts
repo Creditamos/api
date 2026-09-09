@@ -2,7 +2,7 @@ import { InvalidProposalStatusException, InvalidStatusTransitionException } from
 
 export enum ProposalStatusEnum {
   PENDING = 'PENDING',
-  ANALYZING = 'ANALYZING',
+  REVIEW = 'REVIEW',
   APPROVED = 'APPROVED',
   REJECTED = 'REJECTED',
   CANCELLED = 'CANCELLED',
@@ -10,12 +10,12 @@ export enum ProposalStatusEnum {
 
 const VALID_TRANSITIONS: Record<ProposalStatusEnum, ProposalStatusEnum[]> = {
   [ProposalStatusEnum.PENDING]: [
-    ProposalStatusEnum.ANALYZING,
+    ProposalStatusEnum.REVIEW,
     ProposalStatusEnum.APPROVED,
     ProposalStatusEnum.REJECTED,
     ProposalStatusEnum.CANCELLED,
   ],
-  [ProposalStatusEnum.ANALYZING]: [
+  [ProposalStatusEnum.REVIEW]: [
     ProposalStatusEnum.APPROVED,
     ProposalStatusEnum.REJECTED,
     ProposalStatusEnum.CANCELLED,
@@ -74,7 +74,7 @@ export class ProposalStatus {
   }
 
   public isAnalyzing(): boolean {
-    return this._status === ProposalStatusEnum.ANALYZING;
+    return this._status === ProposalStatusEnum.REVIEW;
   }
 
   public equals(other: ProposalStatus): boolean {

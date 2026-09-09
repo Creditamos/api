@@ -2,12 +2,12 @@ import { EntityRepository } from '@mikro-orm/core';
 import { InjectRepository } from '@mikro-orm/nestjs';
 import { Injectable } from '@nestjs/common';
 import Decimal from 'decimal.js';
-import { InactiveCompanyException } from '../../errors';
-import { Money } from '../../value-objects/money.vo';
-import { Client } from '../clients/client.entity';
-import { Product } from '../products/product.entity';
-import { CompanySupplier } from '../suppliers/company-supplier.entity';
-import type { Supplier } from '../suppliers/supplier.entity';
+import { InactiveCompanyException } from '../../../errors';
+import { Money } from '../../../value-objects/money.vo';
+import { Client } from '../../clients/entities/client.entity';
+import { Product } from '../../products/entities/product.entity';
+import { CompanySupplier } from '../../suppliers/entities/company-supplier.entity';
+import type { Supplier } from '../../suppliers/supplier.entity';
 
 export interface CreditOffer {
   product: Product;
@@ -90,11 +90,16 @@ export class CreditOfferService {
 
   /**
    * Product selection is deterministic and constrained to the active suppliers
-   * of the client's company plus the client type (INDIVIDUAL/CORPORATE).
+   * of the client's company plus the client types the product serves
+   * (INDIVIDUAL/CORPORATE).
    */
   private selectProduct(supplierIds: string[], clientType: string): Promise<Product | null> {
     return this.productRepo.findOne(
-      { isActive: true, supplier: { id: { $in: supplierIds } }, clientType },
+      {
+        isActive: true,
+        supplier: { id: { $in: supplierIds } },
+        clientTypes: { $contains: [clientType] },
+      },
       { populate: ['supplier'], orderBy: { name: 'ASC' } },
     );
   }

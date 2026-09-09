@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'bun:test';
 import type { EntityRepository } from '@mikro-orm/core';
-import { InactiveCompanyException } from '../../errors';
-import { Money } from '../../value-objects/money.vo';
-import type { Client } from '../clients/client.entity';
-import type { Product } from '../products/product.entity';
-import type { CompanySupplier } from '../suppliers/company-supplier.entity';
-import { CreditOfferService } from './credit-offer.service';
+import { InactiveCompanyException } from '../../../errors';
+import { Money } from '../../../value-objects/money.vo';
+import type { Client } from '../../clients/entities/client.entity';
+import type { Product } from '../../products/entities/product.entity';
+import type { CompanySupplier } from '../../suppliers/entities/company-supplier.entity';
+import { CreditOfferService } from '../services/credit-offer.service';
 
 const CLIENT_ID: string = 'client-00000000-0000-0000-0000-000000000001';
 const HQ_ID: string = 'hq-00000000-0000-0000-0000-000000000002';
@@ -37,7 +37,7 @@ function buildProduct(supplierId: string = SUPPLIER_ID): Product {
   return {
     id: 'product-00000000-0000-0000-0000-000000000001',
     name: 'Crédito Pessoal',
-    clientType: 'INDIVIDUAL',
+    clientTypes: ['INDIVIDUAL'],
     supplier: { id: supplierId } as Product['supplier'],
   } as unknown as Product;
 }
@@ -169,11 +169,11 @@ describe('CreditOfferService', () => {
     expect(calls).toHaveLength(1);
     const where = calls[0]?.where as {
       isActive: boolean;
-      clientType: string;
+      clientTypes: { $contains: string[] };
       supplier?: { id?: object };
     };
     expect(where.isActive).toBe(true);
-    expect(where.clientType).toBe('INDIVIDUAL');
+    expect(where.clientTypes).toEqual({ $contains: ['INDIVIDUAL'] });
     expect(where.supplier).toEqual({ id: { $in: [SUPPLIER_ID] } });
   });
 });

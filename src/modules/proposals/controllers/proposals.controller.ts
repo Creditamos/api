@@ -9,10 +9,10 @@ import {
   Post,
   Put,
 } from '@nestjs/common';
-import { AdminAuth } from '../../common/decorators/admin-auth.decorator';
-import { CreateProposalDto } from './dto/create-proposal.dto';
-import { UpdateProposalStatusDto } from './dto/update-proposal-status.dto';
-import { ProposalsService } from './proposals.service';
+import { AdminAuth } from '../../../common/decorators/admin-auth.decorator';
+import { CreateProposalDto } from '../dto/create-proposal.dto';
+import { UpdateProposalStatusDto } from '../dto/update-proposal-status.dto';
+import { ProposalsService } from '../services/proposals.service';
 
 @AdminAuth()
 @Controller('proposals')

@@ -6,9 +6,9 @@
     "./biome"
   ],
   "scripts": {
-    "dev": "bun run scripts/dev.mjs",
+    "dev": "bun run scripts/dev.ts",
     "start": "bun run dist/main.js",
-    "start:dev": "bun run scripts/dev.mjs",
+    "start:dev": "bun run scripts/dev.ts",
     "start:prod": "bun run dist/main.js",
     "build": "rm -rf dist && tsc -p tsconfig.json",
     "migrate": "atlas migrate",

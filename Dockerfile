@@ -22,8 +22,8 @@ COPY --from=build /app/package.json ./package.json
 COPY --from=build /app/atlas.config.ts ./atlas.config.ts
 COPY --from=build /app/tsconfig.json ./tsconfig.json
 COPY --from=build /app/migrations ./migrations
-COPY --from=build /app/database ./database
 # seeders importam entidades e config a partir de src/
+COPY --from=build /app/seeders ./seeders
 COPY --from=build /app/src ./src
 EXPOSE 3001
 CMD ["sh", "-c", "bun run migrate && bun run start:prod"]

@@ -1,5 +1,5 @@
 export default {
   migrations: './migrations',
-  seeders: './database/seeders',
+  seeders: './seeders',
   historyTable: 'schema_migrations',
 };

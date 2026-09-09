@@ -1,17 +1,17 @@
 import { MikroOrmModule } from '@mikro-orm/nestjs';
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
-import { BotSession } from '../bot-flow/bot-session.entity';
 import { BotFlowModule } from '../bot-flow/bot-flow.module';
-import { Client } from '../clients/client.entity';
-import { CreditProposal } from '../proposals/credit-proposal.entity';
-import { ConsultationLog } from '../whatsapp/consultation-log.entity';
-import { ConsultationLogCleanupService } from './consultation-log-cleanup.service';
+import { BotSession } from '../bot-flow/entities/bot-session.entity';
+import { Client } from '../clients/entities/client.entity';
+import { CreditProposal } from '../proposals/entities/credit-proposal.entity';
+import { ConsultationLog } from '../whatsapp/entities/consultation-log.entity';
 import { MessageProcessor } from './message.processor';
-import { MessageQueueService } from './message-queue.service';
-import { PhoneRateLimiterService } from './phone-rate-limiter.service';
 import { MESSAGE_PROCESSING_QUEUE, SESSION_CLEANUP_QUEUE } from './queue.constants';
-import { SessionCleanupService } from './session-cleanup.service';
+import { ConsultationLogCleanupService } from './services/consultation-log-cleanup.service';
+import { MessageQueueService } from './services/message-queue.service';
+import { PhoneRateLimiterService } from './services/phone-rate-limiter.service';
+import { SessionCleanupService } from './services/session-cleanup.service';
 
 @Module({
   imports: [

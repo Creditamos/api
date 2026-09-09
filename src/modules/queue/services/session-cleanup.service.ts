@@ -1,15 +1,13 @@
 import { EntityRepository } from '@mikro-orm/core';
 import { InjectRepository } from '@mikro-orm/nestjs';
 import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
-import { BotSession } from '../bot-flow/bot-session.entity';
+import { BotSession } from '../../bot-flow/entities/bot-session.entity';
 
 const CLEANUP_INTERVAL_MS: number = 15 * 60 * 1000;
 
 @Injectable()
 export class SessionCleanupService implements OnModuleInit, OnModuleDestroy {
-  private readonly logger: Logger = new Logger(
-    SessionCleanupService.name
-  );
+  private readonly logger: Logger = new Logger(SessionCleanupService.name);
   private timer: NodeJS.Timer | undefined;
 
   public constructor(
@@ -30,7 +28,9 @@ export class SessionCleanupService implements OnModuleInit, OnModuleDestroy {
 
   private async cleanupExpired(): Promise<void> {
     try {
-      const result: number = await this.sessionRepo.nativeDelete({ expiresAt: { $lte: new Date() } });
+      const result: number = await this.sessionRepo.nativeDelete({
+        expiresAt: { $lte: new Date() },
+      });
       if (result > 0) {
         this.logger.log(`Removed ${result} expired bot session(s)`);
       }

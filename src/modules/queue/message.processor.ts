@@ -1,7 +1,7 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
 import type { Job } from 'bullmq';
-import { BotFlowService } from '../bot-flow/bot-flow.service';
+import { BotFlowService } from '../bot-flow/services/bot-flow.service';
 import { MESSAGE_PROCESSING_QUEUE } from './queue.constants';
 
 interface ProcessCommandJob {

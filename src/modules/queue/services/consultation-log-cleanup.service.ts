@@ -1,7 +1,7 @@
 import type { EntityRepository } from '@mikro-orm/core';
 import { InjectRepository } from '@mikro-orm/nestjs';
 import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
-import { ConsultationLog } from '../whatsapp/consultation-log.entity';
+import { ConsultationLog } from '../../whatsapp/entities/consultation-log.entity';
 
 const CLEANUP_INTERVAL_MS: number = 24 * 60 * 60 * 1000;
 const RETENTION_DAYS: number = 90;

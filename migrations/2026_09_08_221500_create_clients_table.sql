@@ -1,11 +1,14 @@
 CREATE TABLE clients (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
+    code VARCHAR(20) NOT NULL,
     headquarters_id UUID REFERENCES clients(id),
     master_agent_id UUID REFERENCES clients(id),
-    category VARCHAR(50) NOT NULL,
-    subcategory VARCHAR(50),
+    class_id UUID REFERENCES client_classes(id),
+    subclass_id UUID REFERENCES client_subclasses(id),
+    group_id UUID REFERENCES client_groups(id),
+    subgroup_id UUID REFERENCES client_subgroups(id),
     person_type VARCHAR(20) CHECK (person_type IN ('INDIVIDUAL', 'CORPORATE')),
-    document_number VARCHAR(18) UNIQUE NOT NULL,
+    document_number VARCHAR(18) NOT NULL,
     name VARCHAR(255) NOT NULL,
     phone VARCHAR(20),
     bank_code VARCHAR(10),
@@ -16,10 +19,15 @@ CREATE TABLE clients (
     front_document_url VARCHAR(1024),
     back_document_url VARCHAR(1024),
     is_active BOOLEAN DEFAULT true,
-    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_clients_code UNIQUE (code),
+    CONSTRAINT uq_clients_document_number UNIQUE (document_number)
 );
 
-CREATE INDEX idx_clients_document_number ON clients (document_number);
 CREATE INDEX idx_clients_phone ON clients (phone);
 CREATE INDEX idx_clients_headquarters_id ON clients (headquarters_id);
 CREATE INDEX idx_clients_master_agent_id ON clients (master_agent_id);
+CREATE INDEX idx_clients_class_id ON clients (class_id);
+CREATE INDEX idx_clients_subclass_id ON clients (subclass_id);
+CREATE INDEX idx_clients_group_id ON clients (group_id);
+CREATE INDEX idx_clients_subgroup_id ON clients (subgroup_id);

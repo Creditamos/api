@@ -26,8 +26,7 @@ export const INVALID_SESSION_MESSAGE: string =
 export const INDICATION_CPF_PROMPT: string =
   'Digite o CPF (ou CNPJ) da pessoa que você deseja indicar.';
 
-export const INDICATION_NAME_PROMPT: string =
-  'Agora digite o nome completo da pessoa indicada.';
+export const INDICATION_NAME_PROMPT: string = 'Agora digite o nome completo da pessoa indicada.';
 
 export const INDICATION_PHONE_PROMPT: string =
   'Para finalizar, digite o telefone da pessoa indicada (com DDD).';
@@ -68,9 +67,7 @@ export const PARTNER_INVALID_OPTION_MESSAGE: string =
   'Opção inválida. Responda com 1 (indicar um terceiro), 2 (ver meu perfil e limite), 3 (solicitar crédito) ou 0 (recomeçar).';
 
 export function indication_already_registered_message(document: string): string {
-  return (
-    `O documento ${document} já possui cadastro ativo na Creditamos, não é necessário indicá-lo novamente.`
-  );
+  return `O documento ${document} já possui cadastro ativo na Creditamos, não é necessário indicá-lo novamente.`;
 }
 
 export function indication_success_message(name: string, document: string, phone: string): string {

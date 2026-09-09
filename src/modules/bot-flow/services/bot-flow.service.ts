@@ -1,41 +1,48 @@
 import { EntityManager } from '@mikro-orm/postgresql';
 import { Injectable, Logger } from '@nestjs/common';
-import { InactiveCompanyException } from '../../errors/inactive-company.exception';
-import { InvalidDocumentException } from '../../errors/invalid-document.exception';
-import { InvalidMoneyException } from '../../errors/invalid-money.exception';
-import { Document } from '../../value-objects/document.vo';
-import { Money } from '../../value-objects/money.vo';
-import { Phone } from '../../value-objects/phone.vo';
-import { Client } from '../clients/client.entity';
-import { type CreditOffer, CreditOfferService } from '../proposals/credit-offer.service';
-import { CreditProposal } from '../proposals/credit-proposal.entity';
-import { ConsultationLog, type ConsultationOutcome } from '../whatsapp/consultation-log.entity';
-import { WhatsappProvider } from '../whatsapp/providers/whatsapp.provider';
-import { BotSession } from './bot-session.entity';
+import { InactiveCompanyException } from '../../../errors/inactive-company.exception';
+import { InvalidDocumentException } from '../../../errors/invalid-document.exception';
+import { InvalidMoneyException } from '../../../errors/invalid-money.exception';
+import { Document } from '../../../value-objects/document.vo';
+import { Money } from '../../../value-objects/money.vo';
+import { Phone } from '../../../value-objects/phone.vo';
+import { Client } from '../../clients/entities/client.entity';
+import { ClientClass } from '../../clients/entities/client-class.entity';
+import { nextClientCode } from '../../clients/utils/client-code.util';
+import { CreditProposal } from '../../proposals/entities/credit-proposal.entity';
+import {
+  type CreditOffer,
+  CreditOfferService,
+} from '../../proposals/services/credit-offer.service';
+import { ConsultationLog, type ConsultationOutcome } from '../../whatsapp/entities/consultation-log.entity';
+import { WhatsappProvider } from '../../whatsapp/providers/whatsapp.provider';
+import { BotSession } from '../entities/bot-session.entity';
 import {
   DOCUMENT_NOT_FOUND_MESSAGE,
+  INACTIVE_COMPANY_MESSAGE,
   INDICATION_CPF_PROMPT,
   INDICATION_NAME_PROMPT,
   INDICATION_PHONE_PROMPT,
-  INACTIVE_COMPANY_MESSAGE,
   INVALID_DOCUMENT_MESSAGE,
   INVALID_SESSION_MESSAGE,
+  indication_already_registered_message,
+  indication_success_message,
   NO_ACTIVE_PRODUCT_MESSAGE,
+  new_user_menu_message,
   PARTNER_INVALID_OPTION_MESSAGE,
+  partner_menu_message,
   REGISTRATION_COMPANY_PROMPT,
   REGISTRATION_EMAIL_PROMPT,
   REGISTRATION_NAME_PROMPT,
   REGISTRATION_PHONE_PROMPT,
-  WELCOME_MESSAGE,
-  indication_already_registered_message,
-  indication_success_message,
-  new_user_menu_message,
-  partner_menu_message,
   registration_success_message,
-} from './bot-messages';
+  WELCOME_MESSAGE,
+} from '../messages/bot-messages';
 
 const SESSION_TTL_MS: number = 10 * 60 * 1000;
-const PARTNER_CATEGORY: string = 'MASTER_AGENT';
+const CONSUMIDOR_FINAL_CLASS_CODE: string = '1';
+const PARCEIRO_CLASS_CODE: string = '2';
+const PARTNER_SUBCLASS_CODE: string = '1.11';
 const CANCEL_COMMANDS: string[] = ['0', 'sair', 'cancelar', 'reiniciar', 'menu'];
 const MIN_NAME_LENGTH: number = 3;
 
@@ -83,9 +90,9 @@ export class BotFlowService {
 
     await this.em.transactional(
       async (em) => {
-        await em.getConnection().execute('SELECT pg_advisory_xact_lock(hashtext(?))', [
-          canonicalPhone,
-        ]);
+        await em
+          .getConnection()
+          .execute('SELECT pg_advisory_xact_lock(hashtext(?))', [canonicalPhone]);
 
         const session: BotSession = await this.acquireSession(em, canonicalPhone);
         session.setExpiresAt(new Date(Date.now() + SESSION_TTL_MS));
@@ -171,7 +178,7 @@ export class BotFlowService {
     const client: Client | null = await em.findOne(
       Client,
       { documentNumber: document.value, isActive: true },
-      { populate: ['headquarters'] },
+      { populate: ['headquarters', 'class', 'subclass'] },
     );
 
     if (!client) {
@@ -316,8 +323,13 @@ export class BotFlowService {
     }
 
     const document: Document = Document.create(documentNumber);
+    const consumidorFinalClass: ClientClass | null = await em.findOne(ClientClass, {
+      code: CONSUMIDOR_FINAL_CLASS_CODE,
+      isActive: true,
+    });
     const indicated: Client = Client.create({
-      category: 'LEAD',
+      code: await nextClientCode(em),
+      class: consumidorFinalClass ?? undefined,
       personType: document.isCpf() ? 'INDIVIDUAL' : 'CORPORATE',
       documentNumber: document.value,
       name,
@@ -358,9 +370,7 @@ export class BotFlowService {
     }
 
     const documentNumber: string | undefined = session.documentNumber;
-    const formatted: string = documentNumber
-      ? Document.create(documentNumber).getFormatted()
-      : '';
+    const formatted: string = documentNumber ? Document.create(documentNumber).getFormatted() : '';
     this.reply(outbox, phone, new_user_menu_message(formatted));
   }
 
@@ -447,8 +457,13 @@ export class BotFlowService {
     }
 
     const document: Document = Document.create(documentNumber);
+    const consumidorFinalClass: ClientClass | null = await em.findOne(ClientClass, {
+      code: CONSUMIDOR_FINAL_CLASS_CODE,
+      isActive: true,
+    });
     const client: Client = Client.create({
-      category: 'INDIVIDUAL',
+      code: await nextClientCode(em),
+      class: consumidorFinalClass ?? undefined,
       personType: document.isCpf() ? 'INDIVIDUAL' : 'CORPORATE',
       documentNumber: document.value,
       name,
@@ -649,10 +664,7 @@ export class BotFlowService {
     this.reply(outbox, phone, partner_menu_message(client.name));
   }
 
-  private async findSessionClient(
-    em: EntityManager,
-    session: BotSession,
-  ): Promise<Client | null> {
+  private async findSessionClient(em: EntityManager, session: BotSession): Promise<Client | null> {
     if (!session.documentNumber) {
       return null;
     }
@@ -676,7 +688,9 @@ export class BotFlowService {
   }
 
   private isPartner(client: Client): boolean {
-    return client.category === PARTNER_CATEGORY;
+    return (
+      client.subclass?.code === PARTNER_SUBCLASS_CODE || client.class?.code === PARCEIRO_CLASS_CODE
+    );
   }
 
   private isCancelCommand(text: string): boolean {

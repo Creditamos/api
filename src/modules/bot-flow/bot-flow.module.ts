@@ -1,12 +1,12 @@
 import { MikroOrmModule } from '@mikro-orm/nestjs';
 import { Module } from '@nestjs/common';
-import { Client } from '../clients/client.entity';
-import { CreditProposal } from '../proposals/credit-proposal.entity';
+import { Client } from '../clients/entities/client.entity';
+import { CreditProposal } from '../proposals/entities/credit-proposal.entity';
 import { ProposalsModule } from '../proposals/proposals.module';
-import { ConsultationLog } from '../whatsapp/consultation-log.entity';
+import { ConsultationLog } from '../whatsapp/entities/consultation-log.entity';
 import { WhatsappProvider } from '../whatsapp/providers/whatsapp.provider';
-import { BotFlowService } from './bot-flow.service';
-import { BotSession } from './bot-session.entity';
+import { BotSession } from './entities/bot-session.entity';
+import { BotFlowService } from './services/bot-flow.service';
 
 /**
  * Isolated state-machine module for the WhatsApp conversational flow.

@@ -14,15 +14,15 @@ import {
 } from '@nestjs/common';
 import { FileFieldsInterceptor } from '@nestjs/platform-express';
 import { ApiBody, ApiConsumes } from '@nestjs/swagger';
-import { AdminAuth } from '../../common/decorators/admin-auth.decorator';
+import { AdminAuth } from '../../../common/decorators/admin-auth.decorator';
 import {
   KYC_MAX_FILE_SIZE,
   StorageService,
   type UploadedKycFile,
-} from '../storage/storage.service';
-import { ClientsService } from './clients.service';
-import { CreateClientDto } from './dto/create-client.dto';
-import { UpdateClientDto } from './dto/update-client.dto';
+} from '../../storage/storage.service';
+import { CreateClientDto } from '../dto/create-client.dto';
+import { UpdateClientDto } from '../dto/update-client.dto';
+import { ClientsService } from '../services/clients.service';
 
 interface KycUploadFiles {
   front?: UploadedKycFile[];
@@ -45,6 +45,11 @@ export class ClientsController {
   @Get('network')
   public getNetwork() {
     return this.clientsService.getNetwork();
+  }
+
+  @Get('classifications')
+  public getClassifications() {
+    return this.clientsService.getClassifications();
   }
 
   @Get('document/:documentNumber')

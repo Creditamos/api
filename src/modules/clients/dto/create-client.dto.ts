@@ -29,17 +29,25 @@ export class CreateClientDto {
   @IsUUID()
   public master_agent_id?: string;
 
-  @ApiProperty({ maxLength: 50 })
-  @IsString()
-  @MinLength(1)
-  @MaxLength(50)
-  public category!: string;
-
-  @ApiPropertyOptional({ maxLength: 50 })
+  @ApiPropertyOptional({ format: 'uuid' })
   @IsOptional()
-  @IsString()
-  @MaxLength(50)
-  public subcategory?: string;
+  @IsUUID()
+  public class_id?: string;
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  public subclass_id?: string;
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  public group_id?: string;
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  public subgroup_id?: string;
 
   @ApiProperty({ enum: ['INDIVIDUAL', 'CORPORATE'] })
   @IsString()

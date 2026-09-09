@@ -1,17 +1,24 @@
 import { Collection } from '@mikro-orm/core';
 import { Entity, ManyToOne, OneToMany, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
 import { randomUUIDv7 } from 'bun';
-import { entityRef } from '../../common/entity-registry';
-import type { CompanySupplier } from '../suppliers/company-supplier.entity';
+import { entityRef } from '../../../common/entity-registry';
+import type { CompanySupplier } from '../../suppliers/entities/company-supplier.entity';
+import { ClientClass, type ClientPersonType } from './client-class.entity';
+import { ClientGroup } from './client-group.entity';
+import { ClientSubclass } from './client-subclass.entity';
+import { ClientSubgroup } from './client-subgroup.entity';
 
 export type AccountType = 'CHECKING' | 'SAVINGS';
 
 interface ClientProps {
-  category: string;
-  personType: string;
+  code: string;
+  personType: ClientPersonType;
   documentNumber: string;
   name: string;
-  subcategory?: string;
+  class?: ClientClass;
+  subclass?: ClientSubclass;
+  group?: ClientGroup;
+  subgroup?: ClientSubgroup;
   phone?: string;
   bankCode?: string;
   agency?: string;
@@ -45,14 +52,24 @@ export class Client {
   @ManyToOne(() => Client, { joinColumn: 'master_agent_id', nullable: true })
   public masterAgent?: Client;
 
-  @Property({ type: 'string', length: 50 })
-  public category!: string;
+  /** Número de cadastro do cliente no banco de dados — não é a PK. */
+  @Property({ type: 'string', length: 20, unique: true })
+  public code!: string;
 
-  @Property({ type: 'string', length: 50, nullable: true })
-  public subcategory?: string;
+  @ManyToOne(() => ClientClass, { joinColumn: 'class_id', nullable: true })
+  public class?: ClientClass;
+
+  @ManyToOne(() => ClientSubclass, { joinColumn: 'subclass_id', nullable: true })
+  public subclass?: ClientSubclass;
+
+  @ManyToOne(() => ClientGroup, { joinColumn: 'group_id', nullable: true })
+  public group?: ClientGroup;
+
+  @ManyToOne(() => ClientSubgroup, { joinColumn: 'subgroup_id', nullable: true })
+  public subgroup?: ClientSubgroup;
 
   @Property({ type: 'string', length: 20 })
-  public personType!: string;
+  public personType!: ClientPersonType;
 
   @Property({ type: 'string', length: 18, unique: true })
   public documentNumber!: string;
@@ -95,11 +112,14 @@ export class Client {
   public static create(props: ClientProps): Client {
     const client: Client = new this();
 
-    client.category = props.category;
-    client.subcategory = props.subcategory;
+    client.code = props.code;
     client.personType = props.personType;
     client.documentNumber = props.documentNumber;
     client.name = props.name;
+    client.class = props.class;
+    client.subclass = props.subclass;
+    client.group = props.group;
+    client.subgroup = props.subgroup;
     client.phone = props.phone;
     client.bankCode = props.bankCode;
     client.agency = props.agency;

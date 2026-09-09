@@ -3,9 +3,10 @@ import { maskDocument } from './client-response.dto';
 export interface ClientNetworkResponse {
   client_id: string;
   client_name: string;
+  client_code: string;
   document_number: string;
-  category: string;
-  subcategory: string | null;
+  class_name: string | null;
+  subclass_name: string | null;
   headquarters_name: string | null;
   master_agent_name: string | null;
 }
@@ -14,9 +15,10 @@ export function toNetworkResponseList(
   rows: {
     client_id: string;
     client_name: string;
+    client_code: string;
     document_number: string;
-    category: string;
-    subcategory: string | null;
+    class_name: string | null;
+    subclass_name: string | null;
     headquarters_name: string | null;
     master_agent_name: string | null;
   }[],

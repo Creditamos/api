@@ -1,7 +1,0 @@
-CREATE TABLE suppliers (
-    id UUID PRIMARY KEY DEFAULT uuidv7(),
-    name VARCHAR(100) NOT NULL,
-    category VARCHAR(50) NOT NULL,
-    is_active BOOLEAN DEFAULT true,
-    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
-);

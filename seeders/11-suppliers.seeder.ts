@@ -10,6 +10,12 @@ interface SupplierCatalogItem {
 const SUPPLIER_CATALOG: readonly SupplierCatalogItem[] = [
   { code: '341', name: 'Banco Itaú Unibanco' },
   { code: '237', name: 'Banco Bradesco' },
+  { code: '033', name: 'Banco Santander (Brasil)' },
+  { code: '655', name: 'Banco BV' },
+  { code: '613', name: 'Omni Banco' },
+  { code: '707', name: 'Banco Daycoval' },
+  { code: '748', name: 'Banco Cooperativo Sicredi' },
+  { code: '756', name: 'Banco Cooperativo Sicoob' },
 ];
 
 /**

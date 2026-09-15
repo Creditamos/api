@@ -13,7 +13,9 @@ import { OperatorsModule } from './modules/operators/operators.module';
 import { ProductsModule } from './modules/products/products.module';
 import { ProposalsModule } from './modules/proposals/proposals.module';
 import { QueueModule } from './modules/queue/queue.module';
+import { RolesModule } from './modules/roles/roles.module';
 import { SuppliersModule } from './modules/suppliers/suppliers.module';
+import { UsersModule } from './modules/users/users.module';
 import { WhatsappModule } from './modules/whatsapp/whatsapp.module';
 
 @Module({
@@ -38,6 +40,8 @@ import { WhatsappModule } from './modules/whatsapp/whatsapp.module';
     ProposalsModule,
     ProductsModule,
     OperatorsModule,
+    RolesModule,
+    UsersModule,
     WhatsappModule,
     QueueModule,
   ],

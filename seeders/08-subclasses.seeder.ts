@@ -6,7 +6,7 @@ import {
 } from '../src/modules/clients/entities/client-class.entity';
 import { ClientSubclass } from '../src/modules/clients/entities/client-subclass.entity';
 
-const CONSUMIDOR_FINAL_CLASS_CODE: string = '1';
+const PARCEIRO_CLASS_CODE: string = '2';
 
 interface ClientSubclassCatalogItem {
   code: string;
@@ -21,15 +21,15 @@ interface ClientSubclassCatalogItem {
 const CLIENT_SUBCLASS_CATALOG: readonly ClientSubclassCatalogItem[] = [
   { code: '1.1', name: 'Parceiro Vendedor', allowedPersonTypes: ['INDIVIDUAL', 'CORPORATE'] },
   { code: '1.2', name: 'Parceiro Corretor', allowedPersonTypes: ['INDIVIDUAL', 'CORPORATE'] },
-  { code: '1.3', name: 'Concessionária', allowedPersonTypes: ['CORPORATE'] },
-  { code: '1.4', name: 'Revendedor', allowedPersonTypes: ['CORPORATE'] },
-  { code: '1.5', name: 'Lojista', allowedPersonTypes: ['CORPORATE'] },
-  { code: '1.6', name: 'Transportadora', allowedPersonTypes: ['CORPORATE'] },
-  { code: '1.7', name: 'Frotista', allowedPersonTypes: ['CORPORATE'] },
-  { code: '1.8', name: 'Associação', allowedPersonTypes: ['INDIVIDUAL', 'CORPORATE'] },
-  { code: '1.9', name: 'Cooperativas', allowedPersonTypes: ['INDIVIDUAL', 'CORPORATE'] },
-  { code: '1.10', name: 'Representante', allowedPersonTypes: ['CORPORATE'] },
-  { code: '1.11', name: 'Master', allowedPersonTypes: ['INDIVIDUAL', 'CORPORATE'] },
+  { code: '1.3', name: 'Parceiro Concessionária', allowedPersonTypes: ['CORPORATE'] },
+  { code: '1.4', name: 'Parceiro Revendedor', allowedPersonTypes: ['CORPORATE'] },
+  { code: '1.5', name: 'Parceiro Lojista', allowedPersonTypes: ['CORPORATE'] },
+  { code: '1.6', name: 'Parceiro Transportadora', allowedPersonTypes: ['CORPORATE'] },
+  { code: '1.7', name: 'Parceiro Frotista', allowedPersonTypes: ['CORPORATE'] },
+  { code: '1.8', name: 'Parceiro Associação', allowedPersonTypes: ['INDIVIDUAL', 'CORPORATE'] },
+  { code: '1.9', name: 'Parceiro Cooperativas', allowedPersonTypes: ['INDIVIDUAL', 'CORPORATE'] },
+  { code: '1.10', name: 'Parceiro Representante', allowedPersonTypes: ['CORPORATE'] },
+  { code: '1.11', name: 'Parceiro Master', allowedPersonTypes: ['INDIVIDUAL', 'CORPORATE'] },
 ];
 
 /**
@@ -43,15 +43,15 @@ export default class SubclassesSeeder implements Seeder<EntityManager> {
 
   public async run(ctx: SeedContext<EntityManager>): Promise<void> {
     const em = ctx.em;
-    const consumidorFinal: ClientClass = await em.findOneOrFail(ClientClass, {
-      code: CONSUMIDOR_FINAL_CLASS_CODE,
+    const parceiro: ClientClass = await em.findOneOrFail(ClientClass, {
+      code: PARCEIRO_CLASS_CODE,
     });
 
     for (const item of CLIENT_SUBCLASS_CATALOG) {
       const existing: ClientSubclass | null = await em.findOne(ClientSubclass, { code: item.code });
 
       if (!existing) {
-        em.persist(ClientSubclass.create({ ...item, class: consumidorFinal }));
+        em.persist(ClientSubclass.create({ ...item, class: parceiro }));
       }
     }
 

@@ -1,5 +1,6 @@
 import type { SeedContext, Seeder } from '@creditamos/atlas';
 import type { EntityManager } from '@mikro-orm/core';
+import { deterministicUuid } from '../src/common/utils/deterministic-uuid.util';
 import { Product, type ProductClientType } from '../src/modules/products/entities/product.entity';
 import { ProductSubclass } from '../src/modules/products/entities/product-subclass.entity';
 import { Supplier } from '../src/modules/suppliers/supplier.entity';
@@ -57,6 +58,7 @@ export default class ProductsSeeder implements Seeder<EntityManager> {
       em.persist(
         Product.create({
           ...item,
+          id: deterministicUuid(`product:${itau.code}:${item.code}`),
           supplier: itau,
           class: subclass.class,
           subclass,

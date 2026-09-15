@@ -8,6 +8,7 @@ import { ProductSubclass } from './product-subclass.entity';
 export type ProductClientType = 'INDIVIDUAL' | 'CORPORATE';
 
 interface ProductProps {
+  id?: string;
   supplier: Supplier;
   class: ProductClass;
   subclass?: ProductSubclass;
@@ -51,6 +52,10 @@ export class Product {
 
   public static create(props: ProductProps): Product {
     const product: Product = new this();
+
+    if (props.id) {
+      product.id = props.id;
+    }
 
     product.supplier = props.supplier;
     product.class = props.class;

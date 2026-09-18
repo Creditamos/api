@@ -101,6 +101,31 @@ export class ProposalsService {
     return proposal;
   }
 
+  public async updateOperator(
+    id: string,
+    operatorId: string | null,
+  ): Promise<CreditProposal | null> {
+    const proposal = await this.repo.findOne(
+      { id },
+      { populate: ['client', 'product', 'operator'] },
+    );
+    if (!proposal) return null;
+
+    if (operatorId === null) {
+      proposal.operator = null as unknown as Operator;
+    } else {
+      const operator = await this.operatorRepo.findOne({ id: operatorId, isActive: true });
+      if (!operator) {
+        throw new BadRequestException('Operador não encontrado ou inativo');
+      }
+      proposal.operator = operator;
+    }
+
+    proposal.updatedAt = new Date();
+    await this.em.persist(proposal).flush();
+    return proposal;
+  }
+
   public async updateStatus(id: string, status: string): Promise<CreditProposal | null> {
     const proposal = await this.repo.findOne({ id });
     if (!proposal) return null;

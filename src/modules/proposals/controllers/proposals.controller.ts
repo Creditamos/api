@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 import { AdminAuth } from '../../../common/decorators/admin-auth.decorator';
 import { CreateProposalDto } from '../dto/create-proposal.dto';
+import { UpdateProposalOperatorDto } from '../dto/update-proposal-operator.dto';
 import { UpdateProposalStatusDto } from '../dto/update-proposal-status.dto';
 import { ProposalsService } from '../services/proposals.service';
 
@@ -54,6 +55,18 @@ export class ProposalsController {
     @Body() updateStatusDto: UpdateProposalStatusDto,
   ) {
     const proposal = await this.proposalsService.updateStatus(id, updateStatusDto.status);
+    if (!proposal) {
+      throw new HttpException('Proposal not found', HttpStatus.NOT_FOUND);
+    }
+    return proposal;
+  }
+
+  @Put(':id/operator')
+  public async updateOperator(
+    @Param('id') id: string,
+    @Body() updateOperatorDto: UpdateProposalOperatorDto,
+  ) {
+    const proposal = await this.proposalsService.updateOperator(id, updateOperatorDto.operator_id);
     if (!proposal) {
       throw new HttpException('Proposal not found', HttpStatus.NOT_FOUND);
     }

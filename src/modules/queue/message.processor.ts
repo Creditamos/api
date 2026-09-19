@@ -26,10 +26,10 @@ export class MessageProcessor extends WorkerHost {
   }
 
   public async process(job: Job<ProcessCommandJob>): Promise<void> {
-    const { phone, message, externalId } = job.data;
+    const { phone, message } = job.data;
 
     this.logger.log(`Processing message from ${phone} (job: ${job.id})`);
 
-    await this.botFlowService.handleMessage(phone, message, externalId);
+    await this.botFlowService.handleMessage(phone, message);
   }
 }

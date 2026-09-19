@@ -1,19 +1,7 @@
 import { Entity, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
 import { randomUUIDv7 } from 'bun';
 
-export type BotStep =
-  | 'IDLE'
-  | 'WAITING_DOCUMENT'
-  | 'PARTNER_CHOOSING_ACTION'
-  | 'AWAITING_INDICATION_CPF'
-  | 'AWAITING_INDICATION_NAME'
-  | 'AWAITING_INDICATION_PHONE'
-  | 'NEW_USER_CHOOSING_OPTION'
-  | 'CLIENT_REGISTERING_NAME'
-  | 'CLIENT_REGISTERING_PHONE'
-  | 'CLIENT_REGISTERING_EMAIL'
-  | 'CLIENT_REGISTERING_COMPANY'
-  | 'WAITING_AMOUNT';
+export type BotStep = 'IDLE' | 'WAITING_DOCUMENT' | 'AWAITING_INDICATION_CPF' | 'AWAITING_INDICATION_NAME' | 'AWAITING_INDICATION_PHONE';
 
 interface BotSessionProps {
   phone: string;

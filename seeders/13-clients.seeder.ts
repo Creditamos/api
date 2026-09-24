@@ -75,7 +75,7 @@ const CLIENT_CATALOG: readonly ClientSeedSpec[] = [
     personType: 'CORPORATE',
     documentNumber: '47370686000176',
     name: 'Resolve Soluções em Veículos Comerciais LTDA',
-    classCode: '1',
+    classCode: '2',
     subclassCode: '1.4',
     phone: '5519988257631',
     masterAgentCode: '1',

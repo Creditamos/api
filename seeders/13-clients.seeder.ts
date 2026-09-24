@@ -31,7 +31,7 @@ const CLIENT_CATALOG: readonly ClientSeedSpec[] = [
     name: 'Paulo Master',
     classCode: '1',
     subclassCode: '1.11',
-    phone: '5511999880000',
+    phone: '5519988257631',
   },
   {
     code: '2',
@@ -40,7 +40,7 @@ const CLIENT_CATALOG: readonly ClientSeedSpec[] = [
     name: 'Alfa Comércio LTDA',
     classCode: '1',
     subclassCode: '1.4',
-    phone: '5511999990000',
+    phone: '5519988257631',
     masterAgentCode: '1',
   },
   {
@@ -49,7 +49,7 @@ const CLIENT_CATALOG: readonly ClientSeedSpec[] = [
     documentNumber: '09531702098',
     name: 'Carlos Pereira',
     classCode: '1',
-    phone: '5511999991000',
+    phone: '5519988257631',
     headquartersCode: '2',
   },
   {
@@ -58,7 +58,7 @@ const CLIENT_CATALOG: readonly ClientSeedSpec[] = [
     documentNumber: '78420810770',
     name: 'Mariana Lima',
     classCode: '1',
-    phone: '5511999992000',
+    phone: '5519988257631',
     headquartersCode: '2',
   },
   {
@@ -67,7 +67,7 @@ const CLIENT_CATALOG: readonly ClientSeedSpec[] = [
     documentNumber: '35890399063',
     name: 'Roberto Alves',
     classCode: '1',
-    phone: '5511999993000',
+    phone: '5519988257631',
     headquartersCode: '2',
   },
 ];

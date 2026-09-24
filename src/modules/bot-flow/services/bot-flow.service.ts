@@ -323,7 +323,6 @@ export class BotFlowService {
       if (!operator.phone || !Phone.matches(phone, operator.phone)) {
         this.logger.warn(`Ownership mismatch for operator ${operator.cpf}`);
         await this.logConsultation(em, phone, operator.cpf, 'DENIED');
-        session.reset();
         this.reply(outbox, phone, DOCUMENT_NOT_FOUND_MESSAGE);
         return;
       }
@@ -339,7 +338,6 @@ export class BotFlowService {
 
     if (!client) {
       await this.logConsultation(em, phone, undefined, 'NOT_FOUND');
-      session.reset();
       this.reply(outbox, phone, PARTNER_NOT_FOUND_MESSAGE);
       return;
     }
@@ -347,14 +345,12 @@ export class BotFlowService {
     if (!Phone.matches(phone, client.phone)) {
       this.logger.warn(`Ownership mismatch for link ${client.documentNumber}`);
       await this.logConsultation(em, phone, client.documentNumber, 'DENIED');
-      session.reset();
       this.reply(outbox, phone, DOCUMENT_NOT_FOUND_MESSAGE);
       return;
     }
 
     if (!this.isPartner(client)) {
       await this.logConsultation(em, phone, client.documentNumber, 'GRANTED');
-      session.reset();
       this.reply(outbox, phone, NOT_A_PARTNER_MESSAGE);
       return;
     }

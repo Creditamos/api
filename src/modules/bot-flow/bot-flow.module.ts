@@ -1,6 +1,11 @@
 import { MikroOrmModule } from '@mikro-orm/nestjs';
 import { Module } from '@nestjs/common';
 import { Client } from '../clients/entities/client.entity';
+import { ClientClass } from '../clients/entities/client-class.entity';
+import { Operator } from '../operators/entities/operator.entity';
+import { Product } from '../products/entities/product.entity';
+import { CreditProposal } from '../proposals/entities/credit-proposal.entity';
+import { ProposalEvent } from '../proposals/entities/proposal-event.entity';
 import { ConsultationLog } from '../whatsapp/entities/consultation-log.entity';
 import { WhatsappProvider } from '../whatsapp/providers/whatsapp.provider';
 import { BotSession } from './entities/bot-session.entity';
@@ -11,9 +16,23 @@ import { BotFlowService } from './services/bot-flow.service';
  *
  * It sits below the queue and whatsapp modules in the dependency graph, so both
  * can consume the flow service (and the Evolution API provider) without cycles.
+ *
+ * The Operator entity is registered here because the flow authenticates
+ * regional operators and hands them the decision queue over WhatsApp.
  */
 @Module({
-  imports: [MikroOrmModule.forFeature([BotSession, Client, ConsultationLog])],
+  imports: [
+    MikroOrmModule.forFeature([
+      BotSession,
+      Client,
+      ClientClass,
+      Operator,
+      Product,
+      CreditProposal,
+      ProposalEvent,
+      ConsultationLog,
+    ]),
+  ],
   providers: [BotFlowService, WhatsappProvider],
   exports: [BotFlowService, WhatsappProvider],
 })

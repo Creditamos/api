@@ -19,6 +19,7 @@ export interface ClientResponse {
   documentNumber: string;
   name: string;
   phone: string | null;
+  email: string | null;
   bankCode: string | null;
   agency: string | null;
   account: string | null;
@@ -77,6 +78,7 @@ export function toClientResponse(client: Client): ClientResponse {
     documentNumber: maskDocument(client.documentNumber),
     name: client.name,
     phone: maskPhone(client.phone ?? null),
+    email: client.email ?? null,
     bankCode: client.bankCode ?? null,
     agency: client.agency ?? null,
     account: client.account ?? null,

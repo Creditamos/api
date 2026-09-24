@@ -1,7 +1,25 @@
 import { Entity, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
 import { randomUUIDv7 } from 'bun';
 
-export type BotStep = 'IDLE' | 'WAITING_DOCUMENT' | 'AWAITING_INDICATION_CPF' | 'AWAITING_INDICATION_NAME' | 'AWAITING_INDICATION_PHONE';
+export type BotStep =
+  | 'IDLE'
+  | 'AWAITING_LINK'
+  | 'AWAITING_PERSON_TYPE'
+  | 'AWAITING_NAME'
+  | 'AWAITING_TRADE_NAME'
+  | 'AWAITING_CLIENT_CNPJ'
+  | 'AWAITING_RESPONSIBLE_NAME'
+  | 'AWAITING_RESPONSIBLE_CPF'
+  | 'AWAITING_RESPONSIBLE_PHONE'
+  | 'AWAITING_RESPONSIBLE_EMAIL'
+  | 'AWAITING_PRODUCT'
+  | 'AWAITING_ASSET_TYPE'
+  | 'AWAITING_LICENSE_PLATE'
+  | 'AWAITING_AMOUNT'
+  | 'AWAITING_DOWN_PAYMENT'
+  | 'CONFIRMATION'
+  | 'OPERATOR_SELECT'
+  | 'OPERATOR_DECISION';
 
 interface BotSessionProps {
   phone: string;
@@ -9,6 +27,7 @@ interface BotSessionProps {
   currentStep?: BotStep;
   tempData?: Record<string, unknown>;
   expiresAt?: Date;
+  operatorId?: string;
 }
 
 @Entity({ tableName: 'bot_sessions' })
@@ -21,6 +40,9 @@ export class BotSession {
 
   @Property({ type: 'string', length: 18, nullable: true })
   public documentNumber?: string;
+
+  @Property({ type: 'uuid', nullable: true })
+  public operatorId?: string;
 
   @Property({ type: 'string', length: 40 })
   public currentStep: BotStep = 'IDLE';
@@ -46,6 +68,7 @@ export class BotSession {
     session.documentNumber = props.documentNumber;
     session.currentStep = props.currentStep ?? 'IDLE';
     session.tempData = props.tempData;
+    session.operatorId = props.operatorId;
     session.expiresAt = props.expiresAt ?? new Date(Date.now() + 10 * 60 * 1000);
 
     return session;
@@ -53,6 +76,16 @@ export class BotSession {
 
   public setDocumentNumber(documentNumber: string): void {
     this.documentNumber = documentNumber;
+    this.touch();
+  }
+
+  public setOperatorId(operatorId: string): void {
+    this.operatorId = operatorId;
+    this.touch();
+  }
+
+  public clearOperatorId(): void {
+    this.operatorId = undefined;
     this.touch();
   }
 
@@ -77,6 +110,12 @@ export class BotSession {
     this.touch();
   }
 
+  public clearTempDataKey(key: string): void {
+    if (!this.tempData) return;
+    delete this.tempData[key];
+    this.touch();
+  }
+
   public clearTempData(): void {
     this.tempData = undefined;
     this.touch();
@@ -90,6 +129,7 @@ export class BotSession {
     this.documentNumber = undefined;
     this.currentStep = 'IDLE';
     this.tempData = undefined;
+    this.operatorId = undefined;
     this.expiresAt = new Date(Date.now() + 10 * 60 * 1000);
     this.touch();
   }

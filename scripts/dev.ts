@@ -1,13 +1,13 @@
 import { watch } from 'node:fs';
-import { type Subprocess, type SyncSubprocess, spawnSync, spawn } from 'bun';
+import { type Subprocess, type SyncSubprocess, spawn, spawnSync } from 'bun';
 
 const ROOT: string = new URL('..', import.meta.url).pathname;
 const SRC: string = new URL('../src', import.meta.url).pathname;
 
 function build(): void {
   console.log('[dev] building...');
-  
-  const result: SyncSubprocess<"inherit", "inherit"> = spawnSync({
+
+  const result: SyncSubprocess<'inherit', 'inherit'> = spawnSync({
     cmd: ['bunx', 'tsc', '-p', 'tsconfig.json'],
     cwd: ROOT,
     stdin: 'inherit',
@@ -29,7 +29,7 @@ function restart(): void {
     server.kill();
   }
 
-  const proc: Subprocess<"inherit", "inherit", "inherit"> = spawn({
+  const proc: Subprocess<'inherit', 'inherit', 'inherit'> = spawn({
     cmd: ['bun', 'run', 'dist/main.js'],
     cwd: ROOT,
     stdin: 'inherit',
@@ -59,7 +59,7 @@ watch(SRC, { recursive: true }, () => {
       build();
       restart();
     } catch (error: unknown) {
-      if(error instanceof Error) {
+      if (error instanceof Error) {
         console.error('[dev] build failed:', error.message);
       } else {
         console.error('[dev] build failed:', String(error));

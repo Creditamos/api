@@ -2,6 +2,10 @@ import { InvalidProposalStatusException, InvalidStatusTransitionException } from
 
 export enum ProposalStatusEnum {
   PENDING = 'PENDING',
+  AWAITING_ACCEPTANCE = 'AWAITING_ACCEPTANCE',
+  SUBMITTED = 'SUBMITTED',
+  AWAITING_OPERATOR = 'AWAITING_OPERATOR',
+  PENDING_INFO = 'PENDING_INFO',
   REVIEW = 'REVIEW',
   APPROVED = 'APPROVED',
   REJECTED = 'REJECTED',
@@ -14,8 +18,34 @@ const VALID_TRANSITIONS: Record<ProposalStatusEnum, ProposalStatusEnum[]> = {
     ProposalStatusEnum.APPROVED,
     ProposalStatusEnum.REJECTED,
     ProposalStatusEnum.CANCELLED,
+    ProposalStatusEnum.AWAITING_ACCEPTANCE,
   ],
   [ProposalStatusEnum.REVIEW]: [
+    ProposalStatusEnum.APPROVED,
+    ProposalStatusEnum.REJECTED,
+    ProposalStatusEnum.CANCELLED,
+    ProposalStatusEnum.AWAITING_ACCEPTANCE,
+  ],
+  [ProposalStatusEnum.AWAITING_ACCEPTANCE]: [
+    ProposalStatusEnum.SUBMITTED,
+    ProposalStatusEnum.REJECTED,
+    ProposalStatusEnum.CANCELLED,
+  ],
+  [ProposalStatusEnum.SUBMITTED]: [
+    ProposalStatusEnum.AWAITING_OPERATOR,
+    ProposalStatusEnum.PENDING_INFO,
+    ProposalStatusEnum.REJECTED,
+    ProposalStatusEnum.CANCELLED,
+  ],
+  [ProposalStatusEnum.AWAITING_OPERATOR]: [
+    ProposalStatusEnum.APPROVED,
+    ProposalStatusEnum.REJECTED,
+    ProposalStatusEnum.PENDING_INFO,
+    ProposalStatusEnum.CANCELLED,
+  ],
+  [ProposalStatusEnum.PENDING_INFO]: [
+    ProposalStatusEnum.SUBMITTED,
+    ProposalStatusEnum.AWAITING_OPERATOR,
     ProposalStatusEnum.APPROVED,
     ProposalStatusEnum.REJECTED,
     ProposalStatusEnum.CANCELLED,
@@ -75,6 +105,22 @@ export class ProposalStatus {
 
   public isAnalyzing(): boolean {
     return this._status === ProposalStatusEnum.REVIEW;
+  }
+
+  public isAwaitingAcceptance(): boolean {
+    return this._status === ProposalStatusEnum.AWAITING_ACCEPTANCE;
+  }
+
+  public isSubmitted(): boolean {
+    return this._status === ProposalStatusEnum.SUBMITTED;
+  }
+
+  public isAwaitingOperator(): boolean {
+    return this._status === ProposalStatusEnum.AWAITING_OPERATOR;
+  }
+
+  public isPendingInfo(): boolean {
+    return this._status === ProposalStatusEnum.PENDING_INFO;
   }
 
   public equals(other: ProposalStatus): boolean {

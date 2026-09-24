@@ -13,9 +13,7 @@ export interface UserResponse {
 }
 
 export function toUserResponse(user: User): UserResponse {
-  const roleItems = user.userRoles.isInitialized()
-    ? user.userRoles.getItems()
-    : [];
+  const roleItems = user.userRoles.isInitialized() ? user.userRoles.getItems() : [];
 
   return {
     id: user.id,

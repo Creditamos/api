@@ -10,8 +10,8 @@ import {
 import { Role } from '../../auth/entities/role.entity';
 import { User } from '../../auth/entities/user.entity';
 import { UserRole } from '../../auth/entities/user-role.entity';
-import { type UserResponse, toUserResponse, toUserResponseList } from '../dto/user-response.dto';
 import type { CreateUserDto, UpdateUserDto } from '../dto/user.dto';
+import { toUserResponse, toUserResponseList, type UserResponse } from '../dto/user-response.dto';
 
 const USER_POPULATE: ('userRoles' | 'userRoles.role')[] = ['userRoles', 'userRoles.role'];
 

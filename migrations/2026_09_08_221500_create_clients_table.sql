@@ -11,6 +11,7 @@ CREATE TABLE clients (
     document_number VARCHAR(18) NOT NULL,
     name VARCHAR(255) NOT NULL,
     phone VARCHAR(20),
+    email VARCHAR(255),
     bank_code VARCHAR(10),
     agency VARCHAR(10),
     account VARCHAR(20),
@@ -25,6 +26,7 @@ CREATE TABLE clients (
 );
 
 CREATE INDEX idx_clients_phone ON clients (phone);
+CREATE INDEX idx_clients_email ON clients (email);
 CREATE INDEX idx_clients_headquarters_id ON clients (headquarters_id);
 CREATE INDEX idx_clients_master_agent_id ON clients (master_agent_id);
 CREATE INDEX idx_clients_class_id ON clients (class_id);

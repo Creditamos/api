@@ -20,6 +20,7 @@ interface ClientProps {
   group?: ClientGroup;
   subgroup?: ClientSubgroup;
   phone?: string;
+  email?: string;
   bankCode?: string;
   agency?: string;
   account?: string;
@@ -80,6 +81,9 @@ export class Client {
   @Property({ type: 'string', length: 20, nullable: true })
   public phone?: string;
 
+  @Property({ type: 'string', length: 255, nullable: true })
+  public email?: string;
+
   @Property({ type: 'string', length: 10, nullable: true })
   public bankCode?: string;
 
@@ -121,6 +125,7 @@ export class Client {
     client.group = props.group;
     client.subgroup = props.subgroup;
     client.phone = props.phone;
+    client.email = props.email;
     client.bankCode = props.bankCode;
     client.agency = props.agency;
     client.account = props.account;

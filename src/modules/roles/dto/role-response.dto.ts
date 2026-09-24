@@ -26,11 +26,7 @@ export function toScopeResponse(scope: Scope): ScopeResponse {
   };
 }
 
-export function toRoleResponse(
-  role: Role,
-  scopes: Scope[],
-  userCount: number,
-): RoleResponse {
+export function toRoleResponse(role: Role, scopes: Scope[], userCount: number): RoleResponse {
   return {
     id: role.id,
     name: role.name,

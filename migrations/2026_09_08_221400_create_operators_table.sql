@@ -8,6 +8,7 @@ CREATE TABLE operators (
     birth_date DATE,
     phone VARCHAR(20),
     email VARCHAR(255),
+    region VARCHAR(80),
     is_active BOOLEAN DEFAULT true,
     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT uq_operators_code UNIQUE (code),

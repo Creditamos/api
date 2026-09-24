@@ -12,6 +12,7 @@ interface OperatorCatalogItem {
   birthDate: string;
   email: string;
   phone: string;
+  region: string;
 }
 
 /**
@@ -29,6 +30,7 @@ const OPERATOR_CATALOG: readonly OperatorCatalogItem[] = [
     birthDate: '1990-04-12',
     email: 'ana.souza@creditamos.com',
     phone: '5511999994000',
+    region: 'SP-Capital',
   },
   {
     supplierCode: '341',
@@ -39,6 +41,7 @@ const OPERATOR_CATALOG: readonly OperatorCatalogItem[] = [
     birthDate: '1988-11-23',
     email: 'bruno.costa@creditamos.com',
     phone: '5511999994001',
+    region: 'SP-Capital',
   },
   {
     supplierCode: '341',
@@ -49,6 +52,7 @@ const OPERATOR_CATALOG: readonly OperatorCatalogItem[] = [
     birthDate: '1995-07-05',
     email: 'carla.mendes@creditamos.com',
     phone: '5511999994002',
+    region: 'SP-Capital',
   },
   {
     supplierCode: '237',
@@ -59,6 +63,7 @@ const OPERATOR_CATALOG: readonly OperatorCatalogItem[] = [
     birthDate: '1985-02-17',
     email: 'diego.rocha@creditamos.com',
     phone: '5511999994003',
+    region: 'RJ-Interior',
   },
   {
     supplierCode: '237',
@@ -69,6 +74,7 @@ const OPERATOR_CATALOG: readonly OperatorCatalogItem[] = [
     birthDate: '1992-09-30',
     email: 'fernanda.lima@creditamos.com',
     phone: '5511999994004',
+    region: 'MG-Interior',
   },
 ];
 
@@ -102,8 +108,12 @@ export default class OperatorsSeeder implements Seeder<EntityManager> {
             birthDate: new Date(item.birthDate),
             email: item.email,
             phone: item.phone,
+            region: item.region,
           }),
         );
+      } else if (existing.region !== item.region) {
+        existing.region = item.region;
+        em.persist(existing);
       }
     }
 

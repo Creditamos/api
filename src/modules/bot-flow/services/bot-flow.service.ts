@@ -1,11 +1,27 @@
+import { randomBytes } from 'node:crypto';
 import { EntityManager } from '@mikro-orm/postgresql';
 import { Injectable, Logger } from '@nestjs/common';
+import { acceptanceUrl } from '../../../common/config/acceptance.config';
 import { InvalidDocumentException } from '../../../errors/invalid-document.exception';
 import { Document } from '../../../value-objects/document.vo';
+import { Email } from '../../../value-objects/email.vo';
+import { Money } from '../../../value-objects/money.vo';
 import { Phone } from '../../../value-objects/phone.vo';
+import { ProposalStatus, ProposalStatusEnum } from '../../../value-objects/proposal-status.vo';
 import { Client } from '../../clients/entities/client.entity';
-import { ClientClass } from '../../clients/entities/client-class.entity';
+import { ClientClass, type ClientPersonType } from '../../clients/entities/client-class.entity';
 import { nextClientCode } from '../../clients/utils/client-code.util';
+import { Operator } from '../../operators/entities/operator.entity';
+import { Product } from '../../products/entities/product.entity';
+import {
+  ASSET_TYPE_LABELS,
+  type AssetType,
+  CreditProposal,
+} from '../../proposals/entities/credit-proposal.entity';
+import {
+  PROPOSAL_EVENT_TYPES,
+  ProposalEvent,
+} from '../../proposals/entities/proposal-event.entity';
 import {
   ConsultationLog,
   type ConsultationOutcome,
@@ -13,26 +29,91 @@ import {
 import { WhatsappProvider } from '../../whatsapp/providers/whatsapp.provider';
 import { BotSession } from '../entities/bot-session.entity';
 import {
+  AMOUNT_PROMPT,
+  ASSET_TYPE_PROMPT,
+  aceite_message,
+  CLIENT_CNPJ_PROMPT,
+  confirmation_message,
   DOCUMENT_NOT_FOUND_MESSAGE,
-  INDICATION_CPF_PROMPT,
-  INDICATION_NAME_PROMPT,
-  INDICATION_PHONE_PROMPT,
+  DOWN_PAYMENT_INVALID_MESSAGE,
+  DOWN_PAYMENT_PROMPT,
   INVALID_DOCUMENT_MESSAGE,
+  INVALID_LINK_MESSAGE,
+  INVALID_NUMBER_MESSAGE,
   INVALID_SESSION_MESSAGE,
-  NOT_A_PARTNER_MESSAGE,
-  PARTNER_NOT_FOUND_MESSAGE,
-  WELCOME_MESSAGE,
   indication_already_registered_message,
-  indication_success_message,
+  invalid_client_document_message,
+  LICENSE_PLATE_INVALID_MESSAGE,
+  LICENSE_PLATE_PROMPT,
+  NAME_PROMPT,
+  NOT_A_PARTNER_MESSAGE,
+  type OperatorMenuOption,
+  operator_authenticated_message,
+  operator_decision_confirmed_message,
+  operator_invalid_proposal_index_message,
+  operator_menu_message,
+  operator_proposal_detail_message,
+  operator_proposal_unavailable_message,
+  PARTNER_NOT_FOUND_MESSAGE,
+  PERSON_TYPE_PROMPT,
   partner_authenticated_message,
+  person_type_invalid_message,
+  product_catalog_message,
+  product_not_found_message,
+  proposal_created_message,
+  RESPONSIBLE_CPF_PROMPT,
+  RESPONSIBLE_EMAIL_PROMPT,
+  RESPONSIBLE_NAME_PROMPT,
+  RESPONSIBLE_PHONE_PROMPT,
+  TRADE_NAME_PROMPT,
+  WELCOME_MESSAGE,
 } from '../messages/bot-messages';
+import {
+  isSkipPlate,
+  parseAssetType,
+  parseMoneyInput,
+  parsePersonType,
+  parsePlate,
+  toBrl,
+} from './bot-flow.util';
+import { buildProposalOutcomeNotifications } from './proposal-outcome.notifier';
 
-const SESSION_TTL_MS: number = 10 * 60 * 1000;
+const SESSION_TTL_MS: number = 30 * 60 * 1000;
 const CONSUMIDOR_FINAL_CLASS_CODE: string = '1';
 const PARCEIRO_CLASS_CODE: string = '2';
 const PARTNER_SUBCLASS_CODE: string = '1.11';
 const CANCEL_COMMANDS: string[] = ['0', 'sair', 'cancelar', 'reiniciar', 'menu'];
 const MIN_NAME_LENGTH: number = 3;
+
+interface OperatorDecisionOption {
+  target: ProposalStatusEnum;
+  label: string;
+}
+
+const OPERATOR_DECISIONS: Record<string, OperatorDecisionOption> = {
+  '01': { target: ProposalStatusEnum.APPROVED, label: '01 - Aprovado' },
+  '02': { target: ProposalStatusEnum.REJECTED, label: '02 - Negado' },
+  '03': { target: ProposalStatusEnum.PENDING_INFO, label: '03 - Pendente' },
+};
+
+const TEMP = {
+  personType: 'personType',
+  clientName: 'clientName',
+  clientDocument: 'clientDocument',
+  responsibleName: 'responsibleName',
+  responsibleCpf: 'responsibleCpf',
+  responsiblePhone: 'responsiblePhone',
+  responsibleEmail: 'responsibleEmail',
+  productId: 'productId',
+  productCode: 'productCode',
+  productName: 'productName',
+  assetType: 'assetType',
+  licensePlate: 'licensePlate',
+  amount: 'amount',
+  downPayment: 'downPayment',
+  operatorProposals: 'operatorProposals',
+  activeOperatorProposalId: 'activeOperatorProposalId',
+} as const;
 
 interface OutboundMessage {
   phone: string;
@@ -47,19 +128,26 @@ interface FlowContext {
   outbox: OutboundMessage[];
 }
 
+interface ProductOption {
+  id: string;
+  code: string;
+  name: string;
+}
+
 /**
  * State-machine driven conversation flow.
  *
- * The WhatsApp channel is exclusive to Authorized Partners: a partner
- * identifies themselves with their CPF/CNPJ and indicates people or companies
- * (CPF/CNPJ, name/trade name and phone) that get saved as leads. Credit
- * consultation, self-registration and proposal creation happen elsewhere.
+ * O canal WhatsApp é exclusivo para Parceiros Autorizados. O parceiro se
+ * vincula por email, CPF ou CNPJ e, em seguida, preenche um formulário
+ * completo da solicitação de crédito: tipo de cliente (PF/PJ), nome/razão
+ * social, responsável (nome, CPF, telefone e email), produto, tipo do bem,
+ * placa, valor total e valor da entrada. Ao confirmar, o fluxo cria o lead
+ * (Client) e a proposta (CreditProposal aguardando aceite) em uma única
+ * transação, já preparando o token de aceite que a fase de consentimento
+ * enviará ao cliente.
  *
- * Each inbound message is processed inside a single database transaction guarded
- * by a per-phone advisory lock, so concurrent messages from the same sender are
- * serialized and every step transition, temporary datum and chained save
- * (indications) commits atomically. Replies are collected in an outbox and only
- * delivered after the transaction commits.
+ * Cada mensagem recebida é processada em uma transação com advisory lock por
+ * telefone; as respostas são reunidas em um outbox e entregues após o commit.
  */
 @Injectable()
 export class BotFlowService {
@@ -88,12 +176,6 @@ export class BotFlowService {
         const session: BotSession = await this.acquireSession(em, canonicalPhone);
         session.setExpiresAt(new Date(Date.now() + SESSION_TTL_MS));
 
-        if (this.isCancelCommand(cleanText)) {
-          session.reset();
-          this.reply(outbox, canonicalPhone, WELCOME_MESSAGE);
-          return;
-        }
-
         const context: FlowContext = {
           em,
           session,
@@ -101,6 +183,21 @@ export class BotFlowService {
           text: cleanText,
           outbox,
         };
+
+        if (this.isCancelCommand(cleanText)) {
+          if (session.currentStep === 'OPERATOR_DECISION') {
+            this.logger.log(
+              `Operator command "${cleanText}" during OPERATOR_DECISION, going back to menu`,
+            );
+            session.setCurrentStep('OPERATOR_SELECT');
+            await this.sendOperatorMenu(context);
+            return;
+          }
+
+          session.reset();
+          this.reply(outbox, canonicalPhone, WELCOME_MESSAGE);
+          return;
+        }
 
         await this.dispatch(context);
       },
@@ -116,14 +213,41 @@ export class BotFlowService {
 
     switch (step) {
       case 'IDLE':
-      case 'WAITING_DOCUMENT':
-        return this.handleDocumentInput(context);
-      case 'AWAITING_INDICATION_CPF':
-        return this.handleAwaitingIndicationCpf(context);
-      case 'AWAITING_INDICATION_NAME':
-        return this.handleAwaitingIndicationName(context);
-      case 'AWAITING_INDICATION_PHONE':
-        return this.handleAwaitingIndicationPhone(context);
+        return this.handleIdle(context);
+      case 'AWAITING_LINK':
+        return this.handleLinkInput(context);
+      case 'AWAITING_PERSON_TYPE':
+        return this.handlePersonType(context);
+      case 'AWAITING_NAME':
+        return this.handleName(context);
+      case 'AWAITING_TRADE_NAME':
+        return this.handleTradeName(context);
+      case 'AWAITING_CLIENT_CNPJ':
+        return this.handleClientCnpj(context);
+      case 'AWAITING_RESPONSIBLE_NAME':
+        return this.handleResponsibleName(context);
+      case 'AWAITING_RESPONSIBLE_CPF':
+        return this.handleResponsibleCpf(context);
+      case 'AWAITING_RESPONSIBLE_PHONE':
+        return this.handleResponsiblePhone(context);
+      case 'AWAITING_RESPONSIBLE_EMAIL':
+        return this.handleResponsibleEmail(context);
+      case 'AWAITING_PRODUCT':
+        return this.handleProduct(context);
+      case 'AWAITING_ASSET_TYPE':
+        return this.handleAssetType(context);
+      case 'AWAITING_LICENSE_PLATE':
+        return this.handleLicensePlate(context);
+      case 'AWAITING_AMOUNT':
+        return this.handleAmount(context);
+      case 'AWAITING_DOWN_PAYMENT':
+        return this.handleDownPayment(context);
+      case 'CONFIRMATION':
+        return this.handleConfirmation(context);
+      case 'OPERATOR_SELECT':
+        return this.handleOperatorSelect(context);
+      case 'OPERATOR_DECISION':
+        return this.handleOperatorDecision(context);
       default:
         this.logger.warn(`Unknown step ${String(step)}, resetting session`);
         context.session.reset();
@@ -132,164 +256,793 @@ export class BotFlowService {
     }
   }
 
-  private async handleDocumentInput(context: FlowContext): Promise<void> {
+  private async handleIdle(context: FlowContext): Promise<void> {
+    const { session, phone, outbox } = context;
+    session.setCurrentStep('AWAITING_LINK');
+    this.reply(outbox, phone, WELCOME_MESSAGE);
+  }
+
+  private async handleLinkInput(context: FlowContext): Promise<void> {
     const { em, session, phone, text, outbox } = context;
 
-    let document: Document;
-    try {
-      document = Document.create(text);
-    } catch (error: unknown) {
-      if (error instanceof InvalidDocumentException) {
+    let client: Client | null = null;
+    let operator: Operator | null = null;
+
+    if (text.includes('@')) {
+      let email: Email;
+      try {
+        email = Email.create(text);
+      } catch {
         await this.logConsultation(em, phone, undefined, 'INVALID');
-        this.reply(
-          outbox,
-          phone,
-          session.currentStep === 'IDLE' ? WELCOME_MESSAGE : INVALID_DOCUMENT_MESSAGE,
-        );
+        this.reply(outbox, phone, INVALID_LINK_MESSAGE);
         return;
       }
-      throw error;
+
+      client = await em.findOne(
+        Client,
+        { email: email.value, isActive: true },
+        { populate: ['headquarters', 'class', 'subclass'] },
+      );
+
+      if (!client) {
+        operator = await em.findOne(Operator, {
+          email: email.value,
+          isActive: true,
+        });
+      }
+    } else {
+      let document: Document;
+      try {
+        document = Document.create(text);
+      } catch (error: unknown) {
+        if (error instanceof InvalidDocumentException) {
+          await this.logConsultation(em, phone, undefined, 'INVALID');
+          this.reply(outbox, phone, INVALID_DOCUMENT_MESSAGE);
+          return;
+        }
+        throw error;
+      }
+
+      operator = document.isCpf()
+        ? await em.findOne(Operator, {
+            cpf: document.value,
+            isActive: true,
+          })
+        : null;
+
+      if (!operator) {
+        client = await em.findOne(
+          Client,
+          { documentNumber: document.value, isActive: true },
+          { populate: ['headquarters', 'class', 'subclass'] },
+        );
+      }
     }
 
-    const client: Client | null = await em.findOne(
-      Client,
-      { documentNumber: document.value, isActive: true },
-      { populate: ['headquarters', 'class', 'subclass'] },
-    );
+    if (operator) {
+      if (!operator.phone || !Phone.matches(phone, operator.phone)) {
+        this.logger.warn(`Ownership mismatch for operator ${operator.cpf}`);
+        await this.logConsultation(em, phone, operator.cpf, 'DENIED');
+        session.reset();
+        this.reply(outbox, phone, DOCUMENT_NOT_FOUND_MESSAGE);
+        return;
+      }
+
+      await this.logConsultation(em, phone, operator.cpf, 'GRANTED');
+      session.setOperatorId(operator.id);
+      session.setDocumentNumber(operator.cpf);
+      session.setCurrentStep('OPERATOR_SELECT');
+      this.reply(outbox, phone, operator_authenticated_message(operator.fullName));
+      await this.sendOperatorMenu(context);
+      return;
+    }
 
     if (!client) {
-      await this.logConsultation(em, phone, document.value, 'NOT_FOUND');
+      await this.logConsultation(em, phone, undefined, 'NOT_FOUND');
       session.reset();
       this.reply(outbox, phone, PARTNER_NOT_FOUND_MESSAGE);
       return;
     }
 
     if (!Phone.matches(phone, client.phone)) {
-      this.logger.warn(`Ownership mismatch for document ${document.value}`);
-      await this.logConsultation(em, phone, document.value, 'DENIED');
+      this.logger.warn(`Ownership mismatch for link ${client.documentNumber}`);
+      await this.logConsultation(em, phone, client.documentNumber, 'DENIED');
       session.reset();
       this.reply(outbox, phone, DOCUMENT_NOT_FOUND_MESSAGE);
       return;
     }
 
-    await this.logConsultation(em, phone, document.value, 'GRANTED');
-
     if (!this.isPartner(client)) {
+      await this.logConsultation(em, phone, client.documentNumber, 'GRANTED');
       session.reset();
       this.reply(outbox, phone, NOT_A_PARTNER_MESSAGE);
       return;
     }
 
-    session.setDocumentNumber(document.value);
-    session.setCurrentStep('AWAITING_INDICATION_CPF');
+    await this.logConsultation(em, phone, client.documentNumber, 'GRANTED');
+
+    session.setDocumentNumber(client.documentNumber);
+    session.setCurrentStep('AWAITING_PERSON_TYPE');
     this.reply(outbox, phone, partner_authenticated_message(client.name));
+    this.reply(outbox, phone, PERSON_TYPE_PROMPT);
   }
 
-  private async handleAwaitingIndicationCpf(context: FlowContext): Promise<void> {
-    const { em, session, phone, text, outbox } = context;
+  private async handlePersonType(context: FlowContext): Promise<void> {
+    const { session, phone, text, outbox } = context;
+
+    const personType: ClientPersonType | null = parsePersonType(text);
+    if (!personType) {
+      this.reply(outbox, phone, person_type_invalid_message());
+      return;
+    }
+
+    session.setTempData<ClientPersonType>(TEMP.personType, personType);
+
+    if (personType === 'INDIVIDUAL') {
+      session.setCurrentStep('AWAITING_NAME');
+      this.reply(outbox, phone, NAME_PROMPT);
+      return;
+    }
+
+    session.setCurrentStep('AWAITING_TRADE_NAME');
+    this.reply(outbox, phone, TRADE_NAME_PROMPT);
+  }
+
+  private async handleName(context: FlowContext): Promise<void> {
+    const { session, phone, text, outbox } = context;
+    const name: string = text.trim();
+
+    if (name.length < MIN_NAME_LENGTH) {
+      this.reply(outbox, phone, NAME_PROMPT);
+      return;
+    }
+
+    session.setTempData('clientName', name);
+    session.setCurrentStep('AWAITING_RESPONSIBLE_NAME');
+    this.reply(outbox, phone, RESPONSIBLE_NAME_PROMPT);
+  }
+
+  private async handleTradeName(context: FlowContext): Promise<void> {
+    const { session, phone, text, outbox } = context;
+    const name: string = text.trim();
+
+    if (name.length < MIN_NAME_LENGTH) {
+      this.reply(outbox, phone, TRADE_NAME_PROMPT);
+      return;
+    }
+
+    session.setTempData('clientName', name);
+    session.setCurrentStep('AWAITING_CLIENT_CNPJ');
+    this.reply(outbox, phone, CLIENT_CNPJ_PROMPT);
+  }
+
+  private async handleClientCnpj(context: FlowContext): Promise<void> {
+    const { session, phone, text, outbox } = context;
 
     let document: Document;
     try {
       document = Document.create(text);
     } catch (error: unknown) {
       if (error instanceof InvalidDocumentException) {
-        this.reply(outbox, phone, INDICATION_CPF_PROMPT);
+        this.reply(outbox, phone, invalid_client_document_message('cnpj'));
         return;
       }
       throw error;
     }
 
-    const alreadyRegistered: Client | null = await em.findOne(Client, {
-      documentNumber: document.value,
-      isActive: true,
-    });
-
-    if (alreadyRegistered) {
-      session.setCurrentStep('AWAITING_INDICATION_CPF');
-      this.reply(outbox, phone, indication_already_registered_message(document.getFormatted()));
+    if (!document.isCnpj()) {
+      this.reply(outbox, phone, invalid_client_document_message('cnpj'));
       return;
     }
 
-    session.setTempData('indicationDocument', document.value);
-    session.setCurrentStep('AWAITING_INDICATION_NAME');
-    this.reply(outbox, phone, INDICATION_NAME_PROMPT);
+    session.setTempData('clientDocument', document.value);
+    session.setCurrentStep('AWAITING_RESPONSIBLE_NAME');
+    this.reply(outbox, phone, RESPONSIBLE_NAME_PROMPT);
   }
 
-  private async handleAwaitingIndicationName(context: FlowContext): Promise<void> {
+  private async handleResponsibleName(context: FlowContext): Promise<void> {
     const { session, phone, text, outbox } = context;
     const name: string = text.trim();
 
     if (name.length < MIN_NAME_LENGTH) {
-      this.reply(outbox, phone, INDICATION_NAME_PROMPT);
+      this.reply(outbox, phone, RESPONSIBLE_NAME_PROMPT);
       return;
     }
 
-    session.setTempData('indicationName', name);
-    session.setCurrentStep('AWAITING_INDICATION_PHONE');
-    this.reply(outbox, phone, INDICATION_PHONE_PROMPT);
+    session.setTempData('responsibleName', name);
+    session.setCurrentStep('AWAITING_RESPONSIBLE_CPF');
+    this.reply(outbox, phone, RESPONSIBLE_CPF_PROMPT);
   }
 
-  private async handleAwaitingIndicationPhone(context: FlowContext): Promise<void> {
-    const { em, session, phone, text, outbox } = context;
+  private async handleResponsibleCpf(context: FlowContext): Promise<void> {
+    const { session, phone, text, outbox } = context;
 
-    let indicatedPhone: Phone;
+    let document: Document;
     try {
-      indicatedPhone = Phone.create(text);
-    } catch {
-      this.reply(outbox, phone, INDICATION_PHONE_PROMPT);
+      document = Document.create(text);
+    } catch (error: unknown) {
+      if (error instanceof InvalidDocumentException) {
+        this.reply(outbox, phone, invalid_client_document_message('cpf'));
+        return;
+      }
+      throw error;
+    }
+
+    if (!document.isCpf()) {
+      this.reply(outbox, phone, invalid_client_document_message('cpf'));
       return;
     }
 
-    const documentNumber: string | undefined = session.getTempDataKey<string>('indicationDocument');
-    const name: string | undefined = session.getTempDataKey<string>('indicationName');
+    session.setTempData('responsibleCpf', document.value);
+    session.setCurrentStep('AWAITING_RESPONSIBLE_PHONE');
+    this.reply(outbox, phone, RESPONSIBLE_PHONE_PROMPT);
+  }
 
-    if (!documentNumber || !name) {
+  private async handleResponsiblePhone(context: FlowContext): Promise<void> {
+    const { session, phone, text, outbox } = context;
+
+    let responsiblePhone: Phone;
+    try {
+      responsiblePhone = Phone.create(text);
+    } catch {
+      this.reply(outbox, phone, RESPONSIBLE_PHONE_PROMPT);
+      return;
+    }
+
+    session.setTempData('responsiblePhone', responsiblePhone.value);
+    session.setCurrentStep('AWAITING_RESPONSIBLE_EMAIL');
+    this.reply(outbox, phone, RESPONSIBLE_EMAIL_PROMPT);
+  }
+
+  private async handleResponsibleEmail(context: FlowContext): Promise<void> {
+    const { session, phone, text, outbox } = context;
+
+    let email: Email;
+    try {
+      email = Email.create(text);
+    } catch {
+      this.reply(outbox, phone, RESPONSIBLE_EMAIL_PROMPT);
+      return;
+    }
+
+    session.setTempData('responsibleEmail', email.value);
+    session.setCurrentStep('AWAITING_PRODUCT');
+    await this.replyProductCatalog(context);
+  }
+
+  private async handleProduct(context: FlowContext): Promise<void> {
+    const { em, session, phone, text, outbox } = context;
+    const code: string = text.trim().toUpperCase();
+
+    const products: ProductOption[] = await this.listProducts(em);
+    const product: ProductOption | undefined = products.find((item) => item.code === code);
+
+    if (!product) {
+      this.reply(outbox, phone, product_not_found_message(this.toCatalogOptions(products)));
+      return;
+    }
+
+    session.setTempData('productId', product.id);
+    session.setTempData('productCode', product.code);
+    session.setTempData('productName', product.name);
+    session.setCurrentStep('AWAITING_ASSET_TYPE');
+    this.reply(outbox, phone, ASSET_TYPE_PROMPT);
+  }
+
+  private async handleAssetType(context: FlowContext): Promise<void> {
+    const { session, phone, text, outbox } = context;
+
+    const assetType: string | null = parseAssetType(text);
+    if (!assetType) {
+      this.reply(outbox, phone, ASSET_TYPE_PROMPT);
+      return;
+    }
+
+    session.setTempData('assetType', assetType);
+    session.setCurrentStep('AWAITING_LICENSE_PLATE');
+    this.reply(outbox, phone, LICENSE_PLATE_PROMPT);
+  }
+
+  private async handleLicensePlate(context: FlowContext): Promise<void> {
+    const { session, phone, text, outbox } = context;
+
+    if (isSkipPlate(text)) {
+      session.clearTempDataKey(TEMP.licensePlate);
+    } else {
+      const plate: string | null = parsePlate(text);
+      if (!plate) {
+        this.reply(outbox, phone, LICENSE_PLATE_INVALID_MESSAGE);
+        return;
+      }
+      session.setTempData('licensePlate', plate);
+    }
+
+    session.setCurrentStep('AWAITING_AMOUNT');
+    this.reply(outbox, phone, AMOUNT_PROMPT);
+  }
+
+  private async handleAmount(context: FlowContext): Promise<void> {
+    const { session, phone, text, outbox } = context;
+
+    const amount: Money | null = parseMoneyInput(text);
+    if (!amount) {
+      this.reply(outbox, phone, INVALID_NUMBER_MESSAGE);
+      return;
+    }
+
+    session.setTempData('amount', amount.toString());
+    session.setCurrentStep('AWAITING_DOWN_PAYMENT');
+    this.reply(outbox, phone, DOWN_PAYMENT_PROMPT);
+  }
+
+  private async handleDownPayment(context: FlowContext): Promise<void> {
+    const { session, phone, text, outbox } = context;
+
+    const amountRaw: string | undefined = session.getTempDataKey<string>(TEMP.amount);
+    if (!amountRaw) {
+      session.reset();
+      this.reply(outbox, phone, INVALID_SESSION_MESSAGE);
+      return;
+    }
+
+    const amount: Money = Money.create(amountRaw);
+    const downPayment: Money | null = parseMoneyInput(text);
+
+    if (!downPayment) {
+      this.reply(outbox, phone, INVALID_NUMBER_MESSAGE);
+      return;
+    }
+
+    if (downPayment.isGreaterThan(amount)) {
+      this.reply(outbox, phone, DOWN_PAYMENT_INVALID_MESSAGE);
+      return;
+    }
+
+    session.setTempData('downPayment', downPayment.toString());
+    session.setCurrentStep('CONFIRMATION');
+
+    const summary: string = this.buildSummary(session);
+    this.reply(outbox, phone, confirmation_message(summary));
+  }
+
+  private async handleConfirmation(context: FlowContext): Promise<void> {
+    const { session, phone, text, outbox } = context;
+
+    if (text.trim() !== '1') {
+      const summary: string = this.buildSummary(session);
+      this.reply(outbox, phone, confirmation_message(summary));
+      return;
+    }
+
+    await this.confirmAndPersist(context);
+  }
+
+  private async confirmAndPersist(context: FlowContext): Promise<void> {
+    const { em, session, phone, outbox } = context;
+
+    const personType: ClientPersonType | undefined = session.getTempDataKey<ClientPersonType>(
+      TEMP.personType,
+    );
+    const clientName: string | undefined = session.getTempDataKey<string>(TEMP.clientName);
+    const responsibleName: string | undefined = session.getTempDataKey<string>(
+      TEMP.responsibleName,
+    );
+    const responsibleCpf: string | undefined = session.getTempDataKey<string>(TEMP.responsibleCpf);
+    const responsiblePhone: string | undefined = session.getTempDataKey<string>(
+      TEMP.responsiblePhone,
+    );
+    const responsibleEmail: string | undefined = session.getTempDataKey<string>(
+      TEMP.responsibleEmail,
+    );
+    const productId: string | undefined = session.getTempDataKey<string>(TEMP.productId);
+    const assetType: string | undefined = session.getTempDataKey<string>(TEMP.assetType);
+    const licensePlate: string | undefined = session.getTempDataKey<string>(TEMP.licensePlate);
+    const amount: string | undefined = session.getTempDataKey<string>(TEMP.amount);
+    const downPayment: string | undefined = session.getTempDataKey<string>(TEMP.downPayment);
+
+    const partnerDocument: string | undefined = session.documentNumber;
+
+    if (
+      !personType ||
+      !clientName ||
+      !responsibleName ||
+      !responsibleCpf ||
+      !responsiblePhone ||
+      !responsibleEmail ||
+      !productId ||
+      !amount ||
+      !partnerDocument
+    ) {
+      session.reset();
+      this.reply(outbox, phone, INVALID_SESSION_MESSAGE);
+      return;
+    }
+
+    const partner: Client | null = await em.findOne(Client, {
+      documentNumber: partnerDocument,
+      isActive: true,
+    });
+    if (!partner) {
+      session.reset();
+      this.reply(outbox, phone, INVALID_SESSION_MESSAGE);
+      return;
+    }
+
+    const clientDocument: string =
+      personType === 'CORPORATE'
+        ? (session.getTempDataKey<string>(TEMP.clientDocument) ?? '')
+        : responsibleCpf;
+
+    if (clientDocument.length === 0) {
       session.reset();
       this.reply(outbox, phone, INVALID_SESSION_MESSAGE);
       return;
     }
 
     const alreadyRegistered: Client | null = await em.findOne(Client, {
-      documentNumber,
+      documentNumber: clientDocument,
       isActive: true,
     });
 
     if (alreadyRegistered) {
       session.clearTempData();
-      session.setCurrentStep('AWAITING_INDICATION_CPF');
+      session.setCurrentStep('AWAITING_PERSON_TYPE');
       this.reply(
         outbox,
         phone,
-        indication_already_registered_message(Document.create(documentNumber).getFormatted()),
+        indication_already_registered_message(Document.create(clientDocument).getFormatted()),
       );
       return;
     }
 
-    const document: Document = Document.create(documentNumber);
+    let document: Document;
+    try {
+      document = Document.create(clientDocument);
+    } catch {
+      session.reset();
+      this.reply(outbox, phone, INVALID_SESSION_MESSAGE);
+      return;
+    }
+
     const consumidorFinalClass: ClientClass | null = await em.findOne(ClientClass, {
       code: CONSUMIDOR_FINAL_CLASS_CODE,
       isActive: true,
     });
-    const indicated: Client = Client.create({
+
+    const indicatedClient: Client = Client.create({
       code: await nextClientCode(em),
       class: consumidorFinalClass ?? undefined,
-      personType: document.isCpf() ? 'INDIVIDUAL' : 'CORPORATE',
+      personType,
       documentNumber: document.value,
-      name,
-      phone: indicatedPhone.value,
+      name: clientName,
+      phone: responsiblePhone,
+      email: responsibleEmail,
+    });
+    indicatedClient.masterAgent = partner;
+
+    const product: Product = em.getReference(Product, productId);
+    const requestedAmount: Money = Money.create(amount);
+    const downPaymentMoney: Money | null = downPayment ? Money.create(downPayment) : null;
+    const acceptanceToken: string = randomBytes(24).toString('hex');
+
+    const proposal: CreditProposal = CreditProposal.create({
+      client: indicatedClient,
+      product,
+      requestedAmount,
+      downPayment: downPaymentMoney ?? undefined,
+      status: 'AWAITING_ACCEPTANCE',
+      assetType: assetType as AssetType | undefined,
+      licensePlate: licensePlate ? (parsePlate(licensePlate) ?? undefined) : undefined,
+      responsibleName,
+      responsibleCpf,
+      responsiblePhone,
+      responsibleEmail,
+      acceptanceToken,
     });
 
-    em.persist(indicated);
+    em.persist(indicatedClient);
+    em.persist(proposal);
+    em.persist(
+      ProposalEvent.create({
+        proposal,
+        type: PROPOSAL_EVENT_TYPES.PROPOSAL_CREATED,
+        payload: { source: 'WHATSAPP', partnerDocument, clientDocument: document.value },
+      }),
+    );
+    em.persist(
+      ProposalEvent.create({
+        proposal,
+        type: PROPOSAL_EVENT_TYPES.ACCEPTANCE_SENT,
+        payload: { channel: 'WHATSAPP', url: acceptanceUrl(acceptanceToken) },
+      }),
+    );
+
     await this.logConsultation(em, phone, document.value, 'GRANTED');
 
-    session.clearTempData();
-    session.setCurrentStep('AWAITING_INDICATION_CPF');
-
+    session.reset();
     this.reply(
       outbox,
       phone,
-      indication_success_message(name, document.getFormatted(), indicatedPhone.getFormatted()),
+      proposal_created_message(clientName, toBrl(requestedAmount.toString())),
     );
+    this.reply(
+      outbox,
+      responsiblePhone,
+      aceite_message(clientName, toBrl(requestedAmount.toString()), acceptanceUrl(acceptanceToken)),
+    );
+  }
+
+  // ── Operador regional ─────────────────────────────────────────────────────
+
+  private async handleOperatorSelect(context: FlowContext): Promise<void> {
+    const { em, session, phone, text, outbox } = context;
+    const operatorId: string | undefined = session.operatorId;
+
+    if (!operatorId) {
+      session.reset();
+      this.reply(outbox, phone, INVALID_SESSION_MESSAGE);
+      return;
+    }
+
+    const selection: string = text.trim();
+    if (!/^\d{1,2}$/.test(selection)) {
+      this.reply(outbox, phone, operator_invalid_proposal_index_message());
+      return;
+    }
+
+    const index: number = Number.parseInt(selection, 10);
+    const proposalIds: string[] = session.getTempDataKey<string[]>(TEMP.operatorProposals) ?? [];
+
+    const proposalId: string | undefined = proposalIds[index - 1];
+    if (!proposalId) {
+      this.reply(outbox, phone, operator_invalid_proposal_index_message());
+      return;
+    }
+
+    const proposal = await em.findOne(
+      CreditProposal,
+      { id: proposalId, status: ProposalStatusEnum.AWAITING_OPERATOR },
+      { populate: ['client', 'product', 'product.supplier'] },
+    );
+
+    if (!proposal || (proposal.operator && proposal.operator.id !== operatorId)) {
+      this.reply(outbox, phone, operator_proposal_unavailable_message());
+      session.clearTempDataKey(TEMP.operatorProposals);
+      session.setCurrentStep('OPERATOR_SELECT');
+      await this.sendOperatorMenu(context);
+      return;
+    }
+
+    session.setTempData(TEMP.activeOperatorProposalId, proposalId);
+    session.setCurrentStep('OPERATOR_DECISION');
+    this.reply(outbox, phone, operator_proposal_detail_message(this.buildOperatorDetail(proposal)));
+  }
+
+  private async handleOperatorDecision(context: FlowContext): Promise<void> {
+    const { em, session, phone, text, outbox } = context;
+    const operatorId: string | undefined = session.operatorId;
+
+    if (!operatorId) {
+      session.reset();
+      this.reply(outbox, phone, INVALID_SESSION_MESSAGE);
+      return;
+    }
+
+    const proposalId: string | undefined = session.getTempDataKey<string>(
+      TEMP.activeOperatorProposalId,
+    );
+
+    if (!proposalId) {
+      session.reset();
+      this.reply(outbox, phone, INVALID_SESSION_MESSAGE);
+      return;
+    }
+
+    const option: OperatorDecisionOption | undefined = OPERATOR_DECISIONS[text.trim()];
+
+    if (!option) {
+      const current = await em.findOne(
+        CreditProposal,
+        { id: proposalId },
+        { populate: ['client', 'product', 'product.supplier'] },
+      );
+
+      if (current) {
+        this.reply(
+          outbox,
+          phone,
+          operator_proposal_detail_message(this.buildOperatorDetail(current)),
+        );
+      } else {
+        this.reply(outbox, phone, operator_invalid_proposal_index_message());
+      }
+      return;
+    }
+
+    const proposal = await em.findOne(
+      CreditProposal,
+      { id: proposalId, status: ProposalStatusEnum.AWAITING_OPERATOR },
+      { populate: ['client', 'client.masterAgent'] },
+    );
+
+    if (!proposal) {
+      this.reply(outbox, phone, operator_proposal_unavailable_message());
+      session.clearTempDataKey(TEMP.operatorProposals);
+      session.clearTempDataKey(TEMP.activeOperatorProposalId);
+      session.setCurrentStep('OPERATOR_SELECT');
+      await this.sendOperatorMenu(context);
+      return;
+    }
+
+    proposal.operator = em.getReference(Operator, operatorId);
+    proposal.status = ProposalStatus.create(proposal.status).transitionTo(option.target).toString();
+    proposal.updatedAt = new Date();
+
+    em.persist(
+      ProposalEvent.create({
+        proposal,
+        type: PROPOSAL_EVENT_TYPES.OPERATOR_DECISION,
+        payload: { operatorId, decision: option.label },
+      }),
+    );
+
+    this.reply(outbox, phone, operator_decision_confirmed_message(option.label));
+
+    for (const notification of buildProposalOutcomeNotifications(proposal)) {
+      this.reply(outbox, notification.phone, notification.text);
+    }
+
+    session.clearTempDataKey(TEMP.activeOperatorProposalId);
+    session.setCurrentStep('OPERATOR_SELECT');
+    await this.sendOperatorMenu(context);
+  }
+
+  private async sendOperatorMenu(context: FlowContext): Promise<void> {
+    const { em, session, phone, outbox } = context;
+    const operatorId: string | undefined = session.operatorId;
+
+    if (!operatorId) {
+      session.reset();
+      this.reply(outbox, phone, INVALID_SESSION_MESSAGE);
+      return;
+    }
+
+    const operator: Operator | null = await em.findOne(
+      Operator,
+      { id: operatorId },
+      { populate: ['supplier'] },
+    );
+
+    if (!operator) {
+      session.reset();
+      this.reply(outbox, phone, INVALID_SESSION_MESSAGE);
+      return;
+    }
+
+    const proposals: CreditProposal[] = await em.find(
+      CreditProposal,
+      {
+        status: ProposalStatusEnum.AWAITING_OPERATOR,
+        $or: [
+          { operator: operatorId },
+          { operator: null, product: { supplier: operator.supplier.id } },
+        ],
+      },
+      { populate: ['client'], limit: 20, orderBy: { createdAt: 'ASC' } },
+    );
+
+    session.setTempData(
+      TEMP.operatorProposals,
+      proposals.map((proposal) => proposal.id),
+    );
+
+    const options: OperatorMenuOption[] = proposals.map((proposal, index) => ({
+      index: index + 1,
+      clientName: proposal.client.name,
+      value: toBrl(proposal.getRequestedAmount().toString()),
+    }));
+
+    this.reply(outbox, phone, operator_menu_message(options));
+  }
+
+  private buildOperatorDetail(proposal: CreditProposal): string {
+    const assetLabel: string = proposal.assetType
+      ? (ASSET_TYPE_LABELS[proposal.assetType as AssetType] ?? proposal.assetType)
+      : '—';
+
+    const lines: string[] = [
+      `Cliente: ${proposal.client.name}`,
+      `Documento: ${Document.create(proposal.client.documentNumber).getFormatted()}`,
+      `Telefone: ${proposal.client.phone}`,
+      `Produto: ${proposal.product.code} - ${proposal.product.name} - ${proposal.product.supplier?.name ?? ''}`.replace(
+        / - $/,
+        '',
+      ),
+      `Valor do crédito: ${toBrl(proposal.getRequestedAmount().toString())}`,
+      ...(proposal.downPayment
+        ? [`Valor da entrada: ${toBrl(proposal.getDownPayment()?.toString() ?? '0')}`]
+        : []),
+      `Tipo do Bem: ${assetLabel}`,
+      ...(proposal.licensePlate ? [`Placa: ${proposal.licensePlate}`] : []),
+    ];
+
+    return lines.join('\n');
+  }
+
+  // ── Helpers ────────────────────────────────────────────────────────────────
+
+  private buildSummary(session: BotSession): string {
+    const personType: ClientPersonType | undefined = session.getTempDataKey<ClientPersonType>(
+      TEMP.personType,
+    );
+    const clientName: string | undefined = session.getTempDataKey<string>(TEMP.clientName);
+    const clientDocument: string | undefined = session.getTempDataKey<string>(TEMP.clientDocument);
+    const responsibleName: string | undefined = session.getTempDataKey<string>(
+      TEMP.responsibleName,
+    );
+    const responsibleCpf: string | undefined = session.getTempDataKey<string>(TEMP.responsibleCpf);
+    const responsiblePhone: string | undefined = session.getTempDataKey<string>(
+      TEMP.responsiblePhone,
+    );
+    const responsibleEmail: string | undefined = session.getTempDataKey<string>(
+      TEMP.responsibleEmail,
+    );
+    const productCode: string | undefined = session.getTempDataKey<string>(TEMP.productCode);
+    const productName: string | undefined = session.getTempDataKey<string>(TEMP.productName);
+    const assetType: string | undefined = session.getTempDataKey<string>(TEMP.assetType);
+    const licensePlate: string | undefined = session.getTempDataKey<string>(TEMP.licensePlate);
+    const amount: string | undefined = session.getTempDataKey<string>(TEMP.amount);
+    const downPayment: string | undefined = session.getTempDataKey<string>(TEMP.downPayment);
+
+    const documentLabel: string =
+      personType === 'CORPORATE'
+        ? clientDocument
+          ? Document.create(clientDocument).getFormatted()
+          : '—'
+        : responsibleCpf
+          ? Document.create(responsibleCpf).getFormatted()
+          : '—';
+
+    const lines: string[] = [
+      `Tipo: ${personType === 'INDIVIDUAL' ? 'Pessoa Física' : 'Pessoa Jurídica'}`,
+      `Cliente: ${clientName ?? '—'}`,
+      `Documento: ${documentLabel}`,
+      `Responsável: ${responsibleName ?? '—'}`,
+      `CPF do responsável: ${responsibleCpf ? Document.create(responsibleCpf).getFormatted() : '—'}`,
+      `Telefone: ${responsiblePhone ?? '—'}`,
+      `Email: ${responsibleEmail ?? '—'}`,
+      `Produto: ${productCode ? `${productCode} - ${productName ?? ''}`.trim() : '—'}`,
+      `Tipo do Bem: ${assetType ? (ASSET_TYPE_LABELS[assetType as AssetType] ?? assetType) : '—'}`,
+      `Placa: ${licensePlate ?? '—'}`,
+      `Valor do crédito: ${amount ? toBrl(amount) : '—'}`,
+      `Valor da entrada: ${downPayment ? toBrl(downPayment) : '—'}`,
+    ];
+
+    return lines.join('\n');
+  }
+
+  private async replyProductCatalog(context: FlowContext): Promise<void> {
+    const { em, phone, outbox } = context;
+    const products: ProductOption[] = await this.listProducts(em);
+    this.reply(outbox, phone, product_catalog_message(this.toCatalogOptions(products)));
+  }
+
+  private toCatalogOptions(products: ProductOption[]): { code: string; name: string }[] {
+    return products.map((product) => ({ code: product.code, name: product.name }));
+  }
+
+  private async listProducts(em: EntityManager): Promise<ProductOption[]> {
+    const products: Product[] = await em.find(
+      Product,
+      { isActive: true },
+      { populate: ['supplier'], orderBy: { code: 'ASC' } },
+    );
+
+    return products.map((product) => ({
+      id: product.id,
+      code: product.code,
+      name: `${product.supplier.name} — ${product.name}`,
+    }));
   }
 
   private async acquireSession(em: EntityManager, phone: string): Promise<BotSession> {

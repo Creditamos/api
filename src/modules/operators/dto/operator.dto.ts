@@ -56,6 +56,12 @@ export class CreateOperatorDto {
   @IsOptional()
   @IsDateString()
   public birth_date?: string;
+
+  @ApiPropertyOptional({ maxLength: 80, example: 'Norte Fluminense' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  public region?: string;
 }
 
 export class UpdateOperatorDto {
@@ -104,6 +110,12 @@ export class UpdateOperatorDto {
   @IsOptional()
   @IsDateString()
   public birth_date?: string;
+
+  @ApiPropertyOptional({ maxLength: 80 })
+  @IsOptional()
+  @IsString()
+  @Length(0, 80)
+  public region?: string;
 
   @ApiPropertyOptional()
   @IsOptional()

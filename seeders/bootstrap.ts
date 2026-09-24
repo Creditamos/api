@@ -20,9 +20,9 @@ import { ProductClass } from '../src/modules/products/entities/product-class.ent
 import { ProductSubclass } from '../src/modules/products/entities/product-subclass.entity';
 import { CreditProposal } from '../src/modules/proposals/entities/credit-proposal.entity';
 import { CompanySupplier } from '../src/modules/suppliers/entities/company-supplier.entity';
-import { Supplier } from '../src/modules/suppliers/supplier.entity';
 import { SupplierClass } from '../src/modules/suppliers/entities/supplier-class.entity';
 import { SupplierSubclass } from '../src/modules/suppliers/entities/supplier-subclass.entity';
+import { Supplier } from '../src/modules/suppliers/supplier.entity';
 
 /**
  * Atlas seeding bootstrap. Initializes MikroORM e fornece o EntityManager

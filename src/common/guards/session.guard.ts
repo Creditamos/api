@@ -12,11 +12,10 @@ import { loadSessionConfig } from '../../modules/auth/auth.config';
 import { AuthService, SessionValidation } from '../../modules/auth/services/auth.service';
 import { IS_PUBLIC_KEY } from '../metadata/public.metadata';
 import { ADMIN_AUTH_KEY, SCOPES_KEY } from '../metadata/scopes.metadata';
-import { readCookie } from '../utils/read-cookie.util';
 import { isOriginAllowed } from '../utils/is-origin-allowed.util';
+import { readCookie } from '../utils/read-cookie.util';
 
 const UNSAFE_METHODS: ReadonlySet<string> = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
-
 
 @Injectable()
 export class SessionGuard implements CanActivate {

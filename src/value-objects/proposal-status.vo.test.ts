@@ -28,9 +28,33 @@ describe('ProposalStatus.transitionTo', () => {
     expect(approved.value).toBe(ProposalStatusEnum.APPROVED);
   });
 
+  it('walks the bot→aceite→portal→operator flow', () => {
+    const awaitingAcceptance: ProposalStatus = ProposalStatus.create('PENDING').transitionTo(
+      ProposalStatusEnum.AWAITING_ACCEPTANCE,
+    );
+    expect(awaitingAcceptance.value).toBe(ProposalStatusEnum.AWAITING_ACCEPTANCE);
+
+    const submitted: ProposalStatus = awaitingAcceptance.transitionTo(ProposalStatusEnum.SUBMITTED);
+    expect(submitted.value).toBe(ProposalStatusEnum.SUBMITTED);
+
+    const awaitingOperator: ProposalStatus = submitted.transitionTo(
+      ProposalStatusEnum.AWAITING_OPERATOR,
+    );
+    expect(awaitingOperator.value).toBe(ProposalStatusEnum.AWAITING_OPERATOR);
+
+    const approved: ProposalStatus = awaitingOperator.transitionTo(ProposalStatusEnum.APPROVED);
+    expect(approved.value).toBe(ProposalStatusEnum.APPROVED);
+  });
+
   it('rejects illegal transitions', () => {
     expect(() =>
       ProposalStatus.create('APPROVED').transitionTo(ProposalStatusEnum.REJECTED),
+    ).toThrow(InvalidStatusTransitionException);
+
+    expect(() =>
+      ProposalStatus.create('AWAITING_OPERATOR').transitionTo(
+        ProposalStatusEnum.AWAITING_ACCEPTANCE,
+      ),
     ).toThrow(InvalidStatusTransitionException);
   });
 
@@ -52,6 +76,13 @@ describe('ProposalStatus helpers', () => {
   it('flags PENDING and REVIEW', () => {
     expect(ProposalStatus.create('PENDING').isPending()).toBe(true);
     expect(ProposalStatus.create('REVIEW').isAnalyzing()).toBe(true);
+  });
+
+  it('flags the new flow states', () => {
+    expect(ProposalStatus.create('AWAITING_ACCEPTANCE').isAwaitingAcceptance()).toBe(true);
+    expect(ProposalStatus.create('SUBMITTED').isSubmitted()).toBe(true);
+    expect(ProposalStatus.create('AWAITING_OPERATOR').isAwaitingOperator()).toBe(true);
+    expect(ProposalStatus.create('PENDING_INFO').isPendingInfo()).toBe(true);
   });
 
   it('compares and serializes', () => {

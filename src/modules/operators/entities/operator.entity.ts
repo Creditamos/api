@@ -11,6 +11,7 @@ interface OperatorProps {
   birthDate?: Date;
   phone?: string;
   email?: string;
+  region?: string;
 }
 
 @Entity({ tableName: 'operators' })
@@ -43,6 +44,9 @@ export class Operator {
   @Property({ type: 'string', length: 255, nullable: true, unique: true })
   public email?: string;
 
+  @Property({ type: 'string', length: 80, nullable: true })
+  public region?: string;
+
   @Property({ type: 'boolean', default: true })
   public isActive: boolean = true;
 
@@ -62,6 +66,7 @@ export class Operator {
     operator.birthDate = props.birthDate;
     operator.phone = props.phone;
     operator.email = props.email;
+    operator.region = props.region;
 
     return operator;
   }

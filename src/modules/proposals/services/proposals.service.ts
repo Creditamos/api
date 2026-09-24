@@ -4,11 +4,14 @@ import { EntityManager } from '@mikro-orm/postgresql';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { Money } from '../../../value-objects/money.vo';
 import { ProposalStatus } from '../../../value-objects/proposal-status.vo';
+import { buildProposalOutcomeNotifications } from '../../bot-flow/services/proposal-outcome.notifier';
 import { Client } from '../../clients/entities/client.entity';
 import { Operator } from '../../operators/entities/operator.entity';
 import { Product } from '../../products/entities/product.entity';
 import { CompanySupplier } from '../../suppliers/entities/company-supplier.entity';
-import { CreditProposal } from '../entities/credit-proposal.entity';
+import { WhatsappProvider } from '../../whatsapp/providers/whatsapp.provider';
+import { type AssetType, CreditProposal } from '../entities/credit-proposal.entity';
+import { ProposalEvent } from '../entities/proposal-event.entity';
 
 @Injectable()
 export class ProposalsService {
@@ -28,6 +31,11 @@ export class ProposalsService {
     @InjectRepository(Operator)
     private readonly operatorRepo: EntityRepository<Operator>,
 
+    @InjectRepository(ProposalEvent)
+    private readonly eventRepo: EntityRepository<ProposalEvent>,
+
+    private readonly whatsappProvider: WhatsappProvider,
+
     private readonly em: EntityManager,
   ) {}
 
@@ -43,8 +51,22 @@ export class ProposalsService {
     return this.repo.find({ status }, { populate: ['client', 'product', 'operator'] });
   }
 
-  public async findOne(id: string): Promise<CreditProposal | null> {
-    return this.repo.findOne({ id }, { populate: ['client', 'product', 'operator'] });
+  public async findOne(id: string): Promise<(CreditProposal & { events: ProposalEvent[] }) | null> {
+    const proposal: CreditProposal | null = await this.repo.findOne(
+      { id },
+      { populate: ['client', 'product', 'operator'] },
+    );
+
+    if (!proposal) {
+      return null;
+    }
+
+    const events: ProposalEvent[] = await this.eventRepo.find(
+      { proposal: { id } },
+      { orderBy: { createdAt: 'ASC' } },
+    );
+
+    return { ...proposal, events } as CreditProposal & { events: ProposalEvent[] };
   }
 
   public async create(data: {
@@ -53,6 +75,14 @@ export class ProposalsService {
     operator_id?: string;
     requested_amount: number;
     status?: string;
+    asset_type?: string;
+    license_plate?: string;
+    down_payment?: number;
+    responsible_name?: string;
+    responsible_cpf?: string;
+    responsible_phone?: string;
+    responsible_email?: string;
+    acceptance_token?: string;
   }): Promise<CreditProposal> {
     const documentNumber = data.client_document.replace(/\D/g, '');
     const client = await this.clientRepo.findOne(
@@ -84,12 +114,22 @@ export class ProposalsService {
     }
 
     const money = Money.create(data.requested_amount);
+    const downPayment: Money | null =
+      data.down_payment !== undefined ? Money.create(data.down_payment) : null;
 
     const proposal = CreditProposal.create({
       client,
       product,
       requestedAmount: money,
+      downPayment: downPayment ?? undefined,
       status: ProposalStatus.create(data.status ?? 'PENDING').toString(),
+      assetType: data.asset_type as AssetType | undefined,
+      licensePlate: data.license_plate?.toUpperCase(),
+      responsibleName: data.responsible_name,
+      responsibleCpf: data.responsible_cpf?.replace(/\D/g, ''),
+      responsiblePhone: data.responsible_phone,
+      responsibleEmail: data.responsible_email?.toLowerCase(),
+      acceptanceToken: data.acceptance_token,
     });
 
     if (data.operator_id) {
@@ -127,13 +167,21 @@ export class ProposalsService {
   }
 
   public async updateStatus(id: string, status: string): Promise<CreditProposal | null> {
-    const proposal = await this.repo.findOne({ id });
+    const proposal = await this.repo.findOne(
+      { id },
+      { populate: ['client', 'client.masterAgent'] },
+    );
     if (!proposal) return null;
     const current: ProposalStatus = ProposalStatus.create(proposal.status);
     const next: ProposalStatus = current.transitionTo(ProposalStatus.create(status).value);
     proposal.status = next.toString();
     proposal.updatedAt = new Date();
     await this.em.persist(proposal).flush();
+
+    for (const notification of buildProposalOutcomeNotifications(proposal)) {
+      await this.whatsappProvider.sendMessage(notification.phone, notification.text);
+    }
+
     return proposal;
   }
 

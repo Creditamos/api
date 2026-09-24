@@ -82,6 +82,12 @@ export class UpdateClientDto {
   @MaxLength(20)
   public phone?: string;
 
+  @ApiPropertyOptional({ maxLength: 255 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  public email?: string;
+
   @ApiPropertyOptional({ maxLength: 10 })
   @IsOptional()
   @Transform(onlyDigits)

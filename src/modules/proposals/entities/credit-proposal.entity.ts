@@ -5,6 +5,16 @@ import { Client } from '../../clients/entities/client.entity';
 import { Operator } from '../../operators/entities/operator.entity';
 import { Product } from '../../products/entities/product.entity';
 
+export type AssetType = '01' | '02' | '03' | '04' | '05';
+
+export const ASSET_TYPE_LABELS: Record<AssetType, string> = {
+  '01': 'Caminhão',
+  '02': 'Carro',
+  '03': 'Moto',
+  '04': 'Implemento',
+  '05': 'Outro',
+};
+
 interface CreditProposalProps {
   client: Client;
   product: Product;
@@ -13,6 +23,16 @@ interface CreditProposalProps {
   status?: string;
   operator?: Operator;
   externalKey?: string;
+  assetType?: AssetType;
+  licensePlate?: string;
+  downPayment?: Money;
+  responsibleName?: string;
+  responsibleCpf?: string;
+  responsiblePhone?: string;
+  responsibleEmail?: string;
+  acceptanceToken?: string;
+  acceptedAt?: Date;
+  portalResponse?: Record<string, unknown>;
 }
 
 @Entity({ tableName: 'credit_proposals' })
@@ -41,6 +61,36 @@ export class CreditProposal {
   @Property({ type: 'string', length: 64, nullable: true, unique: true })
   public externalKey?: string;
 
+  @Property({ type: 'string', length: 2, nullable: true })
+  public assetType?: string;
+
+  @Property({ type: 'string', length: 20, nullable: true })
+  public licensePlate?: string;
+
+  @Property({ type: 'decimal', precision: 15, scale: 2, nullable: true })
+  public downPayment?: string;
+
+  @Property({ type: 'string', length: 255, nullable: true })
+  public responsibleName?: string;
+
+  @Property({ type: 'string', length: 11, nullable: true })
+  public responsibleCpf?: string;
+
+  @Property({ type: 'string', length: 20, nullable: true })
+  public responsiblePhone?: string;
+
+  @Property({ type: 'string', length: 255, nullable: true })
+  public responsibleEmail?: string;
+
+  @Property({ type: 'string', length: 64, nullable: true, unique: true })
+  public acceptanceToken?: string;
+
+  @Property({ type: 'timestamptz', nullable: true })
+  public acceptedAt?: Date;
+
+  @Property({ type: 'json', nullable: true })
+  public portalResponse?: Record<string, unknown>;
+
   @Property({ type: 'timestamptz', defaultRaw: 'CURRENT_TIMESTAMP' })
   public createdAt: Date = new Date();
 
@@ -59,12 +109,26 @@ export class CreditProposal {
     proposal.status = props.status ?? 'PENDING';
     proposal.operator = props.operator;
     proposal.externalKey = props.externalKey;
+    proposal.assetType = props.assetType;
+    proposal.licensePlate = props.licensePlate;
+    proposal.downPayment = props.downPayment?.toString();
+    proposal.responsibleName = props.responsibleName;
+    proposal.responsibleCpf = props.responsibleCpf;
+    proposal.responsiblePhone = props.responsiblePhone;
+    proposal.responsibleEmail = props.responsibleEmail;
+    proposal.acceptanceToken = props.acceptanceToken;
+    proposal.acceptedAt = props.acceptedAt;
+    proposal.portalResponse = props.portalResponse;
 
     return proposal;
   }
 
   public getRequestedAmount(): Money {
     return Money.create(this.requestedAmount);
+  }
+
+  public getDownPayment(): Money | null {
+    return this.downPayment ? Money.create(this.downPayment) : null;
   }
 
   public setRequestedAmount(amount: Money): void {

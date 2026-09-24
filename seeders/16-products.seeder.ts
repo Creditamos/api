@@ -16,12 +16,42 @@ interface ProductCatalogItem {
 
 const PRODUCT_CATALOG: readonly ProductCatalogItem[] = [
   { code: '001', name: 'CDC', subclassCode: '1.1', clientTypes: ['INDIVIDUAL', 'CORPORATE'] },
-  { code: '002', name: 'Empréstimo Pessoal', subclassCode: '1.2', clientTypes: ['INDIVIDUAL', 'CORPORATE'] },
-  { code: '003', name: 'Desconto em Folha', subclassCode: '1.3', clientTypes: ['INDIVIDUAL', 'CORPORATE'] },
-  { code: '004', name: 'Saque Aniversário FGTS', subclassCode: '1.4', clientTypes: ['INDIVIDUAL', 'CORPORATE'] },
-  { code: '005', name: 'Financiamento Casa Própria', subclassCode: '1.5', clientTypes: ['INDIVIDUAL', 'CORPORATE'] },
-  { code: '006', name: 'Empréstimo com Garantia', subclassCode: '1.6', clientTypes: ['INDIVIDUAL', 'CORPORATE'] },
-  { code: '007', name: 'Refinanciamento Veículo', subclassCode: '1.7', clientTypes: ['INDIVIDUAL', 'CORPORATE'] },
+  {
+    code: '002',
+    name: 'Empréstimo Pessoal',
+    subclassCode: '1.2',
+    clientTypes: ['INDIVIDUAL', 'CORPORATE'],
+  },
+  {
+    code: '003',
+    name: 'Desconto em Folha',
+    subclassCode: '1.3',
+    clientTypes: ['INDIVIDUAL', 'CORPORATE'],
+  },
+  {
+    code: '004',
+    name: 'Saque Aniversário FGTS',
+    subclassCode: '1.4',
+    clientTypes: ['INDIVIDUAL', 'CORPORATE'],
+  },
+  {
+    code: '005',
+    name: 'Financiamento Casa Própria',
+    subclassCode: '1.5',
+    clientTypes: ['INDIVIDUAL', 'CORPORATE'],
+  },
+  {
+    code: '006',
+    name: 'Empréstimo com Garantia',
+    subclassCode: '1.6',
+    clientTypes: ['INDIVIDUAL', 'CORPORATE'],
+  },
+  {
+    code: '007',
+    name: 'Refinanciamento Veículo',
+    subclassCode: '1.7',
+    clientTypes: ['INDIVIDUAL', 'CORPORATE'],
+  },
 ];
 
 /**

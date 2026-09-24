@@ -142,9 +142,7 @@ export class AuthService {
       (userRole) => userRole.role.isActive !== false,
     );
 
-    const roleIds: string[] = [
-      ...new Set(activeRoles.map((userRole) => userRole.role.id)),
-    ];
+    const roleIds: string[] = [...new Set(activeRoles.map((userRole) => userRole.role.id))];
 
     if (roleIds.length === 0) {
       return new Set<string>();

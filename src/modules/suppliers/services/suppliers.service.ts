@@ -2,9 +2,6 @@ import type { EntityRepository } from '@mikro-orm/core';
 import { InjectRepository } from '@mikro-orm/nestjs';
 import { EntityManager } from '@mikro-orm/postgresql';
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
-import { Supplier } from '../supplier.entity';
-import { SupplierClass } from '../entities/supplier-class.entity';
-import { SupplierSubclass } from '../entities/supplier-subclass.entity';
 import type { CreateSupplierDto, UpdateSupplierDto } from '../dto/supplier.dto';
 import {
   type SupplierClassResponse,
@@ -13,6 +10,9 @@ import {
   toSupplierResponse,
   toSupplierResponseList,
 } from '../dto/supplier-response.dto';
+import { SupplierClass } from '../entities/supplier-class.entity';
+import { SupplierSubclass } from '../entities/supplier-subclass.entity';
+import { Supplier } from '../supplier.entity';
 
 interface ResolvedClassification {
   supplierClass?: SupplierClass | null;
@@ -39,10 +39,7 @@ export class SuppliersService {
   }
 
   public async findOne(id: string): Promise<SupplierResponse | null> {
-    const supplier = await this.repo.findOne(
-      { id },
-      { populate: ['class', 'subclass'] },
-    );
+    const supplier = await this.repo.findOne({ id }, { populate: ['class', 'subclass'] });
     return supplier ? toSupplierResponse(supplier) : null;
   }
 
@@ -64,10 +61,7 @@ export class SuppliersService {
   }
 
   public async update(id: string, data: UpdateSupplierDto): Promise<SupplierResponse | null> {
-    const supplier = await this.repo.findOne(
-      { id },
-      { populate: ['class', 'subclass'] },
-    );
+    const supplier = await this.repo.findOne({ id }, { populate: ['class', 'subclass'] });
     if (!supplier) return null;
 
     if (data.code !== undefined && data.code !== supplier.code) {
@@ -125,9 +119,7 @@ export class SuppliersService {
     }
   }
 
-  private async resolveClassifications(
-    data: UpdateSupplierDto,
-  ): Promise<ResolvedClassification> {
+  private async resolveClassifications(data: UpdateSupplierDto): Promise<ResolvedClassification> {
     const result: ResolvedClassification = {};
 
     if (data.class_id !== undefined) {
@@ -151,11 +143,7 @@ export class SuppliersService {
         throw new BadRequestException(`Supplier subclass not found: ${data.subclass_id}`);
       }
       const resolvedClass = result.supplierClass;
-      if (
-        subclass &&
-        resolvedClass &&
-        subclass.class.id !== resolvedClass.id
-      ) {
+      if (subclass && resolvedClass && subclass.class.id !== resolvedClass.id) {
         throw new BadRequestException(
           `Supplier subclass ${subclass.code} does not belong to the informed class`,
         );

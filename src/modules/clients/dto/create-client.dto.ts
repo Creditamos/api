@@ -80,6 +80,12 @@ export class CreateClientDto {
   @MaxLength(20)
   public phone?: string;
 
+  @ApiPropertyOptional({ maxLength: 255, example: 'cliente@email.com' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  public email?: string;
+
   // ── Dados bancários (depósito de crédito) ──
   @ApiPropertyOptional({ description: 'Código do banco (ex: 001, 341)', maxLength: 10 })
   @IsOptional()

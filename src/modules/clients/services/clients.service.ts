@@ -48,6 +48,7 @@ interface CreateClientData {
   document_number: string;
   name: string;
   phone?: string;
+  email?: string;
   bank_code?: string;
   agency?: string;
   account?: string;
@@ -119,6 +120,7 @@ export class ClientsService {
       group: classification.group,
       subgroup: classification.subgroup,
       phone: data.phone?.replace(/\D/g, '') || undefined,
+      email: data.email?.trim().toLowerCase() || undefined,
       bankCode: data.bank_code?.replace(/\D/g, '') || undefined,
       agency: data.agency?.replace(/\D/g, '') || undefined,
       account: data.account?.replace(/\D/g, '') || undefined,
@@ -155,6 +157,9 @@ export class ClientsService {
       client.documentNumber = this.parseDocument(data.document_number);
     if (data.name !== undefined) client.name = data.name.trim().replace(/\s+/g, ' ');
     if (data.phone !== undefined) client.phone = data.phone.replace(/\D/g, '') || undefined;
+    if (data.email !== undefined) {
+      client.email = data.email.trim().toLowerCase() || undefined;
+    }
     if (data.bank_code !== undefined)
       client.bankCode = data.bank_code.replace(/\D/g, '') || undefined;
     if (data.agency !== undefined) client.agency = data.agency.replace(/\D/g, '') || undefined;

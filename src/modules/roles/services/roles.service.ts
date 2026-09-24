@@ -11,13 +11,13 @@ import { Role } from '../../auth/entities/role.entity';
 import { RoleScope } from '../../auth/entities/role-scope.entity';
 import { Scope } from '../../auth/entities/scope.entity';
 import { UserRole } from '../../auth/entities/user-role.entity';
+import type { CreateRoleDto, UpdateRoleDto } from '../dto/role.dto';
 import {
   type RoleResponse,
   type ScopeResponse,
   toRoleResponse,
   toScopeResponse,
 } from '../dto/role-response.dto';
-import type { CreateRoleDto, UpdateRoleDto } from '../dto/role.dto';
 
 const PROTECTED_ROLE: ReadonlySet<string> = new Set(['SUPER_ADMIN']);
 

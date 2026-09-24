@@ -2,6 +2,7 @@ CREATE TABLE bot_sessions (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
     phone VARCHAR(20) UNIQUE NOT NULL,
     document_number VARCHAR(18),
+    operator_id uuid NULL,
     current_step VARCHAR(40) CHECK (current_step IN (
         'IDLE',
         'WAITING_DOCUMENT',
@@ -23,4 +24,5 @@ CREATE TABLE bot_sessions (
 );
 
 CREATE INDEX idx_bot_sessions_current_step ON bot_sessions (current_step);
+CREATE INDEX idx_bot_sessions_operator ON bot_sessions (operator_id);
 CREATE INDEX idx_bot_sessions_expires_at ON bot_sessions (expires_at);

@@ -17,6 +17,7 @@ export interface OperatorResponse {
   birthDate: string | null;
   phone: string | null;
   email: string | null;
+  region: string | null;
   isActive: boolean;
   createdAt: string;
 }
@@ -39,6 +40,7 @@ export function toOperatorResponse(operator: Operator): OperatorResponse {
     birthDate: operator.birthDate ? new Date(operator.birthDate).toISOString() : null,
     phone: operator.phone ?? null,
     email: operator.email ?? null,
+    region: operator.region ?? null,
     isActive: operator.isActive,
     createdAt: operator.createdAt.toISOString(),
   };

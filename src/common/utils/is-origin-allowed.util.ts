@@ -1,4 +1,4 @@
-import { isSameSite } from "./is-same-site.util";
+import { isSameSite } from './is-same-site.util';
 
 export function isOriginAllowed(origin: string, allowedOrigins: string[]): boolean {
   let parsed: URL;

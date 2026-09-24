@@ -7,9 +7,7 @@ interface ProductClassCatalogItem {
   name: string;
 }
 
-const PRODUCT_CLASS_CATALOG: readonly ProductClassCatalogItem[] = [
-  { code: '1', name: 'Crédito' },
-];
+const PRODUCT_CLASS_CATALOG: readonly ProductClassCatalogItem[] = [{ code: '1', name: 'Crédito' }];
 
 /**
  * Seeds a tabela `product_classes` (1 seeder = 1 tabela).

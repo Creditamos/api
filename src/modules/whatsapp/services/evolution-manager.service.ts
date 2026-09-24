@@ -37,7 +37,7 @@ export class EvolutionManagerService implements OnModuleInit {
   private readonly apiUrl: string = requireEnv('EVOLUTION_API_URL');
   private readonly apiToken: string = requireEnv('EVOLUTION_API_TOKEN');
   private readonly instance: string = process.env.EVOLUTION_INSTANCE ?? 'creditamos-bot';
-  
+
   private readonly eventsWebhookUrl: string =
     process.env.EVOLUTION_EVENTS_WEBHOOK_URL ?? 'http://localhost:3001/api/whatsapp/events';
 

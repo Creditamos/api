@@ -8,9 +8,7 @@ import { ProductSubclass } from './entities/product-subclass.entity';
 import { ProductsService } from './services/products.service';
 
 @Module({
-  imports: [
-    MikroOrmModule.forFeature([Product, ProductClass, ProductSubclass, Supplier]),
-  ],
+  imports: [MikroOrmModule.forFeature([Product, ProductClass, ProductSubclass, Supplier])],
   controllers: [ProductsController],
   providers: [ProductsService],
   exports: [ProductsService],

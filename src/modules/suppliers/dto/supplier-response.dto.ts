@@ -1,6 +1,6 @@
-import type { Supplier } from '../supplier.entity';
 import type { SupplierClass } from '../entities/supplier-class.entity';
 import type { SupplierSubclass } from '../entities/supplier-subclass.entity';
+import type { Supplier } from '../supplier.entity';
 
 export interface SupplierClassRef {
   id: string;
@@ -25,11 +25,8 @@ export interface SupplierClassResponse {
   subclasses: SupplierClassRef[];
 }
 
-export function toSupplierClassRef(target:
-  | SupplierClass
-  | SupplierSubclass
-  | null
-  | undefined,
+export function toSupplierClassRef(
+  target: SupplierClass | SupplierSubclass | null | undefined,
 ): SupplierClassRef | null {
   if (!target) return null;
   return { id: target.id, code: target.code, name: target.name };

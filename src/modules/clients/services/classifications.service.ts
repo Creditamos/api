@@ -1,21 +1,17 @@
 import type { EntityRepository } from '@mikro-orm/core';
 import { InjectRepository } from '@mikro-orm/nestjs';
 import { EntityManager } from '@mikro-orm/postgresql';
-import {
-  BadRequestException,
-  ConflictException,
-  Injectable,
-} from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
+import type { CreateClassificationDto, UpdateClassificationDto } from '../dto/classification.dto';
 import {
   type ClientClassResponse,
   type ClientGroupResponse,
   type ClientSubclassResponse,
   type ClientSubgroupResponse,
 } from '../dto/client-classification-response.dto';
-import type { CreateClassificationDto, UpdateClassificationDto } from '../dto/classification.dto';
 import { ClientClass, type ClientPersonType } from '../entities/client-class.entity';
-import { ClientSubclass } from '../entities/client-subclass.entity';
 import { ClientGroup } from '../entities/client-group.entity';
+import { ClientSubclass } from '../entities/client-subclass.entity';
 import { ClientSubgroup } from '../entities/client-subgroup.entity';
 
 const DEFAULT_PERSON_TYPES: ClientPersonType[] = ['INDIVIDUAL', 'CORPORATE'];
@@ -54,10 +50,7 @@ export class ClassificationsService {
     id: string,
     data: UpdateClassificationDto,
   ): Promise<ClientClassResponse | null> {
-    const clientClass = await this.classRepo.findOne(
-      { id },
-      { populate: ['subclasses'] },
-    );
+    const clientClass = await this.classRepo.findOne({ id }, { populate: ['subclasses'] });
     if (!clientClass) return null;
 
     if (data.code !== undefined) {
@@ -225,9 +218,7 @@ export class ClassificationsService {
     label: string,
   ): Promise<void> {
     const normalized = code.trim();
-    const findOne = repo.findOne.bind(
-      repo,
-    ) as (where: { code: string }) => Promise<T | null>;
+    const findOne = repo.findOne.bind(repo) as (where: { code: string }) => Promise<T | null>;
     const existing = await findOne({ code: normalized });
     if (existing) {
       throw new ConflictException(`${label} code already in use: ${normalized}`);
@@ -264,10 +255,7 @@ function toSubgroupResponse(subgroup: ClientSubgroup): ClientSubgroupResponse {
   };
 }
 
-function toGroupResponse(
-  group: ClientGroup,
-  subgroups: ClientSubgroup[],
-): ClientGroupResponse {
+function toGroupResponse(group: ClientGroup, subgroups: ClientSubgroup[]): ClientGroupResponse {
   return {
     id: group.id,
     code: group.code,

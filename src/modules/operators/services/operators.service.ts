@@ -59,6 +59,7 @@ export class OperatorsService {
       birthDate: data.birth_date ? new Date(data.birth_date) : undefined,
       phone: data.phone ? digitsOnly(data.phone) : undefined,
       email: data.email ? data.email.trim().toLowerCase() : undefined,
+      region: data.region ? data.region.trim() : undefined,
     });
 
     await this.em.persist(operator).flush();
@@ -103,6 +104,10 @@ export class OperatorsService {
     }
     if (data.birth_date !== undefined) {
       operator.birthDate = data.birth_date ? new Date(data.birth_date) : undefined;
+    }
+    if (data.region !== undefined) {
+      const region: string = data.region.trim();
+      operator.region = region || undefined;
     }
     if (data.supplier_id !== undefined) {
       operator.supplier = await this.resolveSupplier(data.supplier_id);

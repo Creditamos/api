@@ -70,6 +70,16 @@ const CLIENT_CATALOG: readonly ClientSeedSpec[] = [
     phone: '5519988257631',
     headquartersCode: '2',
   },
+  {
+    code: '6',
+    personType: 'CORPORATE',
+    documentNumber: '47370686000176',
+    name: 'Resolve Soluções em Veículos Comerciais LTDA',
+    classCode: '1',
+    subclassCode: '1.4',
+    phone: '5519988257631',
+    masterAgentCode: '1',
+  },
 ];
 
 /**

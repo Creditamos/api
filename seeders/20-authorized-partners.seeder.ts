@@ -26,11 +26,13 @@ const AUTHORIZED_PARTNER_CATALOG: readonly AuthorizedPartnerSeedSpec[] = [
     name: 'Vanessa Lopes Monteacutti',
     documentNumber: '26530622837',
     phone: '5519984469656',
+    email: 'monteacuttivanessa@gmail.com',
   },
   {
     name: 'Giuliano Gomes',
     documentNumber: '14796389865',
     phone: '5511911700360',
+    email: 'giulianogn@gmail.com',
   },
 ];
 
@@ -62,6 +64,9 @@ export default class AuthorizedPartnersSeeder implements Seeder<EntityManager> {
       });
 
       if (existing) {
+        if (!existing.email && item.email) {
+          existing.email = item.email;
+        }
         continue;
       }
 

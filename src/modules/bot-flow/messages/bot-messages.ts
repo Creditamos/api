@@ -39,8 +39,7 @@ export const RATE_LIMIT_MESSAGE: string =
 export const PERSON_TYPE_PROMPT: string =
   'Ah, ótimo!\n\n' +
   'Agora me diga o tipo do cliente que vamos atender:\n' +
-  '```\n01 - Pessoa Física\n02 - Pessoa Jurídica\n```\n' +
-  'Digite 01 ou 02.';
+  '```\n01 - Pessoa Física\n02 - Pessoa Jurídica\n```\n';
 
 export const NAME_PROMPT: string =
   'Perfeito. Agora digite o nome completo da pessoa que será atendida.';

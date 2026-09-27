@@ -1,5 +1,6 @@
 import { Money } from '../../../value-objects/money.vo';
 import type { ClientPersonType } from '../../clients/entities/client-class.entity';
+import type { AssetType } from '../../proposals/entities/credit-proposal.entity';
 
 const INDIVIDUAL_TOKENS: ReadonlySet<string> = new Set([
   '01',
@@ -39,6 +40,40 @@ const SKIP_PLATE_TOKENS: ReadonlySet<string> = new Set([
   'nenhuma',
 ]);
 
+/**
+ * As chaves passam por `normalizeAssetToken`, então são grafadas sem acento.
+ * Os rótulos espelham ASSET_TYPE_LABELS.
+ */
+const ASSET_TYPE_TOKENS: ReadonlyMap<string, AssetType> = new Map([
+  ['01', '01'],
+  ['1', '01'],
+  ['caminhao', '01'],
+  ['02', '02'],
+  ['2', '02'],
+  ['carro', '02'],
+  ['automovel', '02'],
+  ['03', '03'],
+  ['3', '03'],
+  ['moto', '03'],
+  ['motocicleta', '03'],
+  ['04', '04'],
+  ['4', '04'],
+  ['implemento', '04'],
+  ['05', '05'],
+  ['5', '05'],
+  ['outro', '05'],
+  ['outra', '05'],
+]);
+
+function normalizeAssetToken(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ');
+}
+
 export function parsePersonType(input: string): ClientPersonType | null {
   const normalized: string = input.trim().toLowerCase().replace(/\s+/g, ' ');
 
@@ -53,14 +88,8 @@ export function parsePersonType(input: string): ClientPersonType | null {
   return null;
 }
 
-export function parseAssetType(input: string): string | null {
-  const normalized: string = input.trim();
-
-  if (/^0?[1-5]$/.test(normalized)) {
-    return normalized.padStart(2, '0');
-  }
-
-  return null;
+export function parseAssetType(input: string): AssetType | null {
+  return ASSET_TYPE_TOKENS.get(normalizeAssetToken(input)) ?? null;
 }
 
 /**

@@ -64,8 +64,7 @@ export const PRODUCT_PROMPT: string =
 
 export const ASSET_TYPE_PROMPT: string =
   'Qual o tipo do bem?\n' +
-  '```\n01 - Caminhão\n02 - Carro\n03 - Moto\n04 - Implemento\n05 - Outro\n```\n' +
-  'Digite 01, 02, 03, 04 ou 05.';
+  '```\n01 - Caminhão\n02 - Carro\n03 - Moto\n04 - Implemento\n05 - Outro\n```';
 
 export const LICENSE_PLATE_PROMPT: string =
   'Digite a placa do veículo (padrão Mercosul, ex.: BRA2E19).\n' +

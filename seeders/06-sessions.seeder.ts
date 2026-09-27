@@ -4,7 +4,7 @@ import { Session } from '../src/modules/auth/entities/session.entity';
 import { User } from '../src/modules/auth/entities/user.entity';
 import { hashSessionToken } from '../src/modules/auth/session-token.util';
 
-const DEFAULT_SEED_EMAIL: string = 'admin@creditamos.com';
+const DEFAULT_SEED_EMAIL: string = 'admin@creditamos.com.br';
 const DEV_SESSION_TOKEN: string = 'cred-seed-dev-admin-session';
 
 function isDevelopmentEnvironment(): boolean {

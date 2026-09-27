@@ -2,7 +2,7 @@ import type { SeedContext, Seeder } from '@creditamos/atlas';
 import type { EntityManager } from '@mikro-orm/core';
 import { User } from '../src/modules/auth/entities/user.entity';
 
-const DEFAULT_SEED_EMAIL: string = 'admin@creditamos.com';
+const DEFAULT_SEED_EMAIL: string = 'admin@creditamos.com.br';
 const DEFAULT_SEED_PASSWORD: string = 'creditamos-admin';
 
 /**

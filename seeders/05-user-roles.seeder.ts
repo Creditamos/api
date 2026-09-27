@@ -4,7 +4,7 @@ import { Role } from '../src/modules/auth/entities/role.entity';
 import { User } from '../src/modules/auth/entities/user.entity';
 import { UserRole } from '../src/modules/auth/entities/user-role.entity';
 
-const DEFAULT_SEED_EMAIL: string = 'admin@creditamos.com';
+const DEFAULT_SEED_EMAIL: string = 'admin@creditamos.com.br';
 const SUPER_ADMIN_ROLE_NAME: string = 'SUPER_ADMIN';
 
 /**

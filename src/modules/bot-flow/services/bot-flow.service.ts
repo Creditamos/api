@@ -12,7 +12,6 @@ import { Client } from '../../clients/entities/client.entity';
 import { ClientClass, type ClientPersonType } from '../../clients/entities/client-class.entity';
 import { nextClientCode } from '../../clients/utils/client-code.util';
 import { Operator } from '../../operators/entities/operator.entity';
-import { Product } from '../../products/entities/product.entity';
 import {
   ASSET_TYPE_LABELS,
   type AssetType,
@@ -58,8 +57,6 @@ import {
   PERSON_TYPE_PROMPT,
   partner_authenticated_message,
   person_type_invalid_message,
-  product_catalog_message,
-  product_not_found_message,
   proposal_created_message,
   RESPONSIBLE_CPF_PROMPT,
   RESPONSIBLE_EMAIL_PROMPT,
@@ -104,9 +101,6 @@ const TEMP = {
   responsibleCpf: 'responsibleCpf',
   responsiblePhone: 'responsiblePhone',
   responsibleEmail: 'responsibleEmail',
-  productId: 'productId',
-  productCode: 'productCode',
-  productName: 'productName',
   assetType: 'assetType',
   licensePlate: 'licensePlate',
   amount: 'amount',
@@ -128,20 +122,14 @@ interface FlowContext {
   outbox: OutboundMessage[];
 }
 
-interface ProductOption {
-  id: string;
-  code: string;
-  name: string;
-}
-
 /**
  * State-machine driven conversation flow.
  *
  * O canal WhatsApp é exclusivo para Parceiros Autorizados. O parceiro se
  * vincula por email, CPF ou CNPJ e, em seguida, preenche um formulário
  * completo da solicitação de crédito: tipo de cliente (PF/PJ), nome/razão
- * social, responsável (nome, CPF, telefone e email), produto, tipo do bem,
- * placa, valor total e valor da entrada. Ao confirmar, o fluxo cria o lead
+ * social, responsável (nome, CPF, telefone e email), tipo do bem, placa,
+ * valor total e valor da entrada. Ao confirmar, o fluxo cria o lead
  * (Client) e a proposta (CreditProposal aguardando aceite) em uma única
  * transação, já preparando o token de aceite que a fase de consentimento
  * enviará ao cliente.
@@ -232,8 +220,6 @@ export class BotFlowService {
         return this.handleResponsiblePhone(context);
       case 'AWAITING_RESPONSIBLE_EMAIL':
         return this.handleResponsibleEmail(context);
-      case 'AWAITING_PRODUCT':
-        return this.handleProduct(context);
       case 'AWAITING_ASSET_TYPE':
         return this.handleAssetType(context);
       case 'AWAITING_LICENSE_PLATE':
@@ -502,25 +488,6 @@ export class BotFlowService {
     }
 
     session.setTempData('responsibleEmail', email.value);
-    session.setCurrentStep('AWAITING_PRODUCT');
-    await this.replyProductCatalog(context);
-  }
-
-  private async handleProduct(context: FlowContext): Promise<void> {
-    const { em, session, phone, text, outbox } = context;
-    const code: string = text.trim().toUpperCase();
-
-    const products: ProductOption[] = await this.listProducts(em);
-    const product: ProductOption | undefined = products.find((item) => item.code === code);
-
-    if (!product) {
-      this.reply(outbox, phone, product_not_found_message(this.toCatalogOptions(products)));
-      return;
-    }
-
-    session.setTempData('productId', product.id);
-    session.setTempData('productCode', product.code);
-    session.setTempData('productName', product.name);
     session.setCurrentStep('AWAITING_ASSET_TYPE');
     this.reply(outbox, phone, ASSET_TYPE_PROMPT);
   }
@@ -630,7 +597,6 @@ export class BotFlowService {
     const responsibleEmail: string | undefined = session.getTempDataKey<string>(
       TEMP.responsibleEmail,
     );
-    const productId: string | undefined = session.getTempDataKey<string>(TEMP.productId);
     const assetType: string | undefined = session.getTempDataKey<string>(TEMP.assetType);
     const licensePlate: string | undefined = session.getTempDataKey<string>(TEMP.licensePlate);
     const amount: string | undefined = session.getTempDataKey<string>(TEMP.amount);
@@ -645,7 +611,6 @@ export class BotFlowService {
       !responsibleCpf ||
       !responsiblePhone ||
       !responsibleEmail ||
-      !productId ||
       !amount ||
       !partnerDocument
     ) {
@@ -716,14 +681,12 @@ export class BotFlowService {
     });
     indicatedClient.masterAgent = partner;
 
-    const product: Product = em.getReference(Product, productId);
     const requestedAmount: Money = Money.create(amount);
     const downPaymentMoney: Money | null = downPayment ? Money.create(downPayment) : null;
     const acceptanceToken: string = randomBytes(24).toString('hex');
 
     const proposal: CreditProposal = CreditProposal.create({
       client: indicatedClient,
-      product,
       requestedAmount,
       downPayment: downPaymentMoney ?? undefined,
       status: 'AWAITING_ACCEPTANCE',
@@ -798,7 +761,7 @@ export class BotFlowService {
     const proposal = await em.findOne(
       CreditProposal,
       { id: proposalId, status: ProposalStatusEnum.AWAITING_OPERATOR },
-      { populate: ['client', 'product', 'product.supplier'] },
+      { populate: ['client', 'product', 'supplier'] },
     );
 
     if (!proposal || (proposal.operator && proposal.operator.id !== operatorId)) {
@@ -840,7 +803,7 @@ export class BotFlowService {
       const current = await em.findOne(
         CreditProposal,
         { id: proposalId },
-        { populate: ['client', 'product', 'product.supplier'] },
+        { populate: ['client', 'product', 'product.supplier', 'supplier'] },
       );
 
       if (current) {
@@ -919,10 +882,7 @@ export class BotFlowService {
       CreditProposal,
       {
         status: ProposalStatusEnum.AWAITING_OPERATOR,
-        $or: [
-          { operator: operatorId },
-          { operator: null, product: { supplier: operator.supplier.id } },
-        ],
+        $or: [{ operator: operatorId }, { operator: null, supplier: operator.supplier.id }],
       },
       { populate: ['client'], limit: 20, orderBy: { createdAt: 'ASC' } },
     );
@@ -950,10 +910,8 @@ export class BotFlowService {
       `Cliente: ${proposal.client.name}`,
       `Documento: ${Document.create(proposal.client.documentNumber).getFormatted()}`,
       `Telefone: ${proposal.client.phone}`,
-      `Produto: ${proposal.product.code} - ${proposal.product.name} - ${proposal.product.supplier?.name ?? ''}`.replace(
-        / - $/,
-        '',
-      ),
+      ...(proposal.product ? [`Produto: ${proposal.product.code} - ${proposal.product.name}`] : []),
+      `Fornecedor: ${proposal.supplier?.name ?? '—'}`,
       `Valor do crédito: ${toBrl(proposal.getRequestedAmount().toString())}`,
       ...(proposal.downPayment
         ? [`Valor da entrada: ${toBrl(proposal.getDownPayment()?.toString() ?? '0')}`]
@@ -983,8 +941,6 @@ export class BotFlowService {
     const responsibleEmail: string | undefined = session.getTempDataKey<string>(
       TEMP.responsibleEmail,
     );
-    const productCode: string | undefined = session.getTempDataKey<string>(TEMP.productCode);
-    const productName: string | undefined = session.getTempDataKey<string>(TEMP.productName);
     const assetType: string | undefined = session.getTempDataKey<string>(TEMP.assetType);
     const licensePlate: string | undefined = session.getTempDataKey<string>(TEMP.licensePlate);
     const amount: string | undefined = session.getTempDataKey<string>(TEMP.amount);
@@ -1007,7 +963,6 @@ export class BotFlowService {
       `CPF do responsável: ${responsibleCpf ? Document.create(responsibleCpf).getFormatted() : '—'}`,
       `Telefone: ${responsiblePhone ?? '—'}`,
       `Email: ${responsibleEmail ?? '—'}`,
-      `Produto: ${productCode ? `${productCode} - ${productName ?? ''}`.trim() : '—'}`,
       `Tipo do Bem: ${assetType ? (ASSET_TYPE_LABELS[assetType as AssetType] ?? assetType) : '—'}`,
       `Placa: ${licensePlate ?? '—'}`,
       `Valor do crédito: ${amount ? toBrl(amount) : '—'}`,
@@ -1015,30 +970,6 @@ export class BotFlowService {
     ];
 
     return lines.join('\n');
-  }
-
-  private async replyProductCatalog(context: FlowContext): Promise<void> {
-    const { em, phone, outbox } = context;
-    const products: ProductOption[] = await this.listProducts(em);
-    this.reply(outbox, phone, product_catalog_message(this.toCatalogOptions(products)));
-  }
-
-  private toCatalogOptions(products: ProductOption[]): { code: string; name: string }[] {
-    return products.map((product) => ({ code: product.code, name: product.name }));
-  }
-
-  private async listProducts(em: EntityManager): Promise<ProductOption[]> {
-    const products: Product[] = await em.find(
-      Product,
-      { isActive: true },
-      { populate: ['supplier'], orderBy: { code: 'ASC' } },
-    );
-
-    return products.map((product) => ({
-      id: product.id,
-      code: product.code,
-      name: `${product.supplier.name} — ${product.name}`,
-    }));
   }
 
   private async acquireSession(em: EntityManager, phone: string): Promise<BotSession> {

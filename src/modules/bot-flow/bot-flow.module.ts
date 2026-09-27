@@ -3,7 +3,6 @@ import { Module } from '@nestjs/common';
 import { Client } from '../clients/entities/client.entity';
 import { ClientClass } from '../clients/entities/client-class.entity';
 import { Operator } from '../operators/entities/operator.entity';
-import { Product } from '../products/entities/product.entity';
 import { CreditProposal } from '../proposals/entities/credit-proposal.entity';
 import { ProposalEvent } from '../proposals/entities/proposal-event.entity';
 import { ConsultationLog } from '../whatsapp/entities/consultation-log.entity';
@@ -27,7 +26,6 @@ import { BotFlowService } from './services/bot-flow.service';
       Client,
       ClientClass,
       Operator,
-      Product,
       CreditProposal,
       ProposalEvent,
       ConsultationLog,

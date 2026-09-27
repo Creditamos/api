@@ -39,7 +39,7 @@ export const RATE_LIMIT_MESSAGE: string =
 export const PERSON_TYPE_PROMPT: string =
   'Ah, ótimo!\n\n' +
   'Agora me diga o tipo do cliente que vamos atender:\n' +
-  '```\n01 - Pessoa Física\n02 - Pessoa Jurídica\n```\n';
+  '```\n1 - Pessoa Física\n2 - Pessoa Jurídica\n```\n';
 
 export const NAME_PROMPT: string =
   'Perfeito. Agora digite o nome completo da pessoa que será atendida.';
@@ -59,12 +59,9 @@ export const RESPONSIBLE_PHONE_PROMPT: string =
 
 export const RESPONSIBLE_EMAIL_PROMPT: string = 'Digite o email do responsável.';
 
-export const PRODUCT_PROMPT: string =
-  'Quase lá! Agora selecione o tipo do produto:\n\n' + 'Digite o código do produto desejado:';
-
 export const ASSET_TYPE_PROMPT: string =
   'Qual o tipo do bem?\n' +
-  '```\n01 - Caminhão\n02 - Carro\n03 - Moto\n04 - Implemento\n05 - Outro\n```';
+  '```\n1 - Caminhão\n2 - Carro\n3 - Moto\n4 - Implemento\n5 - Outro\n```';
 
 export const LICENSE_PLATE_PROMPT: string =
   'Digite a placa do veículo (padrão Mercosul, ex.: BRA2E19).\n' +
@@ -93,26 +90,6 @@ export function partner_authenticated_message(name: string): string {
 
 export function person_type_invalid_message(): string {
   return 'Não entendi. Digite 01 para Pessoa Física ou 02 para Pessoa Jurídica, ou "0" para recomeçar.';
-}
-
-export function product_catalog_message(products: { code: string; name: string }[]): string {
-  if (products.length === 0) {
-    return (
-      PRODUCT_PROMPT +
-      '\n\nAinda não há produtos disponíveis para ofertar. ' +
-      'Digite "0" para recomeçar.'
-    );
-  }
-
-  const catalog: string = products.map((p) => `${p.code} - ${p.name}`).join('\n');
-  return `${PRODUCT_PROMPT}\n\`\`\`\n${catalog}\n\`\`\``;
-}
-
-export function product_not_found_message(products: { code: string; name: string }[]): string {
-  return (
-    'Código de produto não encontrado. Digite um dos códigos abaixo:\n' +
-    products.map((p) => `${p.code} - ${p.name}`).join('\n')
-  );
 }
 
 export function confirmation_message(summary: string): string {
@@ -196,7 +173,7 @@ export function operator_proposal_detail_message(detail: string): string {
   return (
     detail +
     '\n\nDigite a sua decisão:\n' +
-    '```\n01 - Aprovado\n02 - Negado\n03 - Pendente\n```\n' +
+    '```\n1 - Aprovado\n2 - Negado\n3 - Pendente\n```\n' +
     'Ou digite "0" para voltar ao menu.'
   );
 }
@@ -221,7 +198,7 @@ export function operator_new_proposal_message(
     `Olá, ${operatorName}! Um parceiro da Creditamos registrou uma solicitação de crédito ` +
     `para ${clientName} no valor de ${value}, pré-aprovada pelo banco.\n\n` +
     'Acesse o nosso canal no WhatsApp e informe o seu CPF para revisar e decidir ' +
-    '(01 - Aprovado, 02 - Negado, 03 - Pendente).'
+    '(1 - Aprovado, 2 - Negado, 3 - Pendente).'
   );
 }
 

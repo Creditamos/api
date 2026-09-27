@@ -13,6 +13,7 @@ import { AdminAuth } from '../../../common/decorators/admin-auth.decorator';
 import { CreateProposalDto } from '../dto/create-proposal.dto';
 import { UpdateProposalOperatorDto } from '../dto/update-proposal-operator.dto';
 import { UpdateProposalStatusDto } from '../dto/update-proposal-status.dto';
+import { UpdateProposalSupplierDto } from '../dto/update-proposal-supplier.dto';
 import { ProposalsService } from '../services/proposals.service';
 
 @AdminAuth()
@@ -67,6 +68,18 @@ export class ProposalsController {
     @Body() updateOperatorDto: UpdateProposalOperatorDto,
   ) {
     const proposal = await this.proposalsService.updateOperator(id, updateOperatorDto.operator_id);
+    if (!proposal) {
+      throw new HttpException('Proposal not found', HttpStatus.NOT_FOUND);
+    }
+    return proposal;
+  }
+
+  @Put(':id/supplier')
+  public async updateSupplier(
+    @Param('id') id: string,
+    @Body() updateSupplierDto: UpdateProposalSupplierDto,
+  ) {
+    const proposal = await this.proposalsService.updateSupplier(id, updateSupplierDto.supplier_id);
     if (!proposal) {
       throw new HttpException('Proposal not found', HttpStatus.NOT_FOUND);
     }

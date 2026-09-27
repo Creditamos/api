@@ -37,9 +37,9 @@ export interface FnaiProposalResult {
     email: string | null;
   };
   product: {
-    code: string;
-    name: string;
-    supplierName: string;
+    code: string | null;
+    name: string | null;
+    supplierName: string | null;
   };
   timeline: Array<{ type: string; createdAt: string }>;
 }
@@ -70,7 +70,7 @@ export class FnaiService {
   public async getProposalResult(externalKey: string): Promise<FnaiProposalResult | null> {
     const proposal: CreditProposal | null = await this.repo.findOne(
       { externalKey },
-      { populate: ['client', 'product', 'product.supplier', 'operator'] },
+      { populate: ['client', 'product', 'product.supplier', 'supplier', 'operator'] },
     );
 
     if (!proposal) {
@@ -134,9 +134,9 @@ export class FnaiService {
         email: proposal.client.email ?? null,
       },
       product: {
-        code: proposal.product.code,
-        name: proposal.product.name,
-        supplierName: proposal.product.supplier.name,
+        code: proposal.product?.code ?? null,
+        name: proposal.product?.name ?? null,
+        supplierName: proposal.supplier?.name ?? proposal.product?.supplier?.name ?? null,
       },
       timeline: events.map((event) => ({
         type: event.type,

@@ -89,9 +89,9 @@ export class PortalSubmissionService {
         personType: proposal.client.personType,
       },
       product: {
-        code: proposal.product.code,
-        name: proposal.product.name,
-        supplierName: proposal.product.supplier.name,
+        code: proposal.product?.code ?? null,
+        name: proposal.product?.name ?? null,
+        supplierName: proposal.supplier?.name ?? proposal.product?.supplier?.name ?? null,
       },
       requestedAmount: proposal.requestedAmount,
       downPayment: proposal.downPayment ?? null,
@@ -204,7 +204,7 @@ export class PortalSubmissionService {
     const proposals: CreditProposal[] = await this.proposalRepo.find(
       { status: ProposalStatusEnum.SUBMITTED },
       {
-        populate: ['client', 'product', 'product.supplier'],
+        populate: ['client', 'product', 'product.supplier', 'supplier'],
         limit,
         orderBy: { createdAt: 'ASC' },
       },
@@ -219,7 +219,7 @@ export class PortalSubmissionService {
         const loaded: CreditProposal | null = await em.findOne(
           CreditProposal,
           { id: proposal.id },
-          { populate: ['client', 'product', 'product.supplier'] },
+          { populate: ['client', 'product', 'product.supplier', 'supplier'] },
         );
         if (!loaded) {
           return;
@@ -252,7 +252,7 @@ export class PortalSubmissionService {
     em: EntityManager,
     proposal: CreditProposal,
   ): Promise<Operator | null> {
-    const supplierId: string | undefined = proposal.product.supplier.id;
+    const supplierId: string | undefined = proposal.supplier?.id ?? proposal.product?.supplier?.id;
 
     if (!supplierId) {
       return null;

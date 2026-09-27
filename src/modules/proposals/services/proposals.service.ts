@@ -9,6 +9,7 @@ import { Client } from '../../clients/entities/client.entity';
 import { Operator } from '../../operators/entities/operator.entity';
 import { Product } from '../../products/entities/product.entity';
 import { CompanySupplier } from '../../suppliers/entities/company-supplier.entity';
+import { Supplier } from '../../suppliers/supplier.entity';
 import { WhatsappProvider } from '../../whatsapp/providers/whatsapp.provider';
 import { type AssetType, CreditProposal } from '../entities/credit-proposal.entity';
 import { ProposalEvent } from '../entities/proposal-event.entity';
@@ -28,6 +29,9 @@ export class ProposalsService {
     @InjectRepository(CompanySupplier)
     private readonly companySupplierRepo: EntityRepository<CompanySupplier>,
 
+    @InjectRepository(Supplier)
+    private readonly supplierRepo: EntityRepository<Supplier>,
+
     @InjectRepository(Operator)
     private readonly operatorRepo: EntityRepository<Operator>,
 
@@ -40,21 +44,21 @@ export class ProposalsService {
   ) {}
 
   public async findAll(): Promise<CreditProposal[]> {
-    return this.repo.find({}, { populate: ['client', 'product', 'operator'] });
+    return this.repo.find({}, { populate: ['client', 'product', 'supplier', 'operator'] });
   }
 
   public async findByClientId(clientId: string): Promise<CreditProposal[]> {
-    return this.repo.find({ client: clientId }, { populate: ['product', 'operator'] });
+    return this.repo.find({ client: clientId }, { populate: ['product', 'supplier', 'operator'] });
   }
 
   public async findByStatus(status: string): Promise<CreditProposal[]> {
-    return this.repo.find({ status }, { populate: ['client', 'product', 'operator'] });
+    return this.repo.find({ status }, { populate: ['client', 'product', 'supplier', 'operator'] });
   }
 
   public async findOne(id: string): Promise<(CreditProposal & { events: ProposalEvent[] }) | null> {
     const proposal: CreditProposal | null = await this.repo.findOne(
       { id },
-      { populate: ['client', 'product', 'operator'] },
+      { populate: ['client', 'product', 'supplier', 'operator'] },
     );
 
     if (!proposal) {
@@ -71,7 +75,7 @@ export class ProposalsService {
 
   public async create(data: {
     client_document: string;
-    product_id: string;
+    product_id?: string;
     operator_id?: string;
     requested_amount: number;
     status?: string;
@@ -98,19 +102,20 @@ export class ProposalsService {
       throw new BadRequestException('A empresa do cliente está inativa');
     }
 
-    const product = await this.productRepo.findOne(
-      { id: data.product_id },
-      { populate: ['supplier'] },
-    );
-    if (!product) throw new BadRequestException('Product not found');
+    const product = data.product_id
+      ? await this.productRepo.findOne({ id: data.product_id }, { populate: ['supplier'] })
+      : null;
+    if (data.product_id && !product) throw new BadRequestException('Product not found');
 
-    const binding = await this.companySupplierRepo.findOne({
-      headquarters: headquarters.id,
-      supplier: product.supplier.id,
-      isActive: true,
-    });
-    if (!binding || !product.supplier.isActive) {
-      throw new BadRequestException('Product not available for this company');
+    if (product) {
+      const binding = await this.companySupplierRepo.findOne({
+        headquarters: headquarters.id,
+        supplier: product.supplier.id,
+        isActive: true,
+      });
+      if (!binding || !product.supplier.isActive) {
+        throw new BadRequestException('Product not available for this company');
+      }
     }
 
     const money = Money.create(data.requested_amount);
@@ -119,7 +124,7 @@ export class ProposalsService {
 
     const proposal = CreditProposal.create({
       client,
-      product,
+      product: product ?? undefined,
       requestedAmount: money,
       downPayment: downPayment ?? undefined,
       status: ProposalStatus.create(data.status ?? 'PENDING').toString(),
@@ -147,7 +152,7 @@ export class ProposalsService {
   ): Promise<CreditProposal | null> {
     const proposal = await this.repo.findOne(
       { id },
-      { populate: ['client', 'product', 'operator'] },
+      { populate: ['client', 'product', 'supplier', 'operator'] },
     );
     if (!proposal) return null;
 
@@ -159,6 +164,31 @@ export class ProposalsService {
         throw new BadRequestException('Operador não encontrado ou inativo');
       }
       proposal.operator = operator;
+    }
+
+    proposal.updatedAt = new Date();
+    await this.em.persist(proposal).flush();
+    return proposal;
+  }
+
+  public async updateSupplier(
+    id: string,
+    supplierId: string | null,
+  ): Promise<CreditProposal | null> {
+    const proposal = await this.repo.findOne(
+      { id },
+      { populate: ['client', 'product', 'supplier', 'operator'] },
+    );
+    if (!proposal) return null;
+
+    if (supplierId === null) {
+      proposal.supplier = undefined;
+    } else {
+      const supplier = await this.supplierRepo.findOne({ id: supplierId, isActive: true });
+      if (!supplier) {
+        throw new BadRequestException('Fornecedor não encontrado ou inativo');
+      }
+      proposal.supplier = supplier;
     }
 
     proposal.updatedAt = new Date();

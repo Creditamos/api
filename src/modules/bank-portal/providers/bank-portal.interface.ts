@@ -11,9 +11,9 @@ export interface PortalPreAnalysisRequest {
     personType: string;
   };
   product: {
-    code: string;
-    name: string;
-    supplierName: string;
+    code: string | null;
+    name: string | null;
+    supplierName: string | null;
   };
   requestedAmount: string;
   downPayment: string | null;

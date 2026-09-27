@@ -4,6 +4,7 @@ import { Money } from '../../../value-objects/money.vo';
 import { Client } from '../../clients/entities/client.entity';
 import { Operator } from '../../operators/entities/operator.entity';
 import { Product } from '../../products/entities/product.entity';
+import { Supplier } from '../../suppliers/supplier.entity';
 
 export type AssetType = '01' | '02' | '03' | '04' | '05';
 
@@ -17,7 +18,8 @@ export const ASSET_TYPE_LABELS: Record<AssetType, string> = {
 
 interface CreditProposalProps {
   client: Client;
-  product: Product;
+  product?: Product;
+  supplier?: Supplier;
   requestedAmount: Money;
   preApprovedLimit?: Money;
   status?: string;
@@ -43,8 +45,16 @@ export class CreditProposal {
   @ManyToOne(() => Client, { joinColumn: 'client_id' })
   public client!: Client;
 
-  @ManyToOne(() => Product, { joinColumn: 'product_id' })
-  public product!: Product;
+  @ManyToOne(() => Product, { joinColumn: 'product_id', nullable: true })
+  public product?: Product;
+
+  /**
+   * Supplier responsável pela proposta. Proposals criadas pelo bot de WhatsApp
+   * não elegem produto, então o roteamento para o operador regional usa esta
+   * coluna diretamente.
+   */
+  @ManyToOne(() => Supplier, { joinColumn: 'supplier_id', nullable: true })
+  public supplier?: Supplier;
 
   @ManyToOne(() => Operator, { joinColumn: 'operator_id', nullable: true })
   public operator?: Operator;
@@ -104,6 +114,7 @@ export class CreditProposal {
 
     proposal.client = props.client;
     proposal.product = props.product;
+    proposal.supplier = props.supplier ?? props.product?.supplier;
     proposal.requestedAmount = props.requestedAmount.toString();
     proposal.preApprovedLimit = props.preApprovedLimit?.toString();
     proposal.status = props.status ?? 'PENDING';

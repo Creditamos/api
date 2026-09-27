@@ -18,9 +18,13 @@ export class CreateProposalDto {
   @IsNotEmpty()
   public client_document!: string;
 
-  @ApiProperty({ format: 'uuid' })
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'Opcional. Quando ausente, a proposta entra sem produto vinculado.',
+  })
+  @IsOptional()
   @IsUUID()
-  public product_id!: string;
+  public product_id?: string;
 
   @ApiPropertyOptional({ format: 'uuid' })
   @IsOptional()

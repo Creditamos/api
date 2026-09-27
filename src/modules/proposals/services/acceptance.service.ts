@@ -18,8 +18,8 @@ export interface AcceptanceSummary {
   status: string;
   clientName: string;
   personType: string;
-  productName: string;
-  supplierName: string;
+  productName: string | null;
+  supplierName: string | null;
   requestedAmount: string;
   downPayment: string | null;
   assetType: string | null;
@@ -47,7 +47,7 @@ export class AcceptanceService {
   public async getByToken(token: string): Promise<AcceptanceSummary | null> {
     const proposal: CreditProposal | null = await this.repo.findOne(
       { acceptanceToken: token },
-      { populate: ['client', 'product', 'product.supplier'] },
+      { populate: ['client', 'product', 'product.supplier', 'supplier'] },
     );
 
     if (!proposal) {
@@ -69,7 +69,7 @@ export class AcceptanceService {
       const proposal: CreditProposal | null = await em.findOne(
         CreditProposal,
         { acceptanceToken: token },
-        { populate: ['client', 'product', 'product.supplier'] },
+        { populate: ['client', 'product', 'product.supplier', 'supplier'] },
       );
 
       if (!proposal) {
@@ -140,8 +140,8 @@ export class AcceptanceService {
       status: proposal.status,
       clientName: proposal.client.name,
       personType: proposal.client.personType as ClientPersonType,
-      productName: proposal.product.name,
-      supplierName: proposal.product.supplier.name,
+      productName: proposal.product?.name ?? null,
+      supplierName: proposal.supplier?.name ?? proposal.product?.supplier?.name ?? null,
       requestedAmount: proposal.getRequestedAmount().toString(),
       downPayment: proposal.getDownPayment()?.toString() ?? null,
       assetType: proposal.assetType ?? null,

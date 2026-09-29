@@ -36,6 +36,9 @@ export const INVALID_SESSION_MESSAGE: string =
 export const RATE_LIMIT_MESSAGE: string =
   'Você enviou muitas mensagens em pouco tempo. Tente novamente em um minuto.';
 
+export const PRODUCT_TYPE_PROMPT: string =
+  'Qual será o produto?\n' + '```\n1 - CDC: Financiamento\n2 - CDC: Refinanciamento\n```\n';
+
 export const PERSON_TYPE_PROMPT: string =
   'Ah, ótimo!\n\n' +
   'Agora me diga o tipo do cliente que vamos atender:\n' +
@@ -86,6 +89,10 @@ export function partner_authenticated_message(name: string): string {
     `Olá, ${name}! Você está autenticado como Parceiro Autorizado.\n\n` +
     'Vamos registrar a solicitação de crédito do seu cliente.'
   );
+}
+
+export function product_type_invalid_message(): string {
+  return 'Não entendi. Digite 1 para CDC: Financiamento ou 2 para CDC: Refinanciamento, ou "0" para recomeçar.';
 }
 
 export function person_type_invalid_message(): string {

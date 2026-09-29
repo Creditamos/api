@@ -4,6 +4,7 @@ import { randomUUIDv7 } from 'bun';
 export type BotStep =
   | 'IDLE'
   | 'AWAITING_LINK'
+  | 'AWAITING_PRODUCT_TYPE'
   | 'AWAITING_PERSON_TYPE'
   | 'AWAITING_NAME'
   | 'AWAITING_TRADE_NAME'

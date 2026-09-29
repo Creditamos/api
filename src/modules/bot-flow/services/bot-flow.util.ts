@@ -2,6 +2,8 @@ import { Money } from '../../../value-objects/money.vo';
 import type { ClientPersonType } from '../../clients/entities/client-class.entity';
 import type { AssetType } from '../../proposals/entities/credit-proposal.entity';
 
+export type ProductType = 'FINANCIAMENTO' | 'REFINANCIAMENTO';
+
 const INDIVIDUAL_TOKENS: ReadonlySet<string> = new Set([
   '01',
   '1',
@@ -72,6 +74,20 @@ function normalizeAssetToken(value: string): string {
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/\s+/g, ' ');
+}
+
+const PRODUCT_TYPE_TOKENS: ReadonlyMap<string, ProductType> = new Map([
+  ['01', 'FINANCIAMENTO'],
+  ['1', 'FINANCIAMENTO'],
+  ['financiamento', 'FINANCIAMENTO'],
+  ['02', 'REFINANCIAMENTO'],
+  ['2', 'REFINANCIAMENTO'],
+  ['refinanciamento', 'REFINANCIAMENTO'],
+]);
+
+export function parseProductType(input: string): ProductType | null {
+  const normalized: string = input.trim().toLowerCase().replace(/\s+/g, '');
+  return PRODUCT_TYPE_TOKENS.get(normalized) ?? null;
 }
 
 export function parsePersonType(input: string): ClientPersonType | null {

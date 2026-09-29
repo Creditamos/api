@@ -12,6 +12,7 @@ import { Client } from '../../clients/entities/client.entity';
 import { ClientClass, type ClientPersonType } from '../../clients/entities/client-class.entity';
 import { nextClientCode } from '../../clients/utils/client-code.util';
 import { Operator } from '../../operators/entities/operator.entity';
+import { Product } from '../../products/entities/product.entity';
 import {
   ASSET_TYPE_LABELS,
   type AssetType,
@@ -55,8 +56,10 @@ import {
   operator_proposal_unavailable_message,
   PARTNER_NOT_FOUND_MESSAGE,
   PERSON_TYPE_PROMPT,
+  PRODUCT_TYPE_PROMPT,
   partner_authenticated_message,
   person_type_invalid_message,
+  product_type_invalid_message,
   proposal_created_message,
   RESPONSIBLE_CPF_PROMPT,
   RESPONSIBLE_EMAIL_PROMPT,
@@ -67,10 +70,12 @@ import {
 } from '../messages/bot-messages';
 import {
   isSkipPlate,
+  type ProductType,
   parseAssetType,
   parseMoneyInput,
   parsePersonType,
   parsePlate,
+  parseProductType,
   toBrl,
 } from './bot-flow.util';
 import { buildProposalOutcomeNotifications } from './proposal-outcome.notifier';
@@ -95,6 +100,7 @@ const OPERATOR_DECISIONS: Record<string, OperatorDecisionOption> = {
 
 const TEMP = {
   personType: 'personType',
+  productType: 'productType',
   clientName: 'clientName',
   clientDocument: 'clientDocument',
   responsibleName: 'responsibleName',
@@ -204,6 +210,8 @@ export class BotFlowService {
         return this.handleIdle(context);
       case 'AWAITING_LINK':
         return this.handleLinkInput(context);
+      case 'AWAITING_PRODUCT_TYPE':
+        return this.handleProductType(context);
       case 'AWAITING_PERSON_TYPE':
         return this.handlePersonType(context);
       case 'AWAITING_NAME':
@@ -344,8 +352,22 @@ export class BotFlowService {
     await this.logConsultation(em, phone, client.documentNumber, 'GRANTED');
 
     session.setDocumentNumber(client.documentNumber);
-    session.setCurrentStep('AWAITING_PERSON_TYPE');
+    session.setCurrentStep('AWAITING_PRODUCT_TYPE');
     this.reply(outbox, phone, partner_authenticated_message(client.name));
+    this.reply(outbox, phone, PRODUCT_TYPE_PROMPT);
+  }
+
+  private async handleProductType(context: FlowContext): Promise<void> {
+    const { session, phone, text, outbox } = context;
+
+    const productType: ProductType | null = parseProductType(text);
+    if (!productType) {
+      this.reply(outbox, phone, product_type_invalid_message());
+      return;
+    }
+
+    session.setTempData<ProductType>(TEMP.productType, productType);
+    session.setCurrentStep('AWAITING_PERSON_TYPE');
     this.reply(outbox, phone, PERSON_TYPE_PROMPT);
   }
 
@@ -586,6 +608,9 @@ export class BotFlowService {
     const personType: ClientPersonType | undefined = session.getTempDataKey<ClientPersonType>(
       TEMP.personType,
     );
+    const productType: ProductType | undefined = session.getTempDataKey<ProductType>(
+      TEMP.productType,
+    );
     const clientName: string | undefined = session.getTempDataKey<string>(TEMP.clientName);
     const responsibleName: string | undefined = session.getTempDataKey<string>(
       TEMP.responsibleName,
@@ -606,6 +631,7 @@ export class BotFlowService {
 
     if (
       !personType ||
+      !productType ||
       !clientName ||
       !responsibleName ||
       !responsibleCpf ||
@@ -647,7 +673,7 @@ export class BotFlowService {
 
     if (alreadyRegistered) {
       session.clearTempData();
-      session.setCurrentStep('AWAITING_PERSON_TYPE');
+      session.setCurrentStep('AWAITING_PRODUCT_TYPE');
       this.reply(
         outbox,
         phone,
@@ -685,8 +711,14 @@ export class BotFlowService {
     const downPaymentMoney: Money | null = downPayment ? Money.create(downPayment) : null;
     const acceptanceToken: string = randomBytes(24).toString('hex');
 
+    const product: Product | null = await em.findOne(Product, {
+      name: productType,
+      isActive: true,
+    });
+
     const proposal: CreditProposal = CreditProposal.create({
       client: indicatedClient,
+      product: product ?? undefined,
       requestedAmount,
       downPayment: downPaymentMoney ?? undefined,
       status: 'AWAITING_ACCEPTANCE',
@@ -929,6 +961,9 @@ export class BotFlowService {
     const personType: ClientPersonType | undefined = session.getTempDataKey<ClientPersonType>(
       TEMP.personType,
     );
+    const productType: ProductType | undefined = session.getTempDataKey<ProductType>(
+      TEMP.productType,
+    );
     const clientName: string | undefined = session.getTempDataKey<string>(TEMP.clientName);
     const clientDocument: string | undefined = session.getTempDataKey<string>(TEMP.clientDocument);
     const responsibleName: string | undefined = session.getTempDataKey<string>(
@@ -955,7 +990,15 @@ export class BotFlowService {
           ? Document.create(responsibleCpf).getFormatted()
           : '—';
 
+    const productLabel: string =
+      productType === 'FINANCIAMENTO'
+        ? 'CDC: Financiamento'
+        : productType === 'REFINANCIAMENTO'
+          ? 'CDC: Refinanciamento'
+          : '—';
+
     const lines: string[] = [
+      `Produto: ${productLabel}`,
       `Tipo: ${personType === 'INDIVIDUAL' ? 'Pessoa Física' : 'Pessoa Jurídica'}`,
       `Cliente: ${clientName ?? '—'}`,
       `Documento: ${documentLabel}`,

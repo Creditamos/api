@@ -12,7 +12,7 @@ export const INVALID_LINK_MESSAGE: string =
   'ou digite "0" para recomeçar.';
 
 export const INVALID_DOCUMENT_MESSAGE: string =
-  'O documento enviado é inválido. Envie um email, CPF ou CNPJ válido, ou digite "0" para recomeçar.';
+  'O documento enviado é inválido. Envie um email, CPF ou CNPJ válido, ou digite 0 para recomeçar.';
 
 export const DOCUMENT_NOT_FOUND_MESSAGE: string =
   'Não encontramos nenhum cadastro para o email, CPF ou CNPJ enviado nesta linha. ' +

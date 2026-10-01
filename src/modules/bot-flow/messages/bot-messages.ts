@@ -44,23 +44,17 @@ export const PERSON_TYPE_PROMPT: string =
   'Agora me diga o tipo do cliente que vamos atender:\n' +
   '```\n1 - Pessoa Física\n2 - Pessoa Jurídica\n```\n';
 
-export const NAME_PROMPT: string =
-  'Perfeito. Agora digite o nome completo da pessoa que será atendida.';
+export const NAME_PROMPT: string = 'Perfeito. Agora Digite o Nome Completo do Cliente';
 
-export const TRADE_NAME_PROMPT: string =
-  'Perfeito. Agora digite a razão social da empresa que será atendida.';
+export const TRADE_NAME_PROMPT: string = 'Perfeito. Agora Digite a Razão Social';
 
-export const CLIENT_CNPJ_PROMPT: string =
-  'Digite o CNPJ da empresa para vincular ao cadastro interno.';
-
-export const RESPONSIBLE_NAME_PROMPT: string = 'Agora digite o nome do responsável pela operação.';
+export const CLIENT_CNPJ_PROMPT: string = 'Ok, Agora Digite o CNPJ.';
 
 export const RESPONSIBLE_CPF_PROMPT: string = 'Digite o CPF do responsável pela operação.';
 
-export const RESPONSIBLE_PHONE_PROMPT: string =
-  'Digite o telefone (whatsapp) do responsável, com DDD. Ex.: (11) 99999-0000.';
+export const RESPONSIBLE_PHONE_PROMPT: string = 'Digite o telefone (whatsapp) do cliente, com DDD.';
 
-export const RESPONSIBLE_EMAIL_PROMPT: string = 'Digite o email do responsável.';
+export const RESPONSIBLE_EMAIL_PROMPT: string = 'Digite o email do cliente.';
 
 export const ASSET_TYPE_PROMPT: string =
   'Qual o tipo do bem?\n' +
@@ -73,13 +67,13 @@ export const LICENSE_PLATE_PROMPT: string =
 export const LICENSE_PLATE_INVALID_MESSAGE: string =
   'Placa inválida. Digite a placa no padrão Mercosul (ex.: BRA2E19), ou "0" se o bem não tiver placa.';
 
-export const AMOUNT_PROMPT: string = 'Digite o valor total do crédito/produto. Ex.: 250000,00';
+export const AMOUNT_PROMPT: string = 'Digite o valor total do bem.';
 
 export const DOWN_PAYMENT_PROMPT: string =
-  'Digite o valor da entrada. Lembre-se: a entrada deve ser menor ou igual ao valor total do crédito.';
+  'Digite o valor da entrada.';
 
 export const DOWN_PAYMENT_INVALID_MESSAGE: string =
-  'O valor da entrada precisa ser menor ou igual ao valor total do crédito. Tente novamente.';
+  'O Valor Da Entrada Precisa Ser Menor Ou Igual Ao Valor Total Do Crédito. Tente novamente.';
 
 export const INVALID_NUMBER_MESSAGE: string =
   'Não consegui entender o valor. Digite apenas números. Ex.: 250000,00';
@@ -99,11 +93,9 @@ export function person_type_invalid_message(): string {
   return 'Não entendi. Digite 01 para Pessoa Física ou 02 para Pessoa Jurídica, ou "0" para recomeçar.';
 }
 
-export function confirmation_message(summary: string): string {
+export function confirmation_message(_summary?: string): string {
   return (
-    'Confira os dados da solicitação:\n\n' +
-    summary +
-    '\n\nDigite 1 para confirmar ou 0 para corrigir/recomeçar.'
+    'Agradecemos a indicação, em breve retornaremos'
   );
 }
 

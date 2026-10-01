@@ -1,5 +1,33 @@
 import { describe, expect, it } from 'bun:test';
-import { parseAssetType } from './bot-flow.util';
+import { parseAssetType, parseProductType } from './bot-flow.util';
+
+describe('parseProductType', () => {
+  it('accepts digits 1 and 2 with or without leading zero', () => {
+    expect(parseProductType('1')).toBe('FINANCIAMENTO');
+    expect(parseProductType('01')).toBe('FINANCIAMENTO');
+    expect(parseProductType('2')).toBe('REFINANCIAMENTO');
+    expect(parseProductType('02')).toBe('REFINANCIAMENTO');
+  });
+
+  it('accepts natural language and combinations', () => {
+    expect(parseProductType('financiamento')).toBe('FINANCIAMENTO');
+    expect(parseProductType('Financiamento')).toBe('FINANCIAMENTO');
+    expect(parseProductType('CDC Financiamento')).toBe('FINANCIAMENTO');
+    expect(parseProductType('1 - CDC: Financiamento')).toBe('FINANCIAMENTO');
+    expect(parseProductType('refinanciamento')).toBe('REFINANCIAMENTO');
+    expect(parseProductType('Refinanciamento')).toBe('REFINANCIAMENTO');
+    expect(parseProductType('CDC: Refinanciamento')).toBe('REFINANCIAMENTO');
+    expect(parseProductType('2 - CDC: Refinanciamento')).toBe('REFINANCIAMENTO');
+  });
+
+  it('rejects invalid or unknown products', () => {
+    expect(parseProductType('0')).toBeNull();
+    expect(parseProductType('3')).toBeNull();
+    expect(parseProductType('emprestimo')).toBeNull();
+    expect(parseProductType('consorcio')).toBeNull();
+    expect(parseProductType('')).toBeNull();
+  });
+});
 
 describe('parseAssetType', () => {
   it('accepts the bare menu number with or without a leading zero', () => {

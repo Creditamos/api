@@ -34,6 +34,7 @@ interface CreditProposalProps {
   responsibleEmail?: string;
   acceptanceToken?: string;
   acceptedAt?: Date;
+  partnerAcceptedAt?: Date;
   portalResponse?: Record<string, unknown>;
 }
 
@@ -101,6 +102,9 @@ export class CreditProposal {
   @Property({ type: 'json', nullable: true })
   public portalResponse?: Record<string, unknown>;
 
+  @Property({ type: 'timestamptz', nullable: true })
+  public partnerAcceptedAt?: Date;
+
   @Property({ type: 'timestamptz', defaultRaw: 'CURRENT_TIMESTAMP' })
   public createdAt: Date = new Date();
 
@@ -129,6 +133,7 @@ export class CreditProposal {
     proposal.responsibleEmail = props.responsibleEmail;
     proposal.acceptanceToken = props.acceptanceToken;
     proposal.acceptedAt = props.acceptedAt;
+    proposal.partnerAcceptedAt = props.partnerAcceptedAt;
     proposal.portalResponse = props.portalResponse;
 
     return proposal;

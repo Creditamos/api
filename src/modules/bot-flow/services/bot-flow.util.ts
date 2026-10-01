@@ -80,13 +80,24 @@ const PRODUCT_TYPE_TOKENS: ReadonlyMap<string, ProductType> = new Map([
   ['01', 'FINANCIAMENTO'],
   ['1', 'FINANCIAMENTO'],
   ['financiamento', 'FINANCIAMENTO'],
+  ['cdcfinanciamento', 'FINANCIAMENTO'],
+  ['cdc1', 'FINANCIAMENTO'],
+  ['1cdcfinanciamento', 'FINANCIAMENTO'],
   ['02', 'REFINANCIAMENTO'],
   ['2', 'REFINANCIAMENTO'],
   ['refinanciamento', 'REFINANCIAMENTO'],
+  ['cdcrefinanciamento', 'REFINANCIAMENTO'],
+  ['cdc2', 'REFINANCIAMENTO'],
+  ['2cdcrefinanciamento', 'REFINANCIAMENTO'],
 ]);
 
 export function parseProductType(input: string): ProductType | null {
-  const normalized: string = input.trim().toLowerCase().replace(/\s+/g, '');
+  const normalized: string = input
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]/g, '');
   return PRODUCT_TYPE_TOKENS.get(normalized) ?? null;
 }
 

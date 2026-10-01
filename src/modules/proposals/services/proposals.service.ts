@@ -2,6 +2,7 @@ import type { EntityRepository } from '@mikro-orm/core';
 import { InjectRepository } from '@mikro-orm/nestjs';
 import { EntityManager } from '@mikro-orm/postgresql';
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { randomUUIDv7 } from 'bun';
 import { Money } from '../../../value-objects/money.vo';
 import { ProposalStatus } from '../../../value-objects/proposal-status.vo';
 import { buildProposalOutcomeNotifications } from '../../bot-flow/services/proposal-outcome.notifier';
@@ -12,7 +13,10 @@ import { CompanySupplier } from '../../suppliers/entities/company-supplier.entit
 import { Supplier } from '../../suppliers/supplier.entity';
 import { WhatsappProvider } from '../../whatsapp/providers/whatsapp.provider';
 import { type AssetType, CreditProposal } from '../entities/credit-proposal.entity';
-import { ProposalEvent } from '../entities/proposal-event.entity';
+import { PROPOSAL_EVENT_TYPES, ProposalEvent } from '../entities/proposal-event.entity';
+import { acceptanceUrl } from '../../../common/config/acceptance.config';
+import { aceite_message } from '../../bot-flow/messages/bot-messages';
+import { toBrl } from '../../bot-flow/services/bot-flow.util';
 
 @Injectable()
 export class ProposalsService {
@@ -87,18 +91,19 @@ export class ProposalsService {
     responsible_phone?: string;
     responsible_email?: string;
     acceptance_token?: string;
+    accepted_term?: boolean;
   }): Promise<CreditProposal> {
     const documentNumber = data.client_document.replace(/\D/g, '');
     const client = await this.clientRepo.findOne(
       { documentNumber, isActive: true },
-      { populate: ['headquarters'] },
+      { populate: ['headquarters', 'headquarters.headquarters'] },
     );
     if (!client) {
       throw new BadRequestException('Cliente não encontrado para o CPF informado');
     }
 
-    const headquarters: Client | undefined = client.headquarters;
-    if (!headquarters?.isActive) {
+    const directCompany: Client | undefined = client.personType === 'CORPORATE' ? client : client.headquarters;
+    if (!directCompany?.isActive) {
       throw new BadRequestException('A empresa do cliente está inativa');
     }
 
@@ -108,8 +113,13 @@ export class ProposalsService {
     if (data.product_id && !product) throw new BadRequestException('Product not found');
 
     if (product) {
+      const companyIds = [directCompany.id];
+      if (directCompany.headquarters?.id) {
+        companyIds.push(directCompany.headquarters.id);
+      }
+      
       const binding = await this.companySupplierRepo.findOne({
-        headquarters: headquarters.id,
+        headquarters: { $in: companyIds },
         supplier: product.supplier.id,
         isActive: true,
       });
@@ -135,6 +145,7 @@ export class ProposalsService {
       responsiblePhone: data.responsible_phone,
       responsibleEmail: data.responsible_email?.toLowerCase(),
       acceptanceToken: data.acceptance_token,
+      partnerAcceptedAt: data.accepted_term ? new Date() : undefined,
     });
 
     if (data.operator_id) {
@@ -142,7 +153,32 @@ export class ProposalsService {
       if (operator) proposal.operator = operator;
     }
 
+    if (data.responsible_phone && !proposal.acceptanceToken) {
+      proposal.acceptanceToken = randomUUIDv7();
+    }
+
     await this.em.persist(proposal).flush();
+
+    if (data.responsible_phone && proposal.acceptanceToken) {
+      this.em.persist(
+        ProposalEvent.create({
+          proposal,
+          type: PROPOSAL_EVENT_TYPES.ACCEPTANCE_SENT,
+          payload: { channel: 'WHATSAPP', url: acceptanceUrl(proposal.acceptanceToken) },
+        }),
+      );
+      await this.em.flush();
+
+      await this.whatsappProvider.sendMessage(
+        data.responsible_phone,
+        aceite_message(
+          data.responsible_name ?? 'Cliente',
+          toBrl(data.requested_amount.toString()),
+          acceptanceUrl(proposal.acceptanceToken)
+        )
+      );
+    }
+
     return proposal;
   }
 

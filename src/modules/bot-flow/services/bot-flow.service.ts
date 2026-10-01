@@ -63,7 +63,6 @@ import {
   proposal_created_message,
   RESPONSIBLE_CPF_PROMPT,
   RESPONSIBLE_EMAIL_PROMPT,
-  RESPONSIBLE_NAME_PROMPT,
   RESPONSIBLE_PHONE_PROMPT,
   TRADE_NAME_PROMPT,
   WELCOME_MESSAGE,
@@ -133,8 +132,8 @@ interface FlowContext {
  *
  * O canal WhatsApp é exclusivo para Parceiros Autorizados. O parceiro se
  * vincula por email, CPF ou CNPJ e, em seguida, preenche um formulário
- * completo da solicitação de crédito: tipo de cliente (PF/PJ), nome/razão
- * social, responsável (nome, CPF, telefone e email), tipo do bem, placa,
+ * completo da solicitação de crédito: produto, tipo de cliente (PF/PJ), nome/razão
+ * social, responsável (CPF, telefone e email), tipo do bem, placa,
  * valor total e valor da entrada. Ao confirmar, o fluxo cria o lead
  * (Client) e a proposta (CreditProposal aguardando aceite) em uma única
  * transação, já preparando o token de aceite que a fase de consentimento
@@ -220,8 +219,6 @@ export class BotFlowService {
         return this.handleTradeName(context);
       case 'AWAITING_CLIENT_CNPJ':
         return this.handleClientCnpj(context);
-      case 'AWAITING_RESPONSIBLE_NAME':
-        return this.handleResponsibleName(context);
       case 'AWAITING_RESPONSIBLE_CPF':
         return this.handleResponsibleCpf(context);
       case 'AWAITING_RESPONSIBLE_PHONE':
@@ -402,8 +399,8 @@ export class BotFlowService {
     }
 
     session.setTempData('clientName', name);
-    session.setCurrentStep('AWAITING_RESPONSIBLE_NAME');
-    this.reply(outbox, phone, RESPONSIBLE_NAME_PROMPT);
+    session.setCurrentStep('AWAITING_RESPONSIBLE_CPF');
+    this.reply(outbox, phone, RESPONSIBLE_CPF_PROMPT);
   }
 
   private async handleTradeName(context: FlowContext): Promise<void> {
@@ -440,20 +437,6 @@ export class BotFlowService {
     }
 
     session.setTempData('clientDocument', document.value);
-    session.setCurrentStep('AWAITING_RESPONSIBLE_NAME');
-    this.reply(outbox, phone, RESPONSIBLE_NAME_PROMPT);
-  }
-
-  private async handleResponsibleName(context: FlowContext): Promise<void> {
-    const { session, phone, text, outbox } = context;
-    const name: string = text.trim();
-
-    if (name.length < MIN_NAME_LENGTH) {
-      this.reply(outbox, phone, RESPONSIBLE_NAME_PROMPT);
-      return;
-    }
-
-    session.setTempData('responsibleName', name);
     session.setCurrentStep('AWAITING_RESPONSIBLE_CPF');
     this.reply(outbox, phone, RESPONSIBLE_CPF_PROMPT);
   }
@@ -530,8 +513,19 @@ export class BotFlowService {
 
   private async handleLicensePlate(context: FlowContext): Promise<void> {
     const { session, phone, text, outbox } = context;
+    const productType: ProductType | undefined = session.getTempDataKey<ProductType>(
+      TEMP.productType,
+    );
 
     if (isSkipPlate(text)) {
+      if (productType === 'REFINANCIAMENTO') {
+        this.reply(
+          outbox,
+          phone,
+          'Para refinanciamento, o veículo precisa ter placa. Digite a placa no padrão Mercosul (ex.: BRA2E19).',
+        );
+        return;
+      }
       session.clearTempDataKey(TEMP.licensePlate);
     } else {
       const plate: string | null = parsePlate(text);
@@ -556,6 +550,19 @@ export class BotFlowService {
     }
 
     session.setTempData('amount', amount.toString());
+
+    const productType: ProductType | undefined = session.getTempDataKey<ProductType>(
+      TEMP.productType,
+    );
+
+    if (productType === 'REFINANCIAMENTO') {
+      session.clearTempDataKey(TEMP.downPayment);
+      session.setCurrentStep('CONFIRMATION');
+      const summary: string = this.buildSummary(session);
+      this.reply(outbox, phone, confirmation_message(summary));
+      return;
+    }
+
     session.setCurrentStep('AWAITING_DOWN_PAYMENT');
     this.reply(outbox, phone, DOWN_PAYMENT_PROMPT);
   }
@@ -633,7 +640,6 @@ export class BotFlowService {
       !personType ||
       !productType ||
       !clientName ||
-      !responsibleName ||
       !responsibleCpf ||
       !responsiblePhone ||
       !responsibleEmail ||
@@ -679,6 +685,7 @@ export class BotFlowService {
         phone,
         indication_already_registered_message(Document.create(clientDocument).getFormatted()),
       );
+      this.reply(outbox, phone, PRODUCT_TYPE_PROMPT);
       return;
     }
 
@@ -711,20 +718,18 @@ export class BotFlowService {
     const downPaymentMoney: Money | null = downPayment ? Money.create(downPayment) : null;
     const acceptanceToken: string = randomBytes(24).toString('hex');
 
-    const product: Product | null = await em.findOne(Product, {
-      name: productType,
-      isActive: true,
-    });
+    const product: Product | null = await this.findProductForType(em, productType);
 
     const proposal: CreditProposal = CreditProposal.create({
       client: indicatedClient,
       product: product ?? undefined,
+      supplier: product?.supplier,
       requestedAmount,
       downPayment: downPaymentMoney ?? undefined,
       status: 'AWAITING_ACCEPTANCE',
       assetType: assetType as AssetType | undefined,
       licensePlate: licensePlate ? (parsePlate(licensePlate) ?? undefined) : undefined,
-      responsibleName,
+      responsibleName: responsibleName ?? (personType === 'INDIVIDUAL' ? clientName : undefined),
       responsibleCpf,
       responsiblePhone,
       responsibleEmail,
@@ -1002,17 +1007,56 @@ export class BotFlowService {
       `Tipo: ${personType === 'INDIVIDUAL' ? 'Pessoa Física' : 'Pessoa Jurídica'}`,
       `Cliente: ${clientName ?? '—'}`,
       `Documento: ${documentLabel}`,
-      `Responsável: ${responsibleName ?? '—'}`,
+      ...(responsibleName ? [`Responsável: ${responsibleName}`] : []),
       `CPF do responsável: ${responsibleCpf ? Document.create(responsibleCpf).getFormatted() : '—'}`,
       `Telefone: ${responsiblePhone ?? '—'}`,
       `Email: ${responsibleEmail ?? '—'}`,
       `Tipo do Bem: ${assetType ? (ASSET_TYPE_LABELS[assetType as AssetType] ?? assetType) : '—'}`,
       `Placa: ${licensePlate ?? '—'}`,
       `Valor do crédito: ${amount ? toBrl(amount) : '—'}`,
-      `Valor da entrada: ${downPayment ? toBrl(downPayment) : '—'}`,
+      ...(productType === 'FINANCIAMENTO' && downPayment
+        ? [`Valor da entrada: ${toBrl(downPayment)}`]
+        : []),
     ];
 
     return lines.join('\n');
+  }
+
+  private async findProductForType(
+    em: EntityManager,
+    productType: ProductType,
+  ): Promise<Product | null> {
+    if (productType === 'REFINANCIAMENTO') {
+      const refin: Product | null = await em.findOne(
+        Product,
+        {
+          $or: [
+            { code: '007' },
+            { name: 'Refinanciamento Veículo' },
+            { name: { $ilike: '%refinanciamento%' } },
+          ],
+          isActive: true,
+        },
+        { populate: ['supplier'] },
+      );
+      if (refin) {
+        return refin;
+      }
+    }
+
+    const cdc: Product | null = await em.findOne(
+      Product,
+      {
+        $or: [{ code: '001' }, { name: 'CDC' }, { name: { $ilike: '%cdc%' } }],
+        isActive: true,
+      },
+      { populate: ['supplier'] },
+    );
+    if (cdc) {
+      return cdc;
+    }
+
+    return em.findOne(Product, { isActive: true }, { populate: ['supplier'] });
   }
 
   private async acquireSession(em: EntityManager, phone: string): Promise<BotSession> {

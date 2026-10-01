@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  IsBoolean,
   IsEnum,
   IsNotEmpty,
   IsNumber,
@@ -87,4 +88,9 @@ export class CreateProposalDto {
   @IsString()
   @Max(64)
   public acceptance_token?: string;
+
+  @ApiPropertyOptional({ description: 'Indica se o termo de aceite foi lido e concordado' })
+  @IsOptional()
+  @IsBoolean()
+  public accepted_term?: boolean;
 }

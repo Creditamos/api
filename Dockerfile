@@ -1,29 +1,40 @@
 # API Creditamos (NestJS + Bun)
 #
-# Contexto de build: ./backend/api (definido no docker-compose).
-# A dependência privada @creditamos/atlas (git+ssh) não pode ser clonada dentro
-# do build do Docker, então o node_modules resolvido no host é copiado como está.
-# Pré-requisito: `bun install` em backend/api antes de gerar a imagem.
+# Contexto de build: raiz do monorepo (dockerfile backend/api/Dockerfile).
+# Copiamos as dependências do workspace para que o `bun install` possa rodar
+# de forma independente dentro do Docker.
 
 FROM oven/bun:1.4-alpine AS build
 WORKDIR /app
-COPY . .
-# O transform de decorators nativo do Bun quebra NestJS (defineMetadata crash).
-# Compilamos com tsc (mesma versão do package.json); o bunx baixa o binário
-# nativo da plataforma do container (sem mexer no lockfile / atlás git+ssh).
-RUN bunx tsc@7.0.2 -p tsconfig.json
+
+# Copia pacotes necessários para o workspace
+COPY backend/packages ./backend/packages
+COPY frontend/packages/config/typescript ./frontend/packages/config/typescript
+
+# Copia os manifestos da API
+COPY backend/api/package.json backend/api/bun.lock ./backend/api/
+
+WORKDIR /app/backend/api
+RUN bun install --frozen-lockfile
+
+# Copia o restante da API
+COPY backend/api ./
+RUN bun run build
 
 FROM oven/bun:1.4-alpine AS runtime
-WORKDIR /app
+WORKDIR /app/backend/api
 ENV NODE_ENV=production
-COPY --from=build /app/dist ./dist
-COPY --from=build /app/node_modules ./node_modules
-COPY --from=build /app/package.json ./package.json
-COPY --from=build /app/atlas.config.ts ./atlas.config.ts
-COPY --from=build /app/tsconfig.json ./tsconfig.json
-COPY --from=build /app/migrations ./migrations
-# seeders importam entidades e config a partir de src/
-COPY --from=build /app/seeders ./seeders
-COPY --from=build /app/src ./src
+
+COPY --from=build /app/frontend/packages /app/frontend/packages
+COPY --from=build /app/backend/packages /app/backend/packages
+COPY --from=build /app/backend/api/dist ./dist
+COPY --from=build /app/backend/api/node_modules ./node_modules
+COPY --from=build /app/backend/api/package.json ./package.json
+COPY --from=build /app/backend/api/atlas.config.ts ./atlas.config.ts
+COPY --from=build /app/backend/api/tsconfig.json ./tsconfig.json
+COPY --from=build /app/backend/api/migrations ./migrations
+COPY --from=build /app/backend/api/seeders ./seeders
+COPY --from=build /app/backend/api/src ./src
+
 EXPOSE 3001
 CMD ["sh", "-c", "bun run migrate && bun run start:prod"]

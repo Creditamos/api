@@ -209,7 +209,7 @@ export class BotFlowService {
         return this.handleIdle(context);
       case 'AWAITING_LINK':
         return this.handleLinkInput(context);
-      case 'AWAITING_PRODUCT_TYPE':
+      case 'AWAITING_PRODUCT':
         return this.handleProductType(context);
       case 'AWAITING_PERSON_TYPE':
         return this.handlePersonType(context);
@@ -349,7 +349,7 @@ export class BotFlowService {
     await this.logConsultation(em, phone, client.documentNumber, 'GRANTED');
 
     session.setDocumentNumber(client.documentNumber);
-    session.setCurrentStep('AWAITING_PRODUCT_TYPE');
+    session.setCurrentStep('AWAITING_PRODUCT');
     this.reply(outbox, phone, partner_authenticated_message(client.name));
     this.reply(outbox, phone, PRODUCT_TYPE_PROMPT);
   }
@@ -679,7 +679,7 @@ export class BotFlowService {
 
     if (alreadyRegistered) {
       session.clearTempData();
-      session.setCurrentStep('AWAITING_PRODUCT_TYPE');
+      session.setCurrentStep('AWAITING_PRODUCT');
       this.reply(
         outbox,
         phone,

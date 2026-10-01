@@ -30,6 +30,14 @@ export class MessageProcessor extends WorkerHost {
 
     this.logger.log(`Processing message from ${phone} (job: ${job.id})`);
 
-    await this.botFlowService.handleMessage(phone, message);
+    try {
+      await this.botFlowService.handleMessage(phone, message);
+    } catch (error: unknown) {
+      this.logger.error(
+        `Failed to process message from ${phone} (job: ${job.id}, attempt: ${job.attemptsMade + 1})`,
+        (error as Error).stack,
+      );
+      throw error;
+    }
   }
 }

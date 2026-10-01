@@ -2,7 +2,6 @@ import { randomBytes } from 'node:crypto';
 import { EntityManager } from '@mikro-orm/postgresql';
 import { Injectable, Logger } from '@nestjs/common';
 import { acceptanceUrl } from '../../../common/config/acceptance.config';
-import { InvalidDocumentException } from '../../../errors/invalid-document.exception';
 import { Document } from '../../../value-objects/document.vo';
 import { Email } from '../../../value-objects/email.vo';
 import { Money } from '../../../value-objects/money.vo';
@@ -160,42 +159,54 @@ export class BotFlowService {
       return;
     }
 
-    await this.em.transactional(
-      async (em) => {
-        await em
-          .getConnection()
-          .execute('SELECT pg_advisory_xact_lock(hashtext(?))', [canonicalPhone]);
+    try {
+      await this.em.transactional(
+        async (em) => {
+          await em
+            .getConnection()
+            .execute('SELECT pg_advisory_xact_lock(hashtext(?))', [canonicalPhone]);
 
-        const session: BotSession = await this.acquireSession(em, canonicalPhone);
-        session.setExpiresAt(new Date(Date.now() + SESSION_TTL_MS));
+          const session: BotSession = await this.acquireSession(em, canonicalPhone);
+          session.setExpiresAt(new Date(Date.now() + SESSION_TTL_MS));
 
-        const context: FlowContext = {
-          em,
-          session,
-          phone: canonicalPhone,
-          text: cleanText,
-          outbox,
-        };
+          const context: FlowContext = {
+            em,
+            session,
+            phone: canonicalPhone,
+            text: cleanText,
+            outbox,
+          };
 
-        if (this.isCancelCommand(cleanText)) {
-          if (session.currentStep === 'OPERATOR_DECISION') {
-            this.logger.log(
-              `Operator command "${cleanText}" during OPERATOR_DECISION, going back to menu`,
-            );
-            session.setCurrentStep('OPERATOR_SELECT');
-            await this.sendOperatorMenu(context);
+          if (this.isCancelCommand(cleanText)) {
+            if (session.currentStep === 'OPERATOR_DECISION') {
+              this.logger.log(
+                `Operator command "${cleanText}" during OPERATOR_DECISION, going back to menu`,
+              );
+              session.setCurrentStep('OPERATOR_SELECT');
+              await this.sendOperatorMenu(context);
+              return;
+            }
+
+            session.reset();
+            this.reply(outbox, canonicalPhone, WELCOME_MESSAGE);
             return;
           }
 
-          session.reset();
-          this.reply(outbox, canonicalPhone, WELCOME_MESSAGE);
-          return;
-        }
-
-        await this.dispatch(context);
-      },
-      { clear: true },
-    );
+          await this.dispatch(context);
+        },
+        { clear: true },
+      );
+    } catch (error: unknown) {
+      this.logger.error(
+        `Unhandled error processing message from ${canonicalPhone}: ${(error as Error).message}`,
+        (error as Error).stack,
+      );
+      this.reply(
+        outbox,
+        canonicalPhone,
+        'Ocorreu um erro ao processar sua mensagem. Tente novamente ou digite "0" para recomeçar.',
+      );
+    }
 
     await this.flushOutbox(outbox);
   }
@@ -285,13 +296,10 @@ export class BotFlowService {
       let document: Document;
       try {
         document = Document.create(text);
-      } catch (error: unknown) {
-        if (error instanceof InvalidDocumentException) {
-          await this.logConsultation(em, phone, undefined, 'INVALID');
-          this.reply(outbox, phone, INVALID_DOCUMENT_MESSAGE);
-          return;
-        }
-        throw error;
+      } catch {
+        await this.logConsultation(em, phone, undefined, 'INVALID');
+        this.reply(outbox, phone, INVALID_DOCUMENT_MESSAGE);
+        return;
       }
 
       operator = document.isCpf()
@@ -423,12 +431,9 @@ export class BotFlowService {
     let document: Document;
     try {
       document = Document.create(text);
-    } catch (error: unknown) {
-      if (error instanceof InvalidDocumentException) {
-        this.reply(outbox, phone, invalid_client_document_message('cnpj'));
-        return;
-      }
-      throw error;
+    } catch {
+      this.reply(outbox, phone, invalid_client_document_message('cnpj'));
+      return;
     }
 
     if (!document.isCnpj()) {
@@ -447,12 +452,9 @@ export class BotFlowService {
     let document: Document;
     try {
       document = Document.create(text);
-    } catch (error: unknown) {
-      if (error instanceof InvalidDocumentException) {
-        this.reply(outbox, phone, invalid_client_document_message('cpf'));
-        return;
-      }
-      throw error;
+    } catch {
+      this.reply(outbox, phone, invalid_client_document_message('cpf'));
+      return;
     }
 
     if (!document.isCpf()) {
@@ -1100,7 +1102,14 @@ export class BotFlowService {
 
   private async flushOutbox(outbox: OutboundMessage[]): Promise<void> {
     for (const message of outbox) {
-      await this.whatsappProvider.sendMessage(message.phone, message.text);
+      try {
+        await this.whatsappProvider.sendMessage(message.phone, message.text);
+      } catch (error: unknown) {
+        this.logger.error(
+          `Failed to deliver outbox message to ${message.phone}`,
+          (error as Error).stack,
+        );
+      }
     }
   }
 }

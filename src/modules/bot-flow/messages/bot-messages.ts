@@ -93,9 +93,13 @@ export function person_type_invalid_message(): string {
   return 'Não entendi. Digite 01 para Pessoa Física ou 02 para Pessoa Jurídica, ou "0" para recomeçar.';
 }
 
-export function confirmation_message(_summary?: string): string {
+export function confirmation_message(summary?: string): string {
+  const header = 'Confira os dados da solicitação de crédito:\n\n';
+  const body = summary ? `${summary}\n\n` : '';
   return (
-    'Agradecemos a indicação, em breve retornaremos'
+    header +
+    body +
+    'Digite *1* para confirmar ou *0* para recomeçar.'
   );
 }
 

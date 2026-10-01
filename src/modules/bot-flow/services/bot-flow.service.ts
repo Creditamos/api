@@ -559,9 +559,7 @@ export class BotFlowService {
 
     if (productType === 'REFINANCIAMENTO') {
       session.clearTempDataKey(TEMP.downPayment);
-      session.setCurrentStep('CONFIRMATION');
-      const summary: string = this.buildSummary(session);
-      this.reply(outbox, phone, confirmation_message(summary));
+      await this.confirmAndPersist(context);
       return;
     }
 
@@ -593,10 +591,7 @@ export class BotFlowService {
     }
 
     session.setTempData('downPayment', downPayment.toString());
-    session.setCurrentStep('CONFIRMATION');
-
-    const summary: string = this.buildSummary(session);
-    this.reply(outbox, phone, confirmation_message(summary));
+    await this.confirmAndPersist(context);
   }
 
   private async handleConfirmation(context: FlowContext): Promise<void> {

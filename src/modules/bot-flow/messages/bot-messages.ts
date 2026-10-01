@@ -50,7 +50,7 @@ export const TRADE_NAME_PROMPT: string = 'Perfeito. Agora Digite a Razão Social
 
 export const CLIENT_CNPJ_PROMPT: string = 'Ok, Agora Digite o CNPJ.';
 
-export const RESPONSIBLE_CPF_PROMPT: string = 'Digite o CPF do responsável pela operação.';
+export const RESPONSIBLE_CPF_PROMPT: string = 'Digite o CPF do Cliente';
 
 export const RESPONSIBLE_PHONE_PROMPT: string = 'Digite o telefone (whatsapp) do cliente, com DDD.';
 
@@ -104,13 +104,7 @@ export function confirmation_message(summary?: string): string {
 }
 
 export function proposal_created_message(clientName: string, value: string): string {
-  return (
-    'Registramos com sucesso a solicitação de crédito!\n' +
-    `Cliente: ${clientName}\n` +
-    `Valor do crédito: ${value}\n\n` +
-    'Enviaremos um link de aceite ao cliente para ele confirmar e autorizar a análise de crédito. ' +
-    'Assim que ele confirmar, seguimos com a pré-análise no portal do banco.'
-  );
+  return 'Obrigado pela indicação, em breve retornaremos.';
 }
 
 export function aceite_message(clientName: string, value: string, url: string): string {

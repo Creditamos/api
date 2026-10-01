@@ -66,16 +66,26 @@ export class CreditOfferService {
   private async resolveEligibleContext(client: Client): Promise<OfferContext | null> {
     const employee: Client | null = await this.clientRepo.findOne(
       { id: client.id },
-      { populate: ['headquarters'] },
+      { populate: ['headquarters', 'headquarters.headquarters'] },
     );
 
-    const headquarters: Client | undefined = employee?.headquarters;
-    if (!headquarters?.isActive) {
-      throw new InactiveCompanyException(headquarters?.name);
+    const currentCompany: Client | undefined = employee?.headquarters;
+    let matriz = currentCompany;
+
+    while (matriz?.headquarters) {
+      matriz = matriz.headquarters;
+    }
+
+    if (!currentCompany?.isActive) {
+      throw new InactiveCompanyException(currentCompany?.name);
+    }
+
+    if (!matriz?.isActive) {
+      throw new InactiveCompanyException(matriz?.name);
     }
 
     const bindings: CompanySupplier[] = await this.companySupplierRepo.find(
-      { headquarters: headquarters.id, isActive: true },
+      { headquarters: matriz.id, isActive: true },
       { populate: ['supplier'] },
     );
 
@@ -85,7 +95,7 @@ export class CreditOfferService {
 
     if (supplierIds.length === 0) return null;
 
-    return { headquartersId: headquarters.id, supplierIds };
+    return { headquartersId: matriz.id, supplierIds };
   }
 
   /**

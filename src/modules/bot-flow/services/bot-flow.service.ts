@@ -204,7 +204,7 @@ export class BotFlowService {
       this.reply(
         outbox,
         canonicalPhone,
-        'Ocorreu um erro ao processar sua mensagem. Tente novamente ou digite "0" para recomeçar.',
+        'Ocorreu um erro ao processar sua mensagem. Tente novamente ou digite 0 para recomeçar.',
       );
     }
 

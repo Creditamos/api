@@ -11,8 +11,9 @@ WORKDIR /app
 COPY backend/packages ./backend/packages
 COPY frontend/packages/config/typescript ./frontend/packages/config/typescript
 
-# Copia os manifestos da API
+# Copia os manifestos da API e a pasta biome do workspace
 COPY backend/api/package.json backend/api/bun.lock ./backend/api/
+COPY backend/api/biome ./backend/api/biome
 
 WORKDIR /app/backend/api
 RUN bun install --frozen-lockfile

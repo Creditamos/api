@@ -20,6 +20,7 @@ interface CreditProposalProps {
   client: Client;
   product?: Product;
   supplier?: Supplier;
+  partner?: Client;
   requestedAmount: Money;
   preApprovedLimit?: Money;
   status?: string;
@@ -45,6 +46,9 @@ export class CreditProposal {
 
   @ManyToOne(() => Client, { joinColumn: 'client_id' })
   public client!: Client;
+
+  @ManyToOne(() => Client, { joinColumn: 'partner_id', nullable: true })
+  public partner?: Client;
 
   @ManyToOne(() => Product, { joinColumn: 'product_id', nullable: true })
   public product?: Product;
@@ -117,6 +121,7 @@ export class CreditProposal {
     const proposal: CreditProposal = new this();
 
     proposal.client = props.client;
+    proposal.partner = props.partner;
     proposal.product = props.product;
     proposal.supplier = props.supplier ?? props.product?.supplier;
     proposal.requestedAmount = props.requestedAmount.toString();

@@ -36,6 +36,14 @@ export const INVALID_SESSION_MESSAGE: string =
 export const RATE_LIMIT_MESSAGE: string =
   'Você enviou muitas mensagens em pouco tempo. Tente novamente em um minuto.';
 
+export const TERM_ACCEPTANCE_PROMPT: string =
+  'Antes de prosseguir, você precisa ler e concordar com o Termo de Aceite do Parceiro.\n\n' +
+  'Declaro que estou ciente das regras de negócio e das condições para prosseguimento desta indicação.\n\n' +
+  '```\n1 - Li e concordo\n2 - Não concordo\n```\n';
+
+export const TERM_ACCEPTANCE_INVALID_MESSAGE: string =
+  'Para continuar, você deve concordar com o termo de aceite enviando 1, ou 0 para cancelar.';
+
 export const PRODUCT_TYPE_PROMPT: string =
   'Qual será o produto?\n' + '```\n1 - CDC: Financiamento\n2 - CDC: Refinanciamento\n```\n';
 

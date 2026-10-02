@@ -56,7 +56,7 @@ import {
   PARTNER_NOT_FOUND_MESSAGE,
   PERSON_TYPE_PROMPT,
   PRODUCT_TYPE_PROMPT,
-  partner_authenticated_message,
+  partner_authenticated_message, TERM_ACCEPTANCE_PROMPT, TERM_ACCEPTANCE_INVALID_MESSAGE,
   person_type_invalid_message,
   product_type_invalid_message,
   proposal_created_message,
@@ -108,6 +108,7 @@ const TEMP = {
   assetType: 'assetType',
   licensePlate: 'licensePlate',
   amount: 'amount',
+  acceptedTerm: 'acceptedTerm',
   downPayment: 'downPayment',
   operatorProposals: 'operatorProposals',
   activeOperatorProposalId: 'activeOperatorProposalId',
@@ -220,6 +221,8 @@ export class BotFlowService {
         return this.handleIdle(context);
       case 'AWAITING_LINK':
         return this.handleLinkInput(context);
+      case 'AWAITING_TERM_ACCEPTANCE':
+        return this.handleTermAcceptance(context);
       case 'AWAITING_PRODUCT':
         return this.handleProductType(context);
       case 'AWAITING_PERSON_TYPE':
@@ -357,9 +360,24 @@ export class BotFlowService {
     await this.logConsultation(em, phone, client.documentNumber, 'GRANTED');
 
     session.setDocumentNumber(client.documentNumber);
-    session.setCurrentStep('AWAITING_PRODUCT');
+    session.setCurrentStep('AWAITING_TERM_ACCEPTANCE');
     this.reply(outbox, phone, partner_authenticated_message(client.name));
-    this.reply(outbox, phone, PRODUCT_TYPE_PROMPT);
+    this.reply(outbox, phone, TERM_ACCEPTANCE_PROMPT);
+  }
+
+  private async handleTermAcceptance(context: FlowContext): Promise<void> {
+    const { session, phone, text, outbox } = context;
+
+    if (text === '1') {
+      session.setTempData<boolean>(TEMP.acceptedTerm, true);
+      session.setCurrentStep('AWAITING_PRODUCT');
+      this.reply(outbox, phone, PRODUCT_TYPE_PROMPT);
+    } else if (text === '2') {
+      session.reset();
+      this.reply(outbox, phone, 'Indicação cancelada. Digite "0" se quiser recomeçar.');
+    } else {
+      this.reply(outbox, phone, TERM_ACCEPTANCE_INVALID_MESSAGE);
+    }
   }
 
   private async handleProductType(context: FlowContext): Promise<void> {
@@ -719,6 +737,7 @@ export class BotFlowService {
 
     const proposal: CreditProposal = CreditProposal.create({
       client: indicatedClient,
+      partner: partner ?? undefined,
       product: product ?? undefined,
       supplier: product?.supplier,
       requestedAmount,
@@ -731,6 +750,7 @@ export class BotFlowService {
       responsiblePhone,
       responsibleEmail,
       acceptanceToken,
+      partnerAcceptedAt: new Date(),
     });
 
     em.persist(indicatedClient);

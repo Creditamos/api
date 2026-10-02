@@ -102,6 +102,10 @@ export class ProposalsService {
       throw new BadRequestException('Cliente não encontrado para o CPF informado');
     }
 
+    if (!data.accepted_term) {
+      throw new BadRequestException('Você deve ler e concordar com o Termo de Aceite para prosseguir.');
+    }
+
     const directCompany: Client | undefined = client.personType === 'CORPORATE' ? client : client.headquarters;
     if (!directCompany?.isActive) {
       throw new BadRequestException('A empresa do cliente está inativa');

@@ -44,20 +44,36 @@ export class EvolutionManagerService implements OnModuleInit {
   private readonly webhookSecret: string = requireEnv('EVOLUTION_WEBHOOK_SECRET');
 
   public async onModuleInit(): Promise<void> {
-    try {
-      const connected: boolean = await this.isInstanceConnected();
-      if (connected) {
-        this.logger.log(`Evolution instance "${this.instance}" is already connected`);
-      } else {
-        await this.ensureInstance();
-      }
+    // Retry logic with 5 attempts to wait for the Evolution API container to boot up
+    const maxRetries = 5;
+    const delayMs = 3000;
+    
+    for (let attempt = 1; attempt <= maxRetries; attempt++) {
+      try {
+        const connected: boolean = await this.isInstanceConnected();
+        if (connected) {
+          this.logger.log(`Evolution instance "${this.instance}" is already connected`);
+        } else {
+          await this.ensureInstance();
+        }
 
-      await this.ensureWebhookConfigured();
-    } catch (error) {
-      this.logger.error(
-        `Failed to initialize Evolution instance "${this.instance}"`,
-        (error as Error).stack,
-      );
+        await this.ensureWebhookConfigured();
+        return; // Success, exit retry loop
+      } catch (error) {
+        if (error instanceof AxiosError && error.code === 'ECONNREFUSED') {
+          if (attempt < maxRetries) {
+            this.logger.warn(`Evolution API is not ready yet (attempt ${attempt}/${maxRetries}). Retrying in ${delayMs/1000}s...`);
+            await new Promise(resolve => setTimeout(resolve, delayMs));
+            continue;
+          }
+        }
+        
+        this.logger.error(
+          `Failed to initialize Evolution instance "${this.instance}"`,
+          (error as Error).stack,
+        );
+        break; // Stop retrying on other errors
+      }
     }
   }
 

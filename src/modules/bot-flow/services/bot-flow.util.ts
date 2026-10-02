@@ -124,19 +124,35 @@ export function parseAssetType(input: string): AssetType | null {
  * ("2500.00"), além de números inteiros. Não aceita valores negativos.
  */
 export function parseMoneyInput(input: string): Money | null {
-  let normalized: string = input.trim();
+  let normalized = input.replace(/[^\d.,]/g, '');
 
   if (normalized.length === 0) {
     return null;
   }
 
-  const hasComma: boolean = normalized.includes(',');
-  const hasDot: boolean = normalized.includes('.');
+  const lastCommaIndex = normalized.lastIndexOf(',');
+  const lastDotIndex = normalized.lastIndexOf('.');
+  const hasComma = lastCommaIndex !== -1;
+  const hasDot = lastDotIndex !== -1;
 
   if (hasComma && hasDot) {
-    normalized = normalized.replace(/\./g, '').replace(',', '.');
+    if (lastCommaIndex > lastDotIndex) {
+      normalized = normalized.replace(/\./g, '').replace(',', '.');
+    } else {
+      normalized = normalized.replace(/,/g, '');
+    }
   } else if (hasComma) {
-    normalized = normalized.replace(/,/g, '.');
+    const parts = normalized.split(',');
+    if (parts.length > 2 || (parts.length === 2 && parts[1].length === 3)) {
+      normalized = normalized.replace(/,/g, '');
+    } else {
+      normalized = normalized.replace(',', '.');
+    }
+  } else if (hasDot) {
+    const parts = normalized.split('.');
+    if (parts.length > 2 || (parts.length === 2 && parts[1].length === 3)) {
+      normalized = normalized.replace(/\./g, '');
+    }
   }
 
   const value: number = Number(normalized);

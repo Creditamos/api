@@ -361,8 +361,7 @@ export class BotFlowService {
 
     session.setDocumentNumber(client.documentNumber);
     session.setCurrentStep('AWAITING_TERM_ACCEPTANCE');
-    this.reply(outbox, phone, partner_authenticated_message(client.name));
-    this.reply(outbox, phone, TERM_ACCEPTANCE_PROMPT);
+    this.reply(outbox, phone, partner_authenticated_message(client.name) + '\n\n' + TERM_ACCEPTANCE_PROMPT);
   }
 
   private async handleTermAcceptance(context: FlowContext): Promise<void> {

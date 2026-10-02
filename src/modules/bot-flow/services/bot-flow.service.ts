@@ -178,7 +178,7 @@ export class BotFlowService {
             outbox,
           };
 
-          if (this.isCancelCommand(cleanText)) {
+          if (this.isCancelCommand(cleanText, session.currentStep)) {
             if (session.currentStep === 'OPERATOR_DECISION') {
               this.logger.log(
                 `Operator command "${cleanText}" during OPERATOR_DECISION, going back to menu`,
@@ -1097,8 +1097,17 @@ export class BotFlowService {
     );
   }
 
-  private isCancelCommand(text: string): boolean {
-    return CANCEL_COMMANDS.includes(text.trim().toLowerCase());
+  private isCancelCommand(text: string, currentStep?: string): boolean {
+    const normalized = text.trim().toLowerCase();
+    
+    if (normalized === '0') {
+      const exemptedSteps = ['AWAITING_LICENSE_PLATE', 'AWAITING_DOWN_PAYMENT'];
+      if (currentStep && exemptedSteps.includes(currentStep)) {
+        return false;
+      }
+    }
+    
+    return CANCEL_COMMANDS.includes(normalized);
   }
 
   private async logConsultation(

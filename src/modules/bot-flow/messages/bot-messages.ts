@@ -103,7 +103,7 @@ export function confirmation_message(summary?: string): string {
   );
 }
 
-export function proposal_created_message(clientName: string, value: string): string {
+export function proposal_created_message(_clientName: string, _value: string): string {
   return 'Obrigado pela indicação, em breve retornaremos.';
 }
 

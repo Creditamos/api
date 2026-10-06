@@ -58,6 +58,8 @@ export const TRADE_NAME_PROMPT: string = 'Perfeito. Agora Digite a Razão Social
 
 export const CLIENT_CNPJ_PROMPT: string = 'Ok, Agora Digite o CNPJ.';
 
+export const RESPONSIBLE_NAME_PROMPT: string = 'Perfeito. Agora Digite o Nome Completo do Cliente';
+
 export const RESPONSIBLE_CPF_PROMPT: string = 'Digite o CPF do Cliente';
 
 export const RESPONSIBLE_PHONE_PROMPT: string = 'Digite o telefone (whatsapp) do cliente, com DDD.';

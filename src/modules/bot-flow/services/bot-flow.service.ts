@@ -62,6 +62,7 @@ import {
   proposal_created_message,
   RESPONSIBLE_CPF_PROMPT,
   RESPONSIBLE_EMAIL_PROMPT,
+  RESPONSIBLE_NAME_PROMPT,
   RESPONSIBLE_PHONE_PROMPT,
   TRADE_NAME_PROMPT,
   WELCOME_MESSAGE,
@@ -233,6 +234,8 @@ export class BotFlowService {
         return this.handleTradeName(context);
       case 'AWAITING_CLIENT_CNPJ':
         return this.handleClientCnpj(context);
+      case 'AWAITING_RESPONSIBLE_NAME':
+        return this.handleResponsibleName(context);
       case 'AWAITING_RESPONSIBLE_CPF':
         return this.handleResponsibleCpf(context);
       case 'AWAITING_RESPONSIBLE_PHONE':
@@ -459,6 +462,20 @@ export class BotFlowService {
     }
 
     session.setTempData('clientDocument', document.value);
+    session.setCurrentStep('AWAITING_RESPONSIBLE_NAME');
+    this.reply(outbox, phone, RESPONSIBLE_NAME_PROMPT);
+  }
+
+  private async handleResponsibleName(context: FlowContext): Promise<void> {
+    const { session, phone, text, outbox } = context;
+    const name: string = text.trim();
+
+    if (name.length < MIN_NAME_LENGTH) {
+      this.reply(outbox, phone, RESPONSIBLE_NAME_PROMPT);
+      return;
+    }
+
+    session.setTempData('responsibleName', name);
     session.setCurrentStep('AWAITING_RESPONSIBLE_CPF');
     this.reply(outbox, phone, RESPONSIBLE_CPF_PROMPT);
   }

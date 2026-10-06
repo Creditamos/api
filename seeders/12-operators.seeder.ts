@@ -24,11 +24,11 @@ const OPERATOR_CATALOG: readonly OperatorCatalogItem[] = [
   {
     supplierCode: '341',
     code: 'OP-001',
-    fullName: 'Ana Souza',
+    fullName: 'Gabriel Campos',
     cpf: '39053344705',
     rg: '12.345.678-9',
     birthDate: '1990-04-12',
-    email: 'ana.souza@creditamos.com.br',
+    email: 'gabriel.campos@creditamos.com.br',
     phone: '5519988257631',
     region: 'SP-Capital',
   },
@@ -111,9 +111,24 @@ export default class OperatorsSeeder implements Seeder<EntityManager> {
             region: item.region,
           }),
         );
-      } else if (existing.region !== item.region) {
-        existing.region = item.region;
-        em.persist(existing);
+      } else {
+        // Atualiza campos caso tenham mudado
+        let updated = false;
+        if (existing.region !== item.region) {
+          existing.region = item.region;
+          updated = true;
+        }
+        if (existing.fullName !== item.fullName) {
+          existing.fullName = item.fullName;
+          updated = true;
+        }
+        if (existing.phone !== item.phone) {
+          existing.phone = item.phone;
+          updated = true;
+        }
+        if (updated) {
+          em.persist(existing);
+        }
       }
     }
 

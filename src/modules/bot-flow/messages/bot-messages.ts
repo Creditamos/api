@@ -116,12 +116,8 @@ export function proposal_created_message(_clientName: string, _value: string): s
 }
 
 export function aceite_message(clientName: string, value: string, url: string): string {
-  return (
-    `Olá, ${clientName}! Um parceiro autorizado da Creditamos registrou em seu nome uma ` +
-    `solicitação de crédito no valor de ${value}.\n\n` +
-    `Para revisar os dados e confirmar (ou recusar) a operação, acesse o link abaixo:\n${url}\n\n` +
-    'Se esta solicitação não foi feita por você, você pode simplesmente ignorar esta mensagem.'
-  );
+  const formattedValue = value.trim().startsWith('R$') ? value.trim() : `R$ ${value.trim()}`;
+  return `Olá ${clientName}, um parceiro autorizado da creditamos/360 Resolve, solicitou um crédito no valor de ${formattedValue} favor autorizar a pesquisa no link abaixo:\n\n${url}`;
 }
 
 export function indication_already_registered_message(document: string): string {

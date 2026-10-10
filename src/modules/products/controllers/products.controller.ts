@@ -1,6 +1,23 @@
-import { Controller, Get, Param } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpException,
+  HttpStatus,
+  Param,
+  Post,
+  Put,
+  Query,
+} from '@nestjs/common';
 import { AdminAuth } from '../../../common/decorators/admin-auth.decorator';
-import { type ProductListItem, ProductsService } from '../services/products.service';
+import type {
+  CreateProductDto,
+  ProductClassResponse,
+  ProductResponse,
+  UpdateProductDto,
+} from '../dto/product.dto';
+import { ProductsService } from '../services/products.service';
 
 @AdminAuth()
 @Controller('products')
@@ -8,12 +25,48 @@ export class ProductsController {
   public constructor(private readonly productsService: ProductsService) {}
 
   @Get()
-  findAll(): Promise<ProductListItem[]> {
-    return this.productsService.findAll();
+  public findAll(@Query('active') active?: string): Promise<ProductResponse[]> {
+    const parsed = active === undefined ? undefined : active === 'true';
+    return this.productsService.findAll(parsed);
+  }
+
+  @Get('classes')
+  public getClasses(): Promise<ProductClassResponse[]> {
+    return this.productsService.getClasses();
   }
 
   @Get(':id')
-  findById(@Param('id') id: string): Promise<ProductListItem | null> {
-    return this.productsService.findById(id);
+  public async findById(@Param('id') id: string): Promise<ProductResponse> {
+    const product = await this.productsService.findById(id);
+    if (!product) {
+      throw new HttpException('Product not found', HttpStatus.NOT_FOUND);
+    }
+    return product;
+  }
+
+  @Post()
+  public create(@Body() createProductDto: CreateProductDto): Promise<ProductResponse> {
+    return this.productsService.create(createProductDto);
+  }
+
+  @Put(':id')
+  public async update(
+    @Param('id') id: string,
+    @Body() updateProductDto: UpdateProductDto,
+  ): Promise<ProductResponse> {
+    const product = await this.productsService.update(id, updateProductDto);
+    if (!product) {
+      throw new HttpException('Product not found', HttpStatus.NOT_FOUND);
+    }
+    return product;
+  }
+
+  @Delete(':id')
+  public async deactivate(@Param('id') id: string): Promise<{ message: string }> {
+    const success = await this.productsService.deactivate(id);
+    if (!success) {
+      throw new HttpException('Product not found', HttpStatus.NOT_FOUND);
+    }
+    return { message: 'Product deactivated successfully' };
   }
 }

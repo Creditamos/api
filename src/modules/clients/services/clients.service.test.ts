@@ -128,4 +128,27 @@ describe('ClientsService references', () => {
       }),
     ).resolves.toBeDefined();
   });
+
+  it('rejects update with a non-existent master_agent_id', async () => {
+    const target: Client = Client.create(TARGET_PROPS);
+    const service = buildService(target);
+
+    await expect(service.update(target.id, { master_agent_id: 'missing-agent' })).rejects.toThrow(
+      BadRequestException,
+    );
+  });
+
+  it('accepts update with an existing master_agent_id and supports unlinking', async () => {
+    const target: Client = Client.create(TARGET_PROPS);
+    const service = buildService(target);
+
+    const updated = await service.update(target.id, {
+      master_agent_id: 'agent-00000000-0000-0000-0000-000000000002',
+    });
+    expect(updated).toBeDefined();
+    expect(target.masterAgent).toBeDefined();
+
+    await service.update(target.id, { master_agent_id: '' });
+    expect(target.masterAgent).toBeUndefined();
+  });
 });

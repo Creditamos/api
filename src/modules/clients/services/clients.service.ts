@@ -297,20 +297,28 @@ export class ClientsService {
   }
 
   private async attachRelations(client: Client, data: Partial<CreateClientData>): Promise<void> {
-    if (data.headquarters_id) {
-      const hq = await this.repo.findOne({ id: data.headquarters_id });
-      if (!hq) {
-        throw new BadRequestException(`Headquarters not found: ${data.headquarters_id}`);
+    if (data.headquarters_id !== undefined) {
+      if (data.headquarters_id) {
+        const hq = await this.repo.findOne({ id: data.headquarters_id });
+        if (!hq) {
+          throw new BadRequestException(`Headquarters not found: ${data.headquarters_id}`);
+        }
+        client.headquarters = hq;
+      } else {
+        client.headquarters = undefined;
       }
-      client.headquarters = hq;
     }
 
-    if (data.master_agent_id) {
-      const agent = await this.repo.findOne({ id: data.master_agent_id });
-      if (!agent) {
-        throw new BadRequestException(`Master agent not found: ${data.master_agent_id}`);
+    if (data.master_agent_id !== undefined) {
+      if (data.master_agent_id) {
+        const agent = await this.repo.findOne({ id: data.master_agent_id });
+        if (!agent) {
+          throw new BadRequestException(`Master agent not found: ${data.master_agent_id}`);
+        }
+        client.masterAgent = agent;
+      } else {
+        client.masterAgent = undefined;
       }
-      client.masterAgent = agent;
     }
   }
 

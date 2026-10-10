@@ -28,7 +28,7 @@ const CLIENT_SUBCLASS_CATALOG: readonly ClientSubclassCatalogItem[] = [
   { code: '1.7', name: 'Parceiro Frotista', allowedPersonTypes: ['CORPORATE'] },
   { code: '1.8', name: 'Parceiro Associação', allowedPersonTypes: ['INDIVIDUAL', 'CORPORATE'] },
   { code: '1.9', name: 'Parceiro Cooperativas', allowedPersonTypes: ['INDIVIDUAL', 'CORPORATE'] },
-  { code: '1.10', name: 'Parceiro Representante', allowedPersonTypes: ['CORPORATE'] },
+  { code: '1.10', name: 'Parceiro Representante', allowedPersonTypes: ['INDIVIDUAL', 'CORPORATE'] },
   { code: '1.11', name: 'Parceiro Master', allowedPersonTypes: ['INDIVIDUAL', 'CORPORATE'] },
 ];
 
@@ -52,6 +52,8 @@ export default class SubclassesSeeder implements Seeder<EntityManager> {
 
       if (!existing) {
         em.persist(ClientSubclass.create({ ...item, class: parceiro }));
+      } else {
+        existing.allowedPersonTypes = [...item.allowedPersonTypes];
       }
     }
 

@@ -56,7 +56,7 @@ import {
   PARTNER_NOT_FOUND_MESSAGE,
   PERSON_TYPE_PROMPT,
   PRODUCT_TYPE_PROMPT,
-  partner_authenticated_message, TERM_ACCEPTANCE_PROMPT, TERM_ACCEPTANCE_INVALID_MESSAGE,
+  partner_authenticated_message,
   person_type_invalid_message,
   product_type_invalid_message,
   proposal_created_message,
@@ -64,6 +64,8 @@ import {
   RESPONSIBLE_EMAIL_PROMPT,
   RESPONSIBLE_NAME_PROMPT,
   RESPONSIBLE_PHONE_PROMPT,
+  TERM_ACCEPTANCE_INVALID_MESSAGE,
+  TERM_ACCEPTANCE_PROMPT,
   TRADE_NAME_PROMPT,
   WELCOME_MESSAGE,
 } from '../messages/bot-messages';
@@ -364,7 +366,11 @@ export class BotFlowService {
 
     session.setDocumentNumber(client.documentNumber);
     session.setCurrentStep('AWAITING_TERM_ACCEPTANCE');
-    this.reply(outbox, phone, partner_authenticated_message(client.name) + '\n\n' + TERM_ACCEPTANCE_PROMPT);
+    this.reply(
+      outbox,
+      phone,
+      partner_authenticated_message(client.name) + '\n\n' + TERM_ACCEPTANCE_PROMPT,
+    );
   }
 
   private async handleTermAcceptance(context: FlowContext): Promise<void> {
@@ -834,7 +840,8 @@ export class BotFlowService {
       { populate: ['client', 'product', 'supplier'] },
     );
 
-    if (!proposal || (proposal.operator && proposal.operator.id !== operatorId)) {
+    const isCreditamos = proposal?.supplier?.code === '001';
+    if (!proposal || (!isCreditamos && proposal.operator && proposal.operator.id !== operatorId)) {
       this.reply(outbox, phone, operator_proposal_unavailable_message());
       session.clearTempDataKey(TEMP.operatorProposals);
       session.setCurrentStep('OPERATOR_SELECT');
@@ -948,11 +955,16 @@ export class BotFlowService {
       return;
     }
 
+    const isCreditamos = operator.supplier?.code === '001';
     const proposals: CreditProposal[] = await em.find(
       CreditProposal,
       {
         status: ProposalStatusEnum.AWAITING_OPERATOR,
-        $or: [{ operator: operatorId }, { operator: null, supplier: operator.supplier.id }],
+        $or: [
+          { operator: operatorId },
+          { operator: null, supplier: operator.supplier.id },
+          ...(isCreditamos ? [{ supplier: operator.supplier.id }] : []),
+        ],
       },
       { populate: ['client'], limit: 20, orderBy: { createdAt: 'ASC' } },
     );
@@ -1116,14 +1128,14 @@ export class BotFlowService {
 
   private isCancelCommand(text: string, currentStep?: string): boolean {
     const normalized = text.trim().toLowerCase();
-    
+
     if (normalized === '0') {
       const exemptedSteps = ['AWAITING_LICENSE_PLATE', 'AWAITING_DOWN_PAYMENT'];
       if (currentStep && exemptedSteps.includes(currentStep)) {
         return false;
       }
     }
-    
+
     return CANCEL_COMMANDS.includes(normalized);
   }
 

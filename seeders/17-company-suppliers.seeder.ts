@@ -13,6 +13,7 @@ interface CompanySupplierSeedSpec {
 
 const COMPANY_SUPPLIER_CATALOG: readonly CompanySupplierSeedSpec[] = [
   { headquartersCode: '2', supplierCode: '341', marginRate: '0.0250', maxTerm: 24 },
+  { headquartersCode: '2', supplierCode: '001', marginRate: '0.0250', maxTerm: 24 },
 ];
 
 /**

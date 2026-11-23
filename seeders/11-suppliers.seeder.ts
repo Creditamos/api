@@ -16,6 +16,7 @@ const SUPPLIER_CATALOG: readonly SupplierCatalogItem[] = [
   { code: '707', name: 'Banco Daycoval' },
   { code: '748', name: 'Banco Cooperativo Sicredi' },
   { code: '756', name: 'Banco Cooperativo Sicoob' },
+  { code: '001', name: 'Banco Creditamos' },
 ];
 
 /**

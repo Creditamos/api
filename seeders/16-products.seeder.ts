@@ -5,7 +5,7 @@ import { Product, type ProductClientType } from '../src/modules/products/entitie
 import { ProductSubclass } from '../src/modules/products/entities/product-subclass.entity';
 import { Supplier } from '../src/modules/suppliers/supplier.entity';
 
-const ITAU_SUPPLIER_CODE: string = '341';
+const SUPPLIER_CODES: readonly string[] = ['341', '001'];
 
 interface ProductCatalogItem {
   code: string;
@@ -69,37 +69,41 @@ export default class ProductsSeeder implements Seeder<EntityManager> {
 
   public async run(ctx: SeedContext<EntityManager>): Promise<void> {
     const em = ctx.em;
-    const itau: Supplier = await em.findOneOrFail(Supplier, { code: ITAU_SUPPLIER_CODE });
+    const suppliers: Supplier[] = await em.find(Supplier, {
+      code: { $in: [...SUPPLIER_CODES] },
+    });
 
-    for (const item of PRODUCT_CATALOG) {
-      const existing: Product | null = await em.findOne(Product, {
-        supplier: itau,
-        code: item.code,
-      });
+    for (const supplier of suppliers) {
+      for (const item of PRODUCT_CATALOG) {
+        const existing: Product | null = await em.findOne(Product, {
+          supplier,
+          code: item.code,
+        });
 
-      if (existing) {
-        continue;
+        if (existing) {
+          continue;
+        }
+
+        const subclass: ProductSubclass = await em.findOneOrFail(ProductSubclass, {
+          code: item.subclassCode,
+        });
+
+        em.persist(
+          Product.create({
+            ...item,
+            id: deterministicUuid(`product:${supplier.code}:${item.code}`),
+            supplier,
+            class: subclass.class,
+            subclass,
+          }),
+        );
       }
-
-      const subclass: ProductSubclass = await em.findOneOrFail(ProductSubclass, {
-        code: item.subclassCode,
-      });
-
-      em.persist(
-        Product.create({
-          ...item,
-          id: deterministicUuid(`product:${itau.code}:${item.code}`),
-          supplier: itau,
-          class: subclass.class,
-          subclass,
-        }),
-      );
     }
 
     await em.flush();
 
     console.log(
-      `[seed] products garantidos: ${PRODUCT_CATALOG.map((item) => item.name).join(', ')}`,
+      `[seed] products garantidos para suppliers: ${suppliers.map((s) => s.name).join(', ')}`,
     );
   }
 }

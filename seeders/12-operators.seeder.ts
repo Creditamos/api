@@ -76,6 +76,28 @@ const OPERATOR_CATALOG: readonly OperatorCatalogItem[] = [
     phone: '5519988257631',
     region: 'MG-Interior',
   },
+  {
+    supplierCode: '001',
+    code: 'OP-006',
+    fullName: 'Giuliano Gomes',
+    cpf: '14796389865',
+    rg: '14.796.389-8',
+    birthDate: '1985-06-15',
+    email: 'giulianogn@gmail.com',
+    phone: '5511911700360',
+    region: 'SP-Capital',
+  },
+  {
+    supplierCode: '001',
+    code: 'OP-007',
+    fullName: 'Vanessa Lopes Monteacutti',
+    cpf: '26530622837',
+    rg: '26.530.622-8',
+    birthDate: '1990-03-20',
+    email: 'monteacuttivanessa@gmail.com',
+    phone: '5519984469656',
+    region: 'SP-Interior',
+  },
 ];
 
 /**

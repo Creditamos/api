@@ -64,6 +64,7 @@ export class AcceptanceService {
     let outcome: AcceptanceDecisionOutcome = 'invalid-state';
     let status: string = '';
     let notify: SubmissionNotification | undefined;
+    const extraNotifications: SubmissionNotification[] = [];
 
     await this.em.transactional(async (em) => {
       const proposal: CreditProposal | null = await em.findOne(
@@ -109,6 +110,9 @@ export class AcceptanceService {
         outcome = 'accepted';
         status = submitted.submitted ? submitted.status : next.toString();
         notify = submitted.submitted ? submitted.notify : undefined;
+        if (submitted.submitted && submitted.extraNotifications) {
+          extraNotifications.push(...submitted.extraNotifications);
+        }
       } else {
         const next: ProposalStatus = current.transitionTo(ProposalStatusEnum.REJECTED);
         proposal.status = next.toString();
@@ -127,6 +131,9 @@ export class AcceptanceService {
 
     if (notify) {
       await this.whatsappProvider.sendMessage(notify.phone, notify.text);
+    }
+    for (const extra of extraNotifications) {
+      await this.whatsappProvider.sendMessage(extra.phone, extra.text);
     }
 
     return { token, outcome, status };

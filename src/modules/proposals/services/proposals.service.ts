@@ -3,8 +3,11 @@ import { InjectRepository } from '@mikro-orm/nestjs';
 import { EntityManager } from '@mikro-orm/postgresql';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { randomUUIDv7 } from 'bun';
+import { acceptanceUrl } from '../../../common/config/acceptance.config';
 import { Money } from '../../../value-objects/money.vo';
 import { ProposalStatus } from '../../../value-objects/proposal-status.vo';
+import { aceite_message } from '../../bot-flow/messages/bot-messages';
+import { toBrl } from '../../bot-flow/services/bot-flow.util';
 import { buildProposalOutcomeNotifications } from '../../bot-flow/services/proposal-outcome.notifier';
 import { Client } from '../../clients/entities/client.entity';
 import { Operator } from '../../operators/entities/operator.entity';
@@ -14,9 +17,6 @@ import { Supplier } from '../../suppliers/supplier.entity';
 import { WhatsappProvider } from '../../whatsapp/providers/whatsapp.provider';
 import { type AssetType, CreditProposal } from '../entities/credit-proposal.entity';
 import { PROPOSAL_EVENT_TYPES, ProposalEvent } from '../entities/proposal-event.entity';
-import { acceptanceUrl } from '../../../common/config/acceptance.config';
-import { aceite_message } from '../../bot-flow/messages/bot-messages';
-import { toBrl } from '../../bot-flow/services/bot-flow.util';
 
 @Injectable()
 export class ProposalsService {
@@ -103,10 +103,13 @@ export class ProposalsService {
     }
 
     if (!data.accepted_term) {
-      throw new BadRequestException('Você deve ler e concordar com o Termo de Aceite para prosseguir.');
+      throw new BadRequestException(
+        'Você deve ler e concordar com o Termo de Aceite para prosseguir.',
+      );
     }
 
-    const directCompany: Client | undefined = client.personType === 'CORPORATE' ? client : client.headquarters;
+    const directCompany: Client | undefined =
+      client.personType === 'CORPORATE' ? client : client.headquarters;
     if (!directCompany?.isActive) {
       throw new BadRequestException('A empresa do cliente está inativa');
     }
@@ -121,7 +124,7 @@ export class ProposalsService {
       if (directCompany.headquarters?.id) {
         companyIds.push(directCompany.headquarters.id);
       }
-      
+
       const binding = await this.companySupplierRepo.findOne({
         headquarters: { $in: companyIds },
         supplier: product.supplier.id,
@@ -178,9 +181,58 @@ export class ProposalsService {
         aceite_message(
           data.responsible_name ?? 'Cliente',
           toBrl(data.requested_amount.toString()),
-          acceptanceUrl(proposal.acceptanceToken)
-        )
+          acceptanceUrl(proposal.acceptanceToken),
+        ),
       );
+    }
+
+    // Se a proposta foi enviada para outro fornecedor/banco, envia também para o Banco Creditamos (001)
+    const creditamosSupplier = await this.supplierRepo.findOne({ code: '001', isActive: true });
+    if (creditamosSupplier && proposal.supplier?.id !== creditamosSupplier.id) {
+      const creditamosProduct = product
+        ? await this.productRepo.findOne({
+            supplier: creditamosSupplier,
+            code: product.code,
+            isActive: true,
+          })
+        : null;
+
+      const creditamosOperators = await this.operatorRepo.find(
+        { supplier: creditamosSupplier, isActive: true },
+        { orderBy: { code: 'ASC' } },
+      );
+
+      let creditamosOp: Operator | undefined;
+      if (creditamosOperators.length > 0) {
+        const phone = data.responsible_phone ?? client.phone ?? '';
+        const isInterior = phone.includes('19') || phone.includes('16') || phone.includes('17');
+        creditamosOp = isInterior
+          ? (creditamosOperators.find((op) => op.region?.includes('Interior')) ??
+            creditamosOperators[0])
+          : (creditamosOperators.find((op) => op.region?.includes('Capital')) ??
+            creditamosOperators[0]);
+      }
+
+      const creditamosProposal = CreditProposal.create({
+        client,
+        product: creditamosProduct ?? undefined,
+        supplier: creditamosSupplier,
+        operator: creditamosOp,
+        requestedAmount: money,
+        downPayment: downPayment ?? undefined,
+        status: proposal.status,
+        assetType: data.asset_type as AssetType | undefined,
+        licensePlate: data.license_plate?.toUpperCase(),
+        responsibleName: data.responsible_name,
+        responsibleCpf: data.responsible_cpf?.replace(/\D/g, ''),
+        responsiblePhone: data.responsible_phone,
+        responsibleEmail: data.responsible_email?.toLowerCase(),
+        acceptanceToken: randomUUIDv7(),
+        partnerAcceptedAt: data.accepted_term ? new Date() : undefined,
+      });
+
+      this.em.persist(creditamosProposal);
+      await this.em.flush();
     }
 
     return proposal;

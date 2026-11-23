@@ -38,6 +38,9 @@ interface HarnessOptions {
   client?: BankPortalClient;
   count?: number;
   operators?: unknown[];
+  creditamosSupplier?: unknown;
+  creditamosOperators?: unknown[];
+  persistedEntities?: unknown[];
 }
 
 function buildService(options: HarnessOptions = {}): PortalSubmissionService {
@@ -51,8 +54,28 @@ function buildService(options: HarnessOptions = {}): PortalSubmissionService {
 
   const em = {
     count: async (): Promise<number> => options.count ?? 0,
-    find: async (): Promise<unknown[]> => options.operators ?? [],
-    persist: (): unknown => undefined,
+    find: async (_entity: unknown, filter: Record<string, unknown>): Promise<unknown[]> => {
+      if (filter && filter.supplier === 'sup-creditamos-001') {
+        return options.creditamosOperators ?? [];
+      }
+      return options.operators ?? [];
+    },
+    findOne: async (_entity: unknown, filter: Record<string, unknown>): Promise<unknown> => {
+      if (filter && filter.code === '001') {
+        return (
+          options.creditamosSupplier ?? {
+            id: 'sup-creditamos-001',
+            code: '001',
+            name: 'Banco Creditamos',
+          }
+        );
+      }
+      return null;
+    },
+    persist: (entity: unknown): unknown => {
+      options.persistedEntities?.push(entity);
+      return undefined;
+    },
   } as unknown as EntityManager;
 
   const proposalRepo: EntityRepository<CreditProposal> = {
@@ -204,6 +227,53 @@ describe('PortalSubmissionService', () => {
       reference: 'CT-PENDING',
     });
     expect(proposal.status).toBe('PENDING_INFO');
+  });
+
+  it('dispatches a twin proposal to Banco Creditamos and notifies its operator (Giuliano / Vanessa)', async () => {
+    const persistedEntities: unknown[] = [];
+    const creditamosOperators = [
+      {
+        id: 'op-giuliano',
+        code: 'OP-006',
+        cpf: '14796389865',
+        fullName: 'Giuliano Gomes',
+        phone: '5511911700360',
+        region: 'SP-Capital',
+      },
+      {
+        id: 'op-vanessa',
+        code: 'OP-007',
+        cpf: '26530622837',
+        fullName: 'Vanessa Lopes Monteacutti',
+        phone: '5519984469656',
+        region: 'SP-Interior',
+      },
+    ];
+
+    const proposal = buildProposal();
+    const service = buildService({
+      creditamosOperators,
+      persistedEntities,
+    });
+
+    const result = await service.submitForPreAnalysis(proposal);
+
+    expect(result.submitted).toBe(true);
+    if (result.submitted) {
+      expect(result.extraNotifications).toBeDefined();
+      expect(result.extraNotifications?.length).toBe(1);
+      expect(result.extraNotifications?.[0].phone).toBe('5511911700360');
+      expect(result.extraNotifications?.[0].text).toContain('Giuliano Gomes');
+    }
+
+    const creditamosProposal = persistedEntities.find((e: unknown) => {
+      const cp = e as CreditProposal;
+      return cp.supplier?.code === '001' || cp.supplier?.name === 'Banco Creditamos';
+    }) as CreditProposal | undefined;
+
+    expect(creditamosProposal).toBeDefined();
+    expect(creditamosProposal?.requestedAmount).toBe('10000.00');
+    expect(creditamosProposal?.operator?.id).toBe('op-giuliano');
   });
 });
 

@@ -7,16 +7,23 @@ import { Money } from '../../../value-objects/money.vo';
 import { ProposalStatus } from '../../../value-objects/proposal-status.vo';
 import { buildProposalOutcomeNotifications } from '../../bot-flow/services/proposal-outcome.notifier';
 import { Client } from '../../clients/entities/client.entity';
+import { ClientsService } from '../../clients/services/clients.service';
 import { Operator } from '../../operators/entities/operator.entity';
 import { Product } from '../../products/entities/product.entity';
 import { CompanySupplier } from '../../suppliers/entities/company-supplier.entity';
 import { Supplier } from '../../suppliers/supplier.entity';
 import { WhatsappProvider } from '../../whatsapp/providers/whatsapp.provider';
+import type { NewProposalClientDto } from '../dto/create-proposal.dto';
 import { type AssetType, CreditProposal } from '../entities/credit-proposal.entity';
 import { PROPOSAL_EVENT_TYPES, ProposalEvent } from '../entities/proposal-event.entity';
 import { acceptanceUrl } from '../../../common/config/acceptance.config';
 import { aceite_message } from '../../bot-flow/messages/bot-messages';
 import { toBrl } from '../../bot-flow/services/bot-flow.util';
+
+type NewProposalClient = Pick<
+  NewProposalClientDto,
+  'name' | 'phone' | 'headquarters_id' | 'class_id' | 'subclass_id'
+>;
 
 @Injectable()
 export class ProposalsService {
@@ -43,6 +50,8 @@ export class ProposalsService {
     private readonly eventRepo: EntityRepository<ProposalEvent>,
 
     private readonly whatsappProvider: WhatsappProvider,
+
+    private readonly clientsService: ClientsService,
 
     private readonly em: EntityManager,
   ) {}
@@ -92,98 +101,133 @@ export class ProposalsService {
     responsible_email?: string;
     acceptance_token?: string;
     accepted_term?: boolean;
+    new_client?: NewProposalClient;
   }): Promise<CreditProposal> {
-    const documentNumber = data.client_document.replace(/\D/g, '');
-    const client = await this.clientRepo.findOne(
-      { documentNumber, isActive: true },
-      { populate: ['headquarters', 'headquarters.headquarters'] },
-    );
-    if (!client) {
-      throw new BadRequestException('Cliente não encontrado para o CPF informado');
-    }
-
     if (!data.accepted_term) {
       throw new BadRequestException('Você deve ler e concordar com o Termo de Aceite para prosseguir.');
     }
 
-    const directCompany: Client | undefined = client.personType === 'CORPORATE' ? client : client.headquarters;
-    if (!directCompany?.isActive) {
-      throw new BadRequestException('A empresa do cliente está inativa');
-    }
+    // Cliente (novo ou existente), validações e proposta na mesma transação: se qualquer
+    // passo falhar, nada é gravado — inclusive o cliente cadastrado por `new_client`.
+    const proposal: CreditProposal = await this.em.transactional(async () => {
+      const client: Client = await this.resolveClient(data.client_document, data.new_client);
 
-    const product = data.product_id
-      ? await this.productRepo.findOne({ id: data.product_id }, { populate: ['supplier'] })
-      : null;
-    if (data.product_id && !product) throw new BadRequestException('Product not found');
-
-    if (product) {
-      const companyIds = [directCompany.id];
-      if (directCompany.headquarters?.id) {
-        companyIds.push(directCompany.headquarters.id);
+      const directCompany: Client | undefined =
+        client.personType === 'CORPORATE' ? client : client.headquarters;
+      if (!directCompany?.isActive) {
+        throw new BadRequestException('A empresa do cliente está inativa');
       }
-      
-      const binding = await this.companySupplierRepo.findOne({
-        headquarters: { $in: companyIds },
-        supplier: product.supplier.id,
-        isActive: true,
+
+      const product = data.product_id
+        ? await this.productRepo.findOne({ id: data.product_id }, { populate: ['supplier'] })
+        : null;
+      if (data.product_id && !product) throw new BadRequestException('Product not found');
+
+      if (product) {
+        const companyIds = [directCompany.id];
+        if (directCompany.headquarters?.id) {
+          companyIds.push(directCompany.headquarters.id);
+        }
+
+        const binding = await this.companySupplierRepo.findOne({
+          headquarters: { $in: companyIds },
+          supplier: product.supplier.id,
+          isActive: true,
+        });
+        if (!binding || !product.supplier.isActive) {
+          throw new BadRequestException('Product not available for this company');
+        }
+      }
+
+      const money = Money.create(data.requested_amount);
+      const downPayment: Money | null =
+        data.down_payment !== undefined ? Money.create(data.down_payment) : null;
+
+      const created = CreditProposal.create({
+        client,
+        product: product ?? undefined,
+        requestedAmount: money,
+        downPayment: downPayment ?? undefined,
+        status: ProposalStatus.create(data.status ?? 'PENDING').toString(),
+        assetType: data.asset_type as AssetType | undefined,
+        licensePlate: data.license_plate?.toUpperCase(),
+        responsibleName: data.responsible_name,
+        responsibleCpf: data.responsible_cpf?.replace(/\D/g, ''),
+        responsiblePhone: data.responsible_phone,
+        responsibleEmail: data.responsible_email?.toLowerCase(),
+        acceptanceToken: data.acceptance_token,
+        partnerAcceptedAt: data.accepted_term ? new Date() : undefined,
       });
-      if (!binding || !product.supplier.isActive) {
-        throw new BadRequestException('Product not available for this company');
+
+      if (data.operator_id) {
+        const operator = await this.operatorRepo.findOne({ id: data.operator_id });
+        if (operator) created.operator = operator;
       }
-    }
 
-    const money = Money.create(data.requested_amount);
-    const downPayment: Money | null =
-      data.down_payment !== undefined ? Money.create(data.down_payment) : null;
+      if (data.responsible_phone && !created.acceptanceToken) {
+        created.acceptanceToken = randomUUIDv7();
+      }
 
-    const proposal = CreditProposal.create({
-      client,
-      product: product ?? undefined,
-      requestedAmount: money,
-      downPayment: downPayment ?? undefined,
-      status: ProposalStatus.create(data.status ?? 'PENDING').toString(),
-      assetType: data.asset_type as AssetType | undefined,
-      licensePlate: data.license_plate?.toUpperCase(),
-      responsibleName: data.responsible_name,
-      responsibleCpf: data.responsible_cpf?.replace(/\D/g, ''),
-      responsiblePhone: data.responsible_phone,
-      responsibleEmail: data.responsible_email?.toLowerCase(),
-      acceptanceToken: data.acceptance_token,
-      partnerAcceptedAt: data.accepted_term ? new Date() : undefined,
+      this.em.persist(created);
+
+      if (data.responsible_phone && created.acceptanceToken) {
+        this.em.persist(
+          ProposalEvent.create({
+            proposal: created,
+            type: PROPOSAL_EVENT_TYPES.ACCEPTANCE_SENT,
+            payload: { channel: 'WHATSAPP', url: acceptanceUrl(created.acceptanceToken) },
+          }),
+        );
+      }
+
+      await this.em.flush();
+      return created;
     });
 
-    if (data.operator_id) {
-      const operator = await this.operatorRepo.findOne({ id: data.operator_id });
-      if (operator) proposal.operator = operator;
-    }
-
-    if (data.responsible_phone && !proposal.acceptanceToken) {
-      proposal.acceptanceToken = randomUUIDv7();
-    }
-
-    await this.em.persist(proposal).flush();
-
+    // Mensagem enviada só depois do commit: não avisa o cliente de uma proposta desfeita.
     if (data.responsible_phone && proposal.acceptanceToken) {
-      this.em.persist(
-        ProposalEvent.create({
-          proposal,
-          type: PROPOSAL_EVENT_TYPES.ACCEPTANCE_SENT,
-          payload: { channel: 'WHATSAPP', url: acceptanceUrl(proposal.acceptanceToken) },
-        }),
-      );
-      await this.em.flush();
-
       await this.whatsappProvider.sendMessage(
         data.responsible_phone,
         aceite_message(
           data.responsible_name ?? 'Cliente',
           toBrl(data.requested_amount.toString()),
-          acceptanceUrl(proposal.acceptanceToken)
-        )
+          acceptanceUrl(proposal.acceptanceToken),
+        ),
       );
     }
 
     return proposal;
+  }
+
+  /**
+   * Busca o cliente ativo pelo documento. Se não existir e `newClient` vier preenchido,
+   * cadastra o cliente (deve ser chamado dentro da transação da proposta).
+   */
+  private async resolveClient(document: string, newClient?: NewProposalClient): Promise<Client> {
+    const documentNumber = document.replace(/\D/g, '');
+    const populate = ['headquarters', 'headquarters.headquarters'] as const;
+
+    const existing = await this.clientRepo.findOne({ documentNumber }, { populate });
+    if (existing) {
+      if (!existing.isActive) throw new BadRequestException('O cliente está inativo');
+      return existing;
+    }
+
+    if (!newClient) {
+      throw new BadRequestException('Cliente não encontrado para o CPF informado');
+    }
+
+    const created = await this.clientsService.create({
+      person_type: documentNumber.length === 14 ? 'CORPORATE' : 'INDIVIDUAL',
+      document_number: documentNumber,
+      name: newClient.name,
+      phone: newClient.phone,
+      headquarters_id: newClient.headquarters_id,
+      class_id: newClient.class_id,
+      subclass_id: newClient.subclass_id,
+    });
+
+    return this.clientRepo.findOneOrFail({ id: created.id }, { populate });
   }
 
   public async updateOperator(

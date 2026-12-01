@@ -2,6 +2,7 @@ import { MikroOrmModule } from '@mikro-orm/nestjs';
 import { Module } from '@nestjs/common';
 import { BankPortalModule } from '../bank-portal/bank-portal.module';
 import { BotFlowModule } from '../bot-flow/bot-flow.module';
+import { ClientsModule } from '../clients/clients.module';
 import { Client } from '../clients/entities/client.entity';
 import { Operator } from '../operators/entities/operator.entity';
 import { Product } from '../products/entities/product.entity';
@@ -32,6 +33,7 @@ import { ProposalsService } from './services/proposals.service';
     ]),
     BankPortalModule,
     BotFlowModule,
+    ClientsModule,
   ],
   controllers: [ProposalsController, AcceptanceController, FnaiController],
   providers: [

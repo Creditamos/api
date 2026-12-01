@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
 import {
   IsBoolean,
   IsEnum,
@@ -9,9 +10,43 @@ import {
   IsUUID,
   Matches,
   Max,
+  MaxLength,
   Min,
+  MinLength,
+  ValidateNested,
 } from 'class-validator';
 import { ProposalStatusEnum } from '../../../value-objects/proposal-status.vo';
+
+/**
+ * Dados do cliente a cadastrar junto com a proposta, quando o documento ainda não existe
+ * na carteira. Cliente e proposta são criados na mesma transação.
+ */
+export class NewProposalClientDto {
+  @ApiProperty({ example: 'Carlos Pereira' })
+  @IsString()
+  @MinLength(3)
+  @MaxLength(255)
+  public name!: string;
+
+  @ApiProperty({ example: '11987654321', description: 'WhatsApp do cliente (só dígitos)' })
+  @Matches(/^\d{10,13}$/, { message: 'new_client.phone must be a valid phone' })
+  public phone!: string;
+
+  @ApiPropertyOptional({ format: 'uuid', description: 'Empresa (matriz) do cliente PF' })
+  @IsOptional()
+  @IsUUID()
+  public headquarters_id?: string;
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  public class_id?: string;
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  public subclass_id?: string;
+}
 
 export class CreateProposalDto {
   @ApiProperty({ example: '09531702098', description: 'CPF/CNPJ do cliente' })
@@ -93,4 +128,14 @@ export class CreateProposalDto {
   @IsOptional()
   @IsBoolean()
   public accepted_term?: boolean;
+
+  @ApiPropertyOptional({
+    type: NewProposalClientDto,
+    description:
+      'Cadastra o cliente junto com a proposta quando o documento não existe. Se a proposta falhar, o cliente não é salvo.',
+  })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => NewProposalClientDto)
+  public new_client?: NewProposalClientDto;
 }

@@ -47,7 +47,7 @@ export class EvolutionManagerService implements OnModuleInit {
     // Retry logic with 5 attempts to wait for the Evolution API container to boot up
     const maxRetries = 5;
     const delayMs = 3000;
-    
+
     for (let attempt = 1; attempt <= maxRetries; attempt++) {
       try {
         const connected: boolean = await this.isInstanceConnected();
@@ -62,12 +62,14 @@ export class EvolutionManagerService implements OnModuleInit {
       } catch (error) {
         if (error instanceof AxiosError && error.code === 'ECONNREFUSED') {
           if (attempt < maxRetries) {
-            this.logger.warn(`Evolution API is not ready yet (attempt ${attempt}/${maxRetries}). Retrying in ${delayMs/1000}s...`);
-            await new Promise(resolve => setTimeout(resolve, delayMs));
+            this.logger.warn(
+              `Evolution API is not ready yet (attempt ${attempt}/${maxRetries}). Retrying in ${delayMs / 1000}s...`,
+            );
+            await new Promise((resolve) => setTimeout(resolve, delayMs));
             continue;
           }
         }
-        
+
         this.logger.error(
           `Failed to initialize Evolution instance "${this.instance}"`,
           (error as Error).stack,

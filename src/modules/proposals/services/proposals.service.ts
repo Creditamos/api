@@ -3,8 +3,11 @@ import { InjectRepository } from '@mikro-orm/nestjs';
 import { EntityManager } from '@mikro-orm/postgresql';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { randomUUIDv7 } from 'bun';
+import { acceptanceUrl } from '../../../common/config/acceptance.config';
 import { Money } from '../../../value-objects/money.vo';
 import { ProposalStatus } from '../../../value-objects/proposal-status.vo';
+import { aceite_message } from '../../bot-flow/messages/bot-messages';
+import { toBrl } from '../../bot-flow/services/bot-flow.util';
 import { buildProposalOutcomeNotifications } from '../../bot-flow/services/proposal-outcome.notifier';
 import { Client } from '../../clients/entities/client.entity';
 import { ClientsService } from '../../clients/services/clients.service';
@@ -16,9 +19,6 @@ import { WhatsappProvider } from '../../whatsapp/providers/whatsapp.provider';
 import type { NewProposalClientDto } from '../dto/create-proposal.dto';
 import { type AssetType, CreditProposal } from '../entities/credit-proposal.entity';
 import { PROPOSAL_EVENT_TYPES, ProposalEvent } from '../entities/proposal-event.entity';
-import { acceptanceUrl } from '../../../common/config/acceptance.config';
-import { aceite_message } from '../../bot-flow/messages/bot-messages';
-import { toBrl } from '../../bot-flow/services/bot-flow.util';
 
 type NewProposalClient = Pick<
   NewProposalClientDto,
@@ -70,7 +70,9 @@ export class ProposalsService {
    * Lista as propostas da mais nova para a mais antiga. `status` e `limit` são opcionais
    * (o Painel usa `limit=6` para "Propostas recentes" sem baixar a lista inteira).
    */
-  public async findAll(options: { status?: string; limit?: number } = {}): Promise<CreditProposal[]> {
+  public async findAll(
+    options: { status?: string; limit?: number } = {},
+  ): Promise<CreditProposal[]> {
     return this.repo.find(options.status ? { status: options.status } : {}, {
       populate: ['client', 'product', 'supplier', 'operator'],
       orderBy: { createdAt: 'DESC' },
@@ -150,7 +152,9 @@ export class ProposalsService {
     new_client?: NewProposalClient;
   }): Promise<CreditProposal> {
     if (!data.accepted_term) {
-      throw new BadRequestException('Você deve ler e concordar com o Termo de Aceite para prosseguir.');
+      throw new BadRequestException(
+        'Você deve ler e concordar com o Termo de Aceite para prosseguir.',
+      );
     }
 
     // Cliente (novo ou existente), validações e proposta na mesma transação: se qualquer

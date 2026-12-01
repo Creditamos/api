@@ -22,9 +22,7 @@ describe('EvolutionManagerService.isInstanceConnected', () => {
 
   it('retorna false quando a Evolution API está fora do ar (sem resposta)', async () => {
     const service = await makeService();
-    spyOn(axios, 'get').mockRejectedValue(
-      new AxiosError('connect ECONNREFUSED', 'ECONNREFUSED'),
-    );
+    spyOn(axios, 'get').mockRejectedValue(new AxiosError('connect ECONNREFUSED', 'ECONNREFUSED'));
 
     expect(await service.isInstanceConnected()).toBe(false);
   });

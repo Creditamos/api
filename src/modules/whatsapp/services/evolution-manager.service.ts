@@ -99,6 +99,12 @@ export class EvolutionManagerService implements OnModuleInit {
         this.logger.log(`Evolution instance "${this.instance}" does not exist yet`);
         return false;
       }
+      // Evolution fora do ar (sem resposta: ECONNREFUSED, timeout…): trata como
+      // desconectado em vez de derrubar o GET /whatsapp/status com 500 a cada polling.
+      if (error instanceof AxiosError && !error.response) {
+        this.logger.warn(`Evolution API unreachable (${error.code ?? error.message})`);
+        return false;
+      }
       throw error;
     }
   }

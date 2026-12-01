@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it, spyOn } from 'bun:test';
 import axios, { AxiosError } from 'axios';
+import { EvolutionManagerService } from './evolution-manager.service';
 
 beforeAll(() => {
   process.env.EVOLUTION_API_URL ??= 'http://evolution.test';
@@ -8,8 +9,8 @@ beforeAll(() => {
   process.env.EVOLUTION_WEBHOOK_SECRET ??= 'secret';
 });
 
-async function makeService() {
-  const { EvolutionManagerService } = await import('./evolution-manager.service');
+// As variáveis de ambiente são lidas ao instanciar (campos da classe), não no import.
+async function makeService(): Promise<EvolutionManagerService> {
   return new EvolutionManagerService();
 }
 

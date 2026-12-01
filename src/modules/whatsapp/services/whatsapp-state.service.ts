@@ -2,10 +2,16 @@ import { Injectable } from '@nestjs/common';
 
 export type ConnectionStatus = 'open' | 'connecting' | 'close';
 
+/** Validade de cada QR code mostrado no painel (Figma: "O código expira em 0:45"). */
+export const QRCODE_VALIDITY_MS: number =
+  Number(process.env.WHATSAPP_QRCODE_VALIDITY_SECONDS ?? 45) * 1000;
+
 export interface WhatsappState {
   connectionStatus: ConnectionStatus;
   qrcode: string | null;
   qrcodeUpdatedAt: number | null;
+  /** Momento (epoch ms) em que o QR atual deixa de valer. */
+  qrcodeExpiresAt: number | null;
 }
 
 @Injectable()
@@ -37,13 +43,18 @@ export class WhatsappStateService {
       connectionStatus: this.connectionStatus,
       qrcode: this.qrcode,
       qrcodeUpdatedAt: this.qrcodeUpdatedAt,
+      qrcodeExpiresAt:
+        this.qrcodeUpdatedAt === null ? null : this.qrcodeUpdatedAt + QRCODE_VALIDITY_MS,
     };
   }
 
-  public isQrcodeStale(ttlMs: number): boolean {
-    if (!this.qrcode || this.qrcodeUpdatedAt === null) {
-      return true;
-    }
-    return Date.now() - this.qrcodeUpdatedAt > ttlMs;
+  /** Já houve um QR nesta sessão de pareamento (válido ou vencido). */
+  public hasQrcode(): boolean {
+    return this.qrcode !== null && this.qrcodeUpdatedAt !== null;
+  }
+
+  public isQrcodeExpired(now: number = Date.now()): boolean {
+    if (!this.hasQrcode()) return false;
+    return now >= (this.qrcodeUpdatedAt as number) + QRCODE_VALIDITY_MS;
   }
 }

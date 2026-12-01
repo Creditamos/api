@@ -25,6 +25,16 @@ type NewProposalClient = Pick<
   'name' | 'phone' | 'headquarters_id' | 'class_id' | 'subclass_id'
 >;
 
+export interface DashboardSummary {
+  proposals: number;
+  pending: number;
+  totalClients: number;
+  activeClients: number;
+  approvedCount: number;
+  /** Decimal em texto (ex.: "5000.00"), como `requestedAmount`. */
+  approvedLimit: string;
+}
+
 @Injectable()
 export class ProposalsService {
   public constructor(
@@ -56,8 +66,44 @@ export class ProposalsService {
     private readonly em: EntityManager,
   ) {}
 
-  public async findAll(): Promise<CreditProposal[]> {
-    return this.repo.find({}, { populate: ['client', 'product', 'supplier', 'operator'] });
+  /**
+   * Lista as propostas da mais nova para a mais antiga. `status` e `limit` são opcionais
+   * (o Painel usa `limit=6` para "Propostas recentes" sem baixar a lista inteira).
+   */
+  public async findAll(options: { status?: string; limit?: number } = {}): Promise<CreditProposal[]> {
+    return this.repo.find(options.status ? { status: options.status } : {}, {
+      populate: ['client', 'product', 'supplier', 'operator'],
+      orderBy: { createdAt: 'DESC' },
+      limit: options.limit,
+    });
+  }
+
+  /**
+   * Totais dos cards do Painel calculados no banco (COUNT/SUM), sem carregar listas.
+   * Regras atuais (a validar com o negócio, P19): "Pendências" = status PENDING;
+   * "Limite aprovado" = soma do valor solicitado das propostas APPROVED.
+   */
+  public async getDashboardSummary(): Promise<DashboardSummary> {
+    const [proposals, pending, totalClients, activeClients, approvedRows] = await Promise.all([
+      this.repo.count({}),
+      this.repo.count({ status: 'PENDING' }),
+      this.clientRepo.count({}),
+      this.clientRepo.count({ isActive: true }),
+      this.em
+        .getConnection()
+        .execute<{ count: string; total: string }[]>(
+          "select count(*) as count, coalesce(sum(requested_amount), 0) as total from credit_proposals where status = 'APPROVED'",
+        ),
+    ]);
+
+    return {
+      proposals,
+      pending,
+      totalClients,
+      activeClients,
+      approvedCount: Number(approvedRows[0]?.count ?? 0),
+      approvedLimit: String(approvedRows[0]?.total ?? '0'),
+    };
   }
 
   public async findByClientId(clientId: string): Promise<CreditProposal[]> {

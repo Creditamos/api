@@ -9,6 +9,7 @@ import { Product } from '../products/entities/product.entity';
 import { CompanySupplier } from '../suppliers/entities/company-supplier.entity';
 import { Supplier } from '../suppliers/supplier.entity';
 import { AcceptanceController } from './controllers/acceptance.controller';
+import { DashboardController } from './controllers/dashboard.controller';
 import { FnaiController } from './controllers/fnai.controller';
 import { ProposalsController } from './controllers/proposals.controller';
 import { CreditProposal } from './entities/credit-proposal.entity';
@@ -35,7 +36,7 @@ import { ProposalsService } from './services/proposals.service';
     BotFlowModule,
     ClientsModule,
   ],
-  controllers: [ProposalsController, AcceptanceController, FnaiController],
+  controllers: [ProposalsController, AcceptanceController, FnaiController, DashboardController],
   providers: [
     ProposalsService,
     CreditOfferService,

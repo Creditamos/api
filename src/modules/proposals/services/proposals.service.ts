@@ -112,9 +112,11 @@ export class ProposalsService {
     const proposal: CreditProposal = await this.em.transactional(async () => {
       const client: Client = await this.resolveClient(data.client_document, data.new_client);
 
-      const directCompany: Client | undefined =
+      // PF pode ter proposta sem empresa vinculada. Quando há empresa (PJ, ou PF com
+      // matriz), ela precisa estar ativa e o produto, liberado para ela.
+      const company: Client | undefined =
         client.personType === 'CORPORATE' ? client : client.headquarters;
-      if (!directCompany?.isActive) {
+      if (company && !company.isActive) {
         throw new BadRequestException('A empresa do cliente está inativa');
       }
 
@@ -124,18 +126,27 @@ export class ProposalsService {
       if (data.product_id && !product) throw new BadRequestException('Product not found');
 
       if (product) {
-        const companyIds = [directCompany.id];
-        if (directCompany.headquarters?.id) {
-          companyIds.push(directCompany.headquarters.id);
+        if (!product.supplier.isActive) {
+          throw new BadRequestException('Product not available for this company');
         }
 
-        const binding = await this.companySupplierRepo.findOne({
-          headquarters: { $in: companyIds },
-          supplier: product.supplier.id,
-          isActive: true,
-        });
-        if (!binding || !product.supplier.isActive) {
-          throw new BadRequestException('Product not available for this company');
+        if (company) {
+          const companyIds = [company.id];
+          if (company.headquarters?.id) {
+            companyIds.push(company.headquarters.id);
+          }
+
+          const binding = await this.companySupplierRepo.findOne({
+            headquarters: { $in: companyIds },
+            supplier: product.supplier.id,
+            isActive: true,
+          });
+          if (!binding) {
+            throw new BadRequestException('Product not available for this company');
+          }
+        } else if (!product.clientTypes.includes('INDIVIDUAL')) {
+          // PF sem empresa: não há vínculo empresa↔fornecedor; basta o produto atender PF.
+          throw new BadRequestException('Produto não disponível para pessoa física');
         }
       }
 

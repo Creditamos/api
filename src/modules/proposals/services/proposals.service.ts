@@ -35,6 +35,25 @@ export interface DashboardSummary {
   approvedLimit: string;
 }
 
+/**
+ * P19: status que contam como "Pendências" no Painel. Segue a doc de negócio: "pendência" é a
+ * decisão `03` do operador, que leva a `PENDING_INFO` (doc 03, seção 4), e a aba "Pendentes"
+ * do Painel mostra só `PENDING_INFO` (doc 10, Painel).
+ */
+export const DASHBOARD_PENDING_STATUSES = ['PENDING_INFO'] as const;
+
+/**
+ * Lê o filtro `?status=` da lista. Aceita um status ou vários separados por vírgula
+ * (ex.: `PENDING,REVIEW`), para as abas que juntam estados (doc 10, Painel).
+ */
+export function parseStatusFilter(status?: string): string[] | undefined {
+  const statuses = (status ?? '')
+    .split(',')
+    .map((value) => value.trim().toUpperCase())
+    .filter(Boolean);
+  return statuses.length > 0 ? [...new Set(statuses)] : undefined;
+}
+
 @Injectable()
 export class ProposalsService {
   public constructor(
@@ -73,7 +92,9 @@ export class ProposalsService {
   public async findAll(
     options: { status?: string; limit?: number } = {},
   ): Promise<CreditProposal[]> {
-    return this.repo.find(options.status ? { status: options.status } : {}, {
+    const statuses = parseStatusFilter(options.status);
+    // Mais nova primeiro: o Painel usa esta ordem em "Propostas recentes" (P19).
+    return this.repo.find(statuses ? { status: { $in: statuses } } : {}, {
       populate: ['client', 'product', 'supplier', 'operator'],
       orderBy: { createdAt: 'DESC' },
       limit: options.limit,
@@ -82,19 +103,23 @@ export class ProposalsService {
 
   /**
    * Totais dos cards do Painel calculados no banco (COUNT/SUM), sem carregar listas.
-   * Regras atuais (a validar com o negócio, P19): "Pendências" = status PENDING;
-   * "Limite aprovado" = soma do valor solicitado das propostas APPROVED.
+   * Regras (P19, pelas docs de negócio 03 e 10):
+   * - "Pendências" = propostas em `PENDING_INFO` (pendência aberta pelo operador ou pela
+   *   pré-análise, esperando informações);
+   * - "Limite aprovado" = soma do limite pré-aprovado pelo banco (`pre_approved_limit`) das
+   *   propostas `APPROVED`. Quando a proposta foi aprovada direto pelo painel, sem pré-análise,
+   *   não há limite do banco e vale o valor solicitado.
    */
   public async getDashboardSummary(): Promise<DashboardSummary> {
     const [proposals, pending, totalClients, activeClients, approvedRows] = await Promise.all([
       this.repo.count({}),
-      this.repo.count({ status: 'PENDING' }),
+      this.repo.count({ status: { $in: [...DASHBOARD_PENDING_STATUSES] } }),
       this.clientRepo.count({}),
       this.clientRepo.count({ isActive: true }),
       this.em
         .getConnection()
         .execute<{ count: string; total: string }[]>(
-          "select count(*) as count, coalesce(sum(requested_amount), 0) as total from credit_proposals where status = 'APPROVED'",
+          "select count(*) as count, coalesce(sum(coalesce(pre_approved_limit, requested_amount)), 0) as total from credit_proposals where status = 'APPROVED'",
         ),
     ]);
 

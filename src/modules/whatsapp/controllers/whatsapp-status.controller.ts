@@ -50,15 +50,39 @@ export class WhatsappStatusController {
     return this.toResponse();
   }
 
-  /** "Gerar novo código": pede um QR novo à Evolution e reinicia a validade. */
+  /**
+   * "Gerar novo código": reinicia a sessão de pareamento na Evolution (o `connect`
+   * sozinho devolveria o mesmo código) e busca o QR novo, tentando por alguns segundos.
+   */
   @Post('qrcode')
   @HttpCode(200)
   public async regenerateQrcode(): Promise<WhatsappStatusResponse> {
-    if (this.whatsappStateService.getStatus().connectionStatus !== 'open') {
-      await this.fetchAndStoreQrcode();
+    if (this.whatsappStateService.getStatus().connectionStatus === 'open') {
+      return this.toResponse();
     }
+
+    const previous = this.whatsappStateService.getStatus().qrcode;
+    await this.evolutionManagerService.restartInstance();
+    this.whatsappStateService.clearQrcode();
+
+    for (let attempt = 0; attempt < WhatsappStatusController.REGENERATE_ATTEMPTS; attempt++) {
+      const code = await this.evolutionManagerService.fetchQrcodeCode();
+      if (code && this.isValidCode(code) && code !== previous) {
+        this.whatsappStateService.updateQrcode(code);
+        break;
+      }
+      await new Promise((resolve) =>
+        setTimeout(resolve, WhatsappStatusController.REGENERATE_DELAY_MS),
+      );
+    }
+
+    // Sem código novo ainda: o painel mostra "Gerando código" e o próximo GET (ou o
+    // webhook QRCODE_UPDATED) traz o QR.
     return this.toResponse();
   }
+
+  private static readonly REGENERATE_ATTEMPTS: number = 5;
+  private static readonly REGENERATE_DELAY_MS: number = 1000;
 
   private async fetchAndStoreQrcode(): Promise<void> {
     const code = await this.evolutionManagerService.fetchQrcodeCode();

@@ -111,6 +111,24 @@ export class EvolutionManagerService implements OnModuleInit {
     }
   }
 
+  /**
+   * Reinicia a sessão de pareamento da instância. É o que força um QR novo:
+   * `/instance/connect` sozinho devolve o mesmo código enquanto ele estiver ativo.
+   */
+  public async restartInstance(): Promise<boolean> {
+    try {
+      await axios.post(
+        `${this.apiUrl}/instance/restart/${this.instance}`,
+        {},
+        { headers: this.buildHeaders(), timeout: 10000 },
+      );
+      return true;
+    } catch (error) {
+      this.logger.warn('Failed to restart Evolution instance', (error as Error).stack);
+      return false;
+    }
+  }
+
   public async fetchQrcodeCode(): Promise<string | null> {
     try {
       const url: string = `${this.apiUrl}/instance/connect/${this.instance}`;

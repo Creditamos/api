@@ -6,15 +6,20 @@ import { WhatsappStatusController } from './whatsapp-status.controller';
 function harness(connected = false) {
   const state = new WhatsappStateService();
   let counter = 0;
+  let restarts = 0;
   const evolution = {
     isInstanceConnected: async () => connected,
     fetchQrcodeCode: async () => `qr-code-${++counter}`,
+    restartInstance: async () => {
+      restarts++;
+      return true;
+    },
   };
   const controller = new WhatsappStatusController(
     state,
     evolution as unknown as EvolutionManagerService,
   );
-  return { controller, fetches: () => counter };
+  return { controller, fetches: () => counter, restarts: () => restarts };
 }
 
 describe('WhatsappStatusController — validade do QR code (P20)', () => {
@@ -57,8 +62,8 @@ describe('WhatsappStatusController — validade do QR code (P20)', () => {
     expect(fetches()).toBe(1);
   });
 
-  it('"Gerar novo código" busca outro QR e reinicia a validade', async () => {
-    const { controller, fetches } = harness();
+  it('"Gerar novo código" reinicia a sessão, busca outro QR e reinicia a validade', async () => {
+    const { controller, fetches, restarts } = harness();
     const t0 = Date.now();
     await controller.getStatus();
 
@@ -68,6 +73,7 @@ describe('WhatsappStatusController — validade do QR code (P20)', () => {
     expect(res.qrcode).toBe('qr-code-2');
     expect(res.qrcodeExpired).toBe(false);
     expect(fetches()).toBe(2);
+    expect(restarts()).toBe(1);
   });
 
   it('conectado: sem QR e sem validade', async () => {

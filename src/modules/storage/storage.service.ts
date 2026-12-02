@@ -42,6 +42,10 @@ const EXT_BY_MIME: Record<string, string> = {
 
 export const KYC_MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
 
+/** Foto do usuário: só imagens comuns de navegador, até 2 MB. */
+export const AVATAR_MAX_FILE_SIZE = 2 * 1024 * 1024;
+const AVATAR_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+
 @Injectable()
 export class StorageService {
   private readonly logger = new Logger(StorageService.name);
@@ -66,6 +70,29 @@ export class StorageService {
       clientId,
       `${side}-${fingerprint}-${randomUUIDv7().slice(0, 8)}.${ext}`,
     );
+
+    if (this.config.driver === 's3') {
+      return this.saveToS3(file, key);
+    }
+    return this.saveLocal(file, key);
+  }
+
+  /** Salva a foto do usuário em `avatars/<userId>/` (local ou S3, como os documentos). */
+  public async saveAvatar(file: UploadedKycFile, userId: string): Promise<StoredFile> {
+    if (!file?.buffer || file.buffer.length === 0) {
+      throw new BadRequestException('Empty file upload');
+    }
+    if (file.size > AVATAR_MAX_FILE_SIZE) {
+      throw new BadRequestException(`File too large: max ${AVATAR_MAX_FILE_SIZE / 1024 / 1024}MB`);
+    }
+    if (!AVATAR_MIME_TYPES.has(file.mimetype)) {
+      throw new BadRequestException(
+        `Unsupported file type: ${file.mimetype}. Allowed: JPG, PNG, WEBP`,
+      );
+    }
+
+    const ext: string = EXT_BY_MIME[file.mimetype] ?? 'bin';
+    const key: string = posix.join('avatars', userId, `${randomUUIDv7()}.${ext}`);
 
     if (this.config.driver === 's3') {
       return this.saveToS3(file, key);

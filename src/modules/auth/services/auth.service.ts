@@ -42,6 +42,18 @@ export class AuthService {
 
   public constructor(private readonly em: EntityManager) {}
 
+  /** Troca (ou remove, com `null`) a foto do usuário logado. */
+  public async setAvatar(userId: string, avatarUrl: string | null): Promise<UserPublicProfile> {
+    const user: User = await this.em.findOneOrFail(
+      User,
+      { id: userId },
+      { populate: ['userRoles', 'userRoles.role'] },
+    );
+    user.avatarUrl = avatarUrl;
+    await this.em.flush();
+    return user.toPublic();
+  }
+
   public get sessionConfig(): SessionConfig {
     return this.config;
   }

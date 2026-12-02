@@ -11,6 +11,12 @@ export interface ClientResponse {
   code: string;
   headquarters: string | null;
   masterAgent: string | null;
+  /** Código e nome da matriz/empresa, para exibir sem buscar a lista de clientes (P38). */
+  headquartersRef: ClientClassificationRef | null;
+  /** Código e nome do representante/parceiro master (P38). */
+  masterAgentRef: ClientClassificationRef | null;
+  /** Só em GET /clients/:id: há clientes ativos ligados a este (matriz ou representante). */
+  hasDependents?: boolean;
   class: ClientClassificationRef | null;
   subclass: ClientClassificationRef | null;
   group: ClientClassificationRef | null;
@@ -62,6 +68,16 @@ export function toClientResponse(client: Client): ClientResponse {
     code: client.code,
     headquarters: client.headquarters?.id ?? null,
     masterAgent: client.masterAgent?.id ?? null,
+    headquartersRef: client.headquarters
+      ? {
+          id: client.headquarters.id,
+          code: client.headquarters.code,
+          name: client.headquarters.name,
+        }
+      : null,
+    masterAgentRef: client.masterAgent
+      ? { id: client.masterAgent.id, code: client.masterAgent.code, name: client.masterAgent.name }
+      : null,
     class: client.class
       ? { id: client.class.id, code: client.class.code, name: client.class.name }
       : null,

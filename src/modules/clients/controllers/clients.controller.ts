@@ -9,6 +9,7 @@ import {
   Param,
   Post,
   Put,
+  Query,
   UploadedFiles,
   UseInterceptors,
 } from '@nestjs/common';
@@ -40,6 +41,12 @@ export class ClientsController {
   @Get()
   public findAll() {
     return this.clientsService.findAll();
+  }
+
+  /** Seletor "Empresa" do modal Nova proposta: PJ ativas, com busca por nome ou CNPJ (P32). */
+  @Get('companies')
+  public searchCompanies(@Query('q') q?: string, @Query('limit') limit?: string) {
+    return this.clientsService.searchCompanies(q ?? '', limit ? Number(limit) : undefined);
   }
 
   @Get('network')

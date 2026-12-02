@@ -1,4 +1,4 @@
-import type { EntityRepository } from '@mikro-orm/core';
+import type { EntityRepository, FilterQuery } from '@mikro-orm/core';
 import { InjectRepository } from '@mikro-orm/nestjs';
 import { EntityManager } from '@mikro-orm/postgresql';
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
@@ -28,6 +28,18 @@ import { ClientSubgroup } from '../entities/client-subgroup.entity';
 import { nextClientCode } from '../utils/client-code.util';
 
 const FULL_DOCUMENT_LENGTH = 11;
+const COMPANY_SEARCH_MAX = 20;
+
+export interface CompanyOption {
+  id: string;
+  name: string;
+  documentNumber: string;
+}
+
+/** Escapa `%`, `_` e `\` para usar o texto do usuário dentro de um LIKE. */
+function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/g, (char) => `\\${char}`);
+}
 const CLIENT_POPULATE: (
   | 'class'
   | 'subclass'
@@ -85,6 +97,28 @@ export class ClientsService {
   public async findAll(): Promise<ClientResponse[]> {
     const clients = await this.repo.find({ isActive: true }, { populate: this.populations() });
     return toClientResponseList(clients);
+  }
+
+  /**
+   * Empresas (PJ) ativas para o seletor "Empresa" do modal Nova proposta (P32).
+   * Busca por nome ou CNPJ e devolve só o necessário, no máximo `COMPANY_SEARCH_MAX` itens.
+   */
+  public async searchCompanies(query = '', limit = COMPANY_SEARCH_MAX): Promise<CompanyOption[]> {
+    const term = query.trim().slice(0, 100);
+    const digits = term.replace(/\D/g, '');
+    const where: FilterQuery<Client> = { personType: 'CORPORATE', isActive: true };
+    if (term) {
+      const byName = { name: { $ilike: `%${escapeLike(term)}%` } };
+      where.$or =
+        digits.length >= 2 ? [byName, { documentNumber: { $like: `%${digits}%` } }] : [byName];
+    }
+
+    const companies = await this.repo.find(where, {
+      orderBy: { name: 'asc' },
+      limit: Math.min(Math.max(1, Math.trunc(limit) || COMPANY_SEARCH_MAX), COMPANY_SEARCH_MAX),
+      fields: ['id', 'name', 'documentNumber'],
+    });
+    return companies.map((c) => ({ id: c.id, name: c.name, documentNumber: c.documentNumber }));
   }
 
   public async findByDocument(documentNumber: string): Promise<ClientResponse | null> {

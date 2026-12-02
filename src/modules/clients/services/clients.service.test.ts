@@ -152,3 +152,63 @@ describe('ClientsService references', () => {
     expect(target.masterAgent).toBeUndefined();
   });
 });
+
+describe('ClientsService.searchCompanies (P32)', () => {
+  function serviceCapturing() {
+    const calls: Array<{ where: Record<string, unknown>; options: Record<string, unknown> }> = [];
+    const repo = {
+      find: async (where: Record<string, unknown>, options: Record<string, unknown>) => {
+        calls.push({ where, options });
+        return [
+          Client.create({
+            code: '1',
+            personType: 'CORPORATE',
+            documentNumber: '11222333000181',
+            name: 'Alfa Comércio LTDA',
+          }),
+        ];
+      },
+    } as unknown as EntityRepository<Client>;
+    const service = new ClientsService(
+      repo,
+      repoMock(),
+      repoMock(),
+      repoMock(),
+      repoMock(),
+      emMock(),
+    );
+    return { service, calls };
+  }
+
+  it('só PJ ativas, sem filtro de texto quando a busca está vazia', async () => {
+    const { service, calls } = serviceCapturing();
+    const result = await service.searchCompanies('');
+
+    expect(calls[0].where).toEqual({ personType: 'CORPORATE', isActive: true });
+    expect(calls[0].options.limit).toBe(20);
+    expect(result).toEqual([
+      { id: expect.any(String), name: 'Alfa Comércio LTDA', documentNumber: '11222333000181' },
+    ]);
+  });
+
+  it('busca por nome e pelos dígitos do CNPJ (com ou sem máscara)', async () => {
+    const { service, calls } = serviceCapturing();
+    await service.searchCompanies('11.222');
+
+    expect(calls[0].where.$or).toEqual([
+      { name: { $ilike: '%11.222%' } },
+      { documentNumber: { $like: '%11222%' } },
+    ]);
+  });
+
+  it('escapa curingas do LIKE e limita a 20 resultados', async () => {
+    const { service, calls } = serviceCapturing();
+    await service.searchCompanies('50%_off', 500);
+
+    expect(calls[0].where.$or).toEqual([
+      { name: { $ilike: '%50\\%\\_off%' } },
+      { documentNumber: { $like: '%50%' } },
+    ]);
+    expect(calls[0].options.limit).toBe(20);
+  });
+});

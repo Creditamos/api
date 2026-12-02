@@ -37,30 +37,13 @@ export interface ClientResponse {
   createdAt: Date;
 }
 
-function replaceDigits(original: string, masked: string): string {
-  let di = 0;
-  return original.replace(/\d/g, () => masked[di++] ?? '');
-}
-
-export function maskDocument(value: string): string {
-  const digits = value.replace(/\d/g, '');
-  if (digits.length <= 4) return '*'.repeat(digits.length);
-  const masked = digits.slice(0, -4).replace(/\d/g, '*') + digits.slice(-4);
-  return replaceDigits(value, masked);
-}
-
-export function maskPhone(value: string | null): string | null {
-  if (!value) return null;
-  const digits = value.replace(/\d/g, '');
-  if (digits.length <= 6) return '*'.repeat(digits.length);
-  const keepStart = 2;
-  const keepEnd = 4;
-  const masked =
-    digits.slice(0, keepStart) +
-    '*'.repeat(digits.length - keepStart - keepEnd) +
-    digits.slice(-keepEnd);
-  return replaceDigits(value, masked);
-}
+/*
+ * P39: documento e telefone saem completos. Todas as rotas de clientes exigem sessão de
+ * administrador (`@AdminAuth`), o painel precisa dos valores para editar, buscar e abrir
+ * propostas, e a máscara de exibição fica no painel (`web/src/lib/format.ts`). As antigas
+ * `maskDocument`/`maskPhone` daqui apagavam os dígitos (`/\d/g` no lugar de `/\D/g`) e
+ * devolviam texto vazio; foram removidas.
+ */
 
 export function toClientResponse(client: Client): ClientResponse {
   return {
@@ -91,9 +74,9 @@ export function toClientResponse(client: Client): ClientResponse {
       ? { id: client.subgroup.id, code: client.subgroup.code, name: client.subgroup.name }
       : null,
     personType: client.personType,
-    documentNumber: maskDocument(client.documentNumber),
+    documentNumber: client.documentNumber,
     name: client.name,
-    phone: maskPhone(client.phone ?? null),
+    phone: client.phone ?? null,
     email: client.email ?? null,
     bankCode: client.bankCode ?? null,
     agency: client.agency ?? null,

@@ -6,6 +6,44 @@ export interface ClientClassificationRef {
   name: string;
 }
 
+/**
+ * P22: campos do cadastro que ainda faltam. Qualquer pendência deixa o cadastro incompleto.
+ * Documento, nome e tipo de pessoa já são obrigatórios na criação, por isso não aparecem aqui.
+ */
+export const CLIENT_PENDING_ITEMS = [
+  'phone',
+  'email',
+  'class',
+  'bank_code',
+  'agency',
+  'account',
+  'account_digit',
+  'account_type',
+  'front_document',
+  'back_document',
+] as const;
+export type ClientPendingItem = (typeof CLIENT_PENDING_ITEMS)[number];
+
+function blank(value: string | null | undefined): boolean {
+  return value == null || value.trim() === '';
+}
+
+export function clientPendingItems(client: Client): ClientPendingItem[] {
+  const missing: Record<ClientPendingItem, boolean> = {
+    phone: blank(client.phone),
+    email: blank(client.email),
+    class: !client.class,
+    bank_code: blank(client.bankCode),
+    agency: blank(client.agency),
+    account: blank(client.account),
+    account_digit: blank(client.accountDigit),
+    account_type: blank(client.accountType),
+    front_document: blank(client.frontDocumentUrl),
+    back_document: blank(client.backDocumentUrl),
+  };
+  return CLIENT_PENDING_ITEMS.filter((item) => missing[item]);
+}
+
 export interface ClientResponse {
   id: string;
   code: string;
@@ -35,6 +73,9 @@ export interface ClientResponse {
   backDocumentUrl: string | null;
   isActive: boolean;
   createdAt: Date;
+  /** P22: o que falta no cadastro, na ordem do formulário. Vazio = cadastro completo. */
+  pendingItems: ClientPendingItem[];
+  isComplete: boolean;
 }
 
 /*
@@ -87,6 +128,10 @@ export function toClientResponse(client: Client): ClientResponse {
     backDocumentUrl: client.backDocumentUrl ?? null,
     isActive: client.isActive,
     createdAt: client.createdAt,
+    ...(() => {
+      const pendingItems = clientPendingItems(client);
+      return { pendingItems, isComplete: pendingItems.length === 0 };
+    })(),
   };
 }
 

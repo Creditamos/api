@@ -89,16 +89,25 @@ export class AuthController {
   ): Promise<UserPublicProfile> {
     if (!file) throw new BadRequestException('Send the image in the `file` field');
     const user: User = request.user as User;
+    const previousUrl: string | null | undefined = user.avatarUrl;
     const stored = await this.storageService.saveAvatar(file, user.id);
-    return this.authService.setAvatar(user.id, stored.url);
+    const profile: UserPublicProfile = await this.authService.setAvatar(user.id, stored.url);
+    // P34: a foto anterior só sai depois que a nova já está gravada no usuário.
+    if (previousUrl && previousUrl !== stored.url) {
+      await this.storageService.deleteAvatar(previousUrl, user.id);
+    }
+    return profile;
   }
 
   /** Remove a foto do usuário logado (a Top Bar volta a mostrar as iniciais). */
   @AdminAuth()
   @Delete('me/avatar')
-  public removeAvatar(@Req() request: Request): Promise<UserPublicProfile> {
+  public async removeAvatar(@Req() request: Request): Promise<UserPublicProfile> {
     const user: User = request.user as User;
-    return this.authService.setAvatar(user.id, null);
+    const previousUrl: string | null | undefined = user.avatarUrl;
+    const profile: UserPublicProfile = await this.authService.setAvatar(user.id, null);
+    if (previousUrl) await this.storageService.deleteAvatar(previousUrl, user.id);
+    return profile;
   }
 
   @AdminAuth()

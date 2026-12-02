@@ -1,4 +1,12 @@
-import { Controller, Get, HttpCode, Logger, Post } from '@nestjs/common';
+import {
+  BadGatewayException,
+  ConflictException,
+  Controller,
+  Get,
+  HttpCode,
+  Logger,
+  Post,
+} from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { AdminAuth } from '../../../common/decorators/admin-auth.decorator';
 import type { WhatsappStatusResponse } from '../dto/whatsapp-event.dto';
@@ -30,6 +38,7 @@ export class WhatsappStatusController {
     if (state.connectionStatus !== 'open' && reallyConnected) {
       this.logger.log('Evolution reports connected — syncing state to open');
       this.whatsappStateService.updateConnectionStatus('open');
+      await this.ensureDevice();
       return this.toResponse();
     }
 
@@ -39,6 +48,7 @@ export class WhatsappStatusController {
     }
 
     if (this.whatsappStateService.getStatus().connectionStatus === 'open') {
+      await this.ensureDevice();
       return this.toResponse();
     }
 
@@ -81,8 +91,63 @@ export class WhatsappStatusController {
     return this.toResponse();
   }
 
+  /**
+   * "Desconectar": encerra a sessão do aparelho na Evolution. O painel volta ao estado
+   * desconectado e o próximo GET começa um pareamento novo, com QR novo.
+   */
+  @Post('logout')
+  @HttpCode(200)
+  public async logout(): Promise<WhatsappStatusResponse> {
+    try {
+      await this.evolutionManagerService.logoutInstance();
+    } catch (error) {
+      this.logger.error('Failed to log out Evolution instance', (error as Error).stack);
+      throw new BadGatewayException('Não foi possível desconectar o WhatsApp. Tente de novo.');
+    }
+
+    this.whatsappStateService.updateConnectionStatus('close');
+    this.whatsappStateService.clearQrcode();
+    return this.toResponse();
+  }
+
+  /** "Enviar mensagem de teste": manda um texto para o próprio número conectado. */
+  @Post('test-message')
+  @HttpCode(200)
+  public async sendTestMessage(): Promise<{ sent: true; phoneNumber: string }> {
+    if (this.whatsappStateService.getStatus().connectionStatus !== 'open') {
+      throw new ConflictException('O WhatsApp não está conectado.');
+    }
+    await this.ensureDevice();
+    const phoneNumber = this.whatsappStateService.getStatus().device?.phoneNumber;
+    if (!phoneNumber) {
+      throw new ConflictException('Não foi possível identificar o número conectado.');
+    }
+
+    try {
+      await this.evolutionManagerService.sendText(
+        phoneNumber,
+        WhatsappStatusController.TEST_MESSAGE,
+      );
+    } catch (error) {
+      this.logger.error('Failed to send WhatsApp test message', (error as Error).stack);
+      throw new BadGatewayException('A mensagem de teste não foi enviada. Tente de novo.');
+    }
+
+    return { sent: true, phoneNumber };
+  }
+
+  private static readonly TEST_MESSAGE: string =
+    'Mensagem de teste do painel Creditamos: o WhatsApp está conectado e enviando mensagens aos clientes.';
+
   private static readonly REGENERATE_ATTEMPTS: number = 5;
   private static readonly REGENERATE_DELAY_MS: number = 1000;
+
+  /** Busca o número e o nome do aparelho uma vez por conexão (ficam em memória até desconectar). */
+  private async ensureDevice(): Promise<void> {
+    if (this.whatsappStateService.getStatus().device?.phoneNumber) return;
+    const device = await this.evolutionManagerService.fetchConnectedDevice();
+    if (device) this.whatsappStateService.updateDevice(device);
+  }
 
   private async fetchAndStoreQrcode(): Promise<void> {
     const code = await this.evolutionManagerService.fetchQrcodeCode();
@@ -104,6 +169,8 @@ export class WhatsappStatusController {
           ? null
           : new Date(state.qrcodeExpiresAt).toISOString(),
       qrcodeExpired: state.connectionStatus !== 'open' && expired,
+      phoneNumber: state.connectionStatus === 'open' ? (state.device?.phoneNumber ?? null) : null,
+      profileName: state.connectionStatus === 'open' ? (state.device?.profileName ?? null) : null,
     };
   }
 

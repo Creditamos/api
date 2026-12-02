@@ -3,12 +3,25 @@ import type { EvolutionManagerService } from '../services/evolution-manager.serv
 import { QRCODE_VALIDITY_MS, WhatsappStateService } from '../services/whatsapp-state.service';
 import { WhatsappStatusController } from './whatsapp-status.controller';
 
-function harness(connected = false) {
+function harness(initiallyConnected = false) {
   const state = new WhatsappStateService();
+  let connected = initiallyConnected;
   let counter = 0;
   let restarts = 0;
+  let deviceFetches = 0;
+  const sent: Array<{ number: string; text: string }> = [];
   const evolution = {
     isInstanceConnected: async () => connected,
+    fetchConnectedDevice: async () => {
+      deviceFetches++;
+      return { phoneNumber: '5511920180783', profileName: 'Creditamos' };
+    },
+    logoutInstance: async () => {
+      connected = false;
+    },
+    sendText: async (number: string, text: string) => {
+      sent.push({ number, text });
+    },
     fetchQrcodeCode: async () => `qr-code-${++counter}`,
     restartInstance: async () => {
       restarts++;
@@ -19,7 +32,13 @@ function harness(connected = false) {
     state,
     evolution as unknown as EvolutionManagerService,
   );
-  return { controller, fetches: () => counter, restarts: () => restarts };
+  return {
+    controller,
+    fetches: () => counter,
+    restarts: () => restarts,
+    deviceFetches: () => deviceFetches,
+    sent,
+  };
 }
 
 describe('WhatsappStatusController — validade do QR code (P20)', () => {
@@ -85,6 +104,49 @@ describe('WhatsappStatusController — validade do QR code (P20)', () => {
       qrcode: null,
       qrcodeExpiresAt: null,
       qrcodeExpired: false,
+      phoneNumber: '5511920180783',
+      profileName: 'Creditamos',
     });
+  });
+});
+
+describe('WhatsappStatusController — aparelho conectado (C18)', () => {
+  it('busca o número do aparelho uma vez por conexão', async () => {
+    const { controller, deviceFetches } = harness(true);
+    await controller.getStatus();
+    await controller.getStatus();
+
+    expect(deviceFetches()).toBe(1);
+  });
+
+  it('desconectar encerra a sessão e some com o número', async () => {
+    const { controller } = harness(true);
+    await controller.getStatus();
+
+    const res = await controller.logout();
+    expect(res.connectionStatus).toBe('close');
+    expect(res.phoneNumber).toBeNull();
+
+    const next = await controller.getStatus();
+    expect(next.connectionStatus).toBe('close');
+    expect(next.qrcode).toBe('qr-code-1');
+  });
+
+  it('mensagem de teste vai para o próprio número conectado', async () => {
+    const { controller, sent } = harness(true);
+    await controller.getStatus();
+
+    const res = await controller.sendTestMessage();
+    expect(res).toEqual({ sent: true, phoneNumber: '5511920180783' });
+    expect(sent).toHaveLength(1);
+    expect(sent[0].number).toBe('5511920180783');
+  });
+
+  it('mensagem de teste sem conexão responde 409', async () => {
+    const { controller, sent } = harness(false);
+    await controller.getStatus();
+
+    await expect(controller.sendTestMessage()).rejects.toThrow('não está conectado');
+    expect(sent).toHaveLength(0);
   });
 });

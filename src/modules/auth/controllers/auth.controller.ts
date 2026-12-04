@@ -1,8 +1,26 @@
-import { Body, Controller, Get, Post, Req, Res } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Post,
+  Req,
+  Res,
+  UploadedFile,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiBody, ApiConsumes } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import { AdminAuth } from '../../../common/decorators/admin-auth.decorator';
 import { IsPublic } from '../../../common/decorators/public.decorator';
+import {
+  AVATAR_MAX_FILE_SIZE,
+  StorageService,
+  type UploadedKycFile,
+} from '../../storage/storage.service';
 import { LoginDto } from '../dto/login.dto';
 import { User, type UserPublicProfile } from '../entities/user.entity';
 import { AuthService } from '../services/auth.service';
@@ -13,7 +31,10 @@ const LOGIN_RATE_LIMIT = { default: { limit: 5, ttl: 60_000 } };
 
 @Controller('auth')
 export class AuthController {
-  public constructor(private readonly authService: AuthService) {}
+  public constructor(
+    private readonly authService: AuthService,
+    private readonly storageService: StorageService,
+  ) {}
 
   /**
    * Login administrativo. Rate limited por IP; resposta genérica em falhas
@@ -50,6 +71,43 @@ export class AuthController {
   public me(@Req() request: Request): Promise<UserPublicProfile> {
     const user: User = request.user as User;
     return Promise.resolve(user.toPublic());
+  }
+
+  /** Troca a foto do usuário logado. Campo `file` (JPG, PNG ou WEBP, máx. 2 MB). */
+  @AdminAuth()
+  @Post('me/avatar')
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: { type: 'object', properties: { file: { type: 'string', format: 'binary' } } },
+  })
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: AVATAR_MAX_FILE_SIZE, files: 1 } }),
+  )
+  public async uploadAvatar(
+    @Req() request: Request,
+    @UploadedFile() file?: UploadedKycFile,
+  ): Promise<UserPublicProfile> {
+    if (!file) throw new BadRequestException('Send the image in the `file` field');
+    const user: User = request.user as User;
+    const previousUrl: string | null | undefined = user.avatarUrl;
+    const stored = await this.storageService.saveAvatar(file, user.id);
+    const profile: UserPublicProfile = await this.authService.setAvatar(user.id, stored.url);
+    // P34: a foto anterior só sai depois que a nova já está gravada no usuário.
+    if (previousUrl && previousUrl !== stored.url) {
+      await this.storageService.deleteAvatar(previousUrl, user.id);
+    }
+    return profile;
+  }
+
+  /** Remove a foto do usuário logado (a Top Bar volta a mostrar as iniciais). */
+  @AdminAuth()
+  @Delete('me/avatar')
+  public async removeAvatar(@Req() request: Request): Promise<UserPublicProfile> {
+    const user: User = request.user as User;
+    const previousUrl: string | null | undefined = user.avatarUrl;
+    const profile: UserPublicProfile = await this.authService.setAvatar(user.id, null);
+    if (previousUrl) await this.storageService.deleteAvatar(previousUrl, user.id);
+    return profile;
   }
 
   @AdminAuth()

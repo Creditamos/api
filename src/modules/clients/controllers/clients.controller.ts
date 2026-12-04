@@ -9,6 +9,7 @@ import {
   Param,
   Post,
   Put,
+  Query,
   UploadedFiles,
   UseInterceptors,
 } from '@nestjs/common';
@@ -42,6 +43,30 @@ export class ClientsController {
     return this.clientsService.findAll();
   }
 
+  /**
+   * Busca para os seletores de cliente (Empresa, Matriz, Representante): no máximo 20
+   * clientes ativos por nome, código ou documento (P32, P38).
+   */
+  @Get('lookup')
+  public lookup(
+    @Query('q') q?: string,
+    @Query('person_type') personType?: string,
+    @Query('partners') partners?: string,
+    @Query('exclude') exclude?: string,
+    @Query('limit') limit?: string,
+  ) {
+    if (personType && personType !== 'CORPORATE' && personType !== 'INDIVIDUAL') {
+      throw new BadRequestException('person_type must be CORPORATE or INDIVIDUAL');
+    }
+    return this.clientsService.searchClients({
+      query: q ?? '',
+      personType: personType as 'CORPORATE' | 'INDIVIDUAL' | undefined,
+      partnersOnly: partners === 'true' || partners === '1',
+      excludeId: exclude || undefined,
+      limit: limit ? Number(limit) : undefined,
+    });
+  }
+
   @Get('network')
   public getNetwork() {
     return this.clientsService.getNetwork();
@@ -59,6 +84,14 @@ export class ClientsController {
       throw new HttpException('Client not found', HttpStatus.NOT_FOUND);
     }
     return client;
+  }
+
+  @Get(':id/dependents')
+  public findDependents(@Param('id') id: string) {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+      throw new BadRequestException('Invalid client id');
+    }
+    return this.clientsService.findDependents(id);
   }
 
   @Get(':id')

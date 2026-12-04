@@ -6,11 +6,55 @@ export interface ClientClassificationRef {
   name: string;
 }
 
+/**
+ * P22: campos do cadastro que ainda faltam. Qualquer pendência deixa o cadastro incompleto.
+ * Documento, nome e tipo de pessoa já são obrigatórios na criação, por isso não aparecem aqui.
+ */
+export const CLIENT_PENDING_ITEMS = [
+  'phone',
+  'email',
+  'class',
+  'bank_code',
+  'agency',
+  'account',
+  'account_digit',
+  'account_type',
+  'front_document',
+  'back_document',
+] as const;
+export type ClientPendingItem = (typeof CLIENT_PENDING_ITEMS)[number];
+
+function blank(value: string | null | undefined): boolean {
+  return value == null || value.trim() === '';
+}
+
+export function clientPendingItems(client: Client): ClientPendingItem[] {
+  const missing: Record<ClientPendingItem, boolean> = {
+    phone: blank(client.phone),
+    email: blank(client.email),
+    class: !client.class,
+    bank_code: blank(client.bankCode),
+    agency: blank(client.agency),
+    account: blank(client.account),
+    account_digit: blank(client.accountDigit),
+    account_type: blank(client.accountType),
+    front_document: blank(client.frontDocumentUrl),
+    back_document: blank(client.backDocumentUrl),
+  };
+  return CLIENT_PENDING_ITEMS.filter((item) => missing[item]);
+}
+
 export interface ClientResponse {
   id: string;
   code: string;
   headquarters: string | null;
   masterAgent: string | null;
+  /** Código e nome da matriz/empresa, para exibir sem buscar a lista de clientes (P38). */
+  headquartersRef: ClientClassificationRef | null;
+  /** Código e nome do representante/parceiro master (P38). */
+  masterAgentRef: ClientClassificationRef | null;
+  /** Só em GET /clients/:id: há clientes ativos ligados a este (matriz ou representante). */
+  hasDependents?: boolean;
   class: ClientClassificationRef | null;
   subclass: ClientClassificationRef | null;
   group: ClientClassificationRef | null;
@@ -29,32 +73,18 @@ export interface ClientResponse {
   backDocumentUrl: string | null;
   isActive: boolean;
   createdAt: Date;
+  /** P22: o que falta no cadastro, na ordem do formulário. Vazio = cadastro completo. */
+  pendingItems: ClientPendingItem[];
+  isComplete: boolean;
 }
 
-function replaceDigits(original: string, masked: string): string {
-  let di = 0;
-  return original.replace(/\d/g, () => masked[di++] ?? '');
-}
-
-export function maskDocument(value: string): string {
-  const digits = value.replace(/\d/g, '');
-  if (digits.length <= 4) return '*'.repeat(digits.length);
-  const masked = digits.slice(0, -4).replace(/\d/g, '*') + digits.slice(-4);
-  return replaceDigits(value, masked);
-}
-
-export function maskPhone(value: string | null): string | null {
-  if (!value) return null;
-  const digits = value.replace(/\d/g, '');
-  if (digits.length <= 6) return '*'.repeat(digits.length);
-  const keepStart = 2;
-  const keepEnd = 4;
-  const masked =
-    digits.slice(0, keepStart) +
-    '*'.repeat(digits.length - keepStart - keepEnd) +
-    digits.slice(-keepEnd);
-  return replaceDigits(value, masked);
-}
+/*
+ * P39: documento e telefone saem completos. Todas as rotas de clientes exigem sessão de
+ * administrador (`@AdminAuth`), o painel precisa dos valores para editar, buscar e abrir
+ * propostas, e a máscara de exibição fica no painel (`web/src/lib/format.ts`). As antigas
+ * `maskDocument`/`maskPhone` daqui apagavam os dígitos (`/\d/g` no lugar de `/\D/g`) e
+ * devolviam texto vazio; foram removidas.
+ */
 
 export function toClientResponse(client: Client): ClientResponse {
   return {
@@ -62,6 +92,16 @@ export function toClientResponse(client: Client): ClientResponse {
     code: client.code,
     headquarters: client.headquarters?.id ?? null,
     masterAgent: client.masterAgent?.id ?? null,
+    headquartersRef: client.headquarters
+      ? {
+          id: client.headquarters.id,
+          code: client.headquarters.code,
+          name: client.headquarters.name,
+        }
+      : null,
+    masterAgentRef: client.masterAgent
+      ? { id: client.masterAgent.id, code: client.masterAgent.code, name: client.masterAgent.name }
+      : null,
     class: client.class
       ? { id: client.class.id, code: client.class.code, name: client.class.name }
       : null,
@@ -75,9 +115,9 @@ export function toClientResponse(client: Client): ClientResponse {
       ? { id: client.subgroup.id, code: client.subgroup.code, name: client.subgroup.name }
       : null,
     personType: client.personType,
-    documentNumber: maskDocument(client.documentNumber),
+    documentNumber: client.documentNumber,
     name: client.name,
-    phone: maskPhone(client.phone ?? null),
+    phone: client.phone ?? null,
     email: client.email ?? null,
     bankCode: client.bankCode ?? null,
     agency: client.agency ?? null,
@@ -88,6 +128,10 @@ export function toClientResponse(client: Client): ClientResponse {
     backDocumentUrl: client.backDocumentUrl ?? null,
     isActive: client.isActive,
     createdAt: client.createdAt,
+    ...(() => {
+      const pendingItems = clientPendingItems(client);
+      return { pendingItems, isComplete: pendingItems.length === 0 };
+    })(),
   };
 }
 

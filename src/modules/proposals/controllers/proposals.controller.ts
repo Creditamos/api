@@ -6,8 +6,10 @@ import {
   HttpException,
   HttpStatus,
   Param,
+  ParseIntPipe,
   Post,
   Put,
+  Query,
 } from '@nestjs/common';
 import { AdminAuth } from '../../../common/decorators/admin-auth.decorator';
 import { CreateProposalDto } from '../dto/create-proposal.dto';
@@ -22,8 +24,14 @@ export class ProposalsController {
   public constructor(private readonly proposalsService: ProposalsService) {}
 
   @Get()
-  findAll() {
-    return this.proposalsService.findAll();
+  findAll(
+    @Query('status') status?: string,
+    @Query('limit', new ParseIntPipe({ optional: true })) limit?: number,
+  ) {
+    return this.proposalsService.findAll({
+      status: status || undefined,
+      limit: limit && limit > 0 ? Math.min(limit, 100) : undefined,
+    });
   }
 
   @Get('client/:clientId')

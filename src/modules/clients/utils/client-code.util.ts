@@ -12,7 +12,7 @@ export async function nextClientCode(em: EntityManager): Promise<string> {
     .execute<Array<{ max: number | null }>>(
       "SELECT MAX(CAST(code AS INTEGER)) AS max FROM clients WHERE code ~ '^\\d+$'",
       [],
-      'all'
+      'all',
     );
 
   const max: number = rows[0]?.max ? Number(rows[0].max) : 0;

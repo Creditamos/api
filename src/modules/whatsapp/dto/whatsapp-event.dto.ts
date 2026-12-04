@@ -45,5 +45,14 @@ export class WhatsappEventDto {
 
 export interface WhatsappStatusResponse {
   connectionStatus: string;
+  /** QR code atual; `null` quando conectado, quando ainda não há código ou quando ele venceu. */
   qrcode: string | null;
+  /** ISO 8601: quando o QR atual deixa de valer. */
+  qrcodeExpiresAt: string | null;
+  /** O último QR venceu: o painel deve pedir "Gerar novo código". */
+  qrcodeExpired: boolean;
+  /** Número do aparelho conectado, só dígitos com o código do país; `null` se desconectado. */
+  phoneNumber: string | null;
+  /** Nome do perfil do WhatsApp conectado, quando a Evolution informa. */
+  profileName: string | null;
 }

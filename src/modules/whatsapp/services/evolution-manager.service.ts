@@ -16,6 +16,12 @@ interface CreateInstancePayload {
   webhook: CreateWebhookPayload;
 }
 
+export interface ConnectedDevice {
+  /** Só dígitos, com o código do país (ex.: 5511920180783). */
+  phoneNumber: string | null;
+  profileName: string | null;
+}
+
 interface WebhookConfig {
   url: string;
   enabled: boolean;
@@ -47,7 +53,7 @@ export class EvolutionManagerService implements OnModuleInit {
     // Retry logic with 5 attempts to wait for the Evolution API container to boot up
     const maxRetries = 5;
     const delayMs = 3000;
-    
+
     for (let attempt = 1; attempt <= maxRetries; attempt++) {
       try {
         const connected: boolean = await this.isInstanceConnected();
@@ -62,12 +68,14 @@ export class EvolutionManagerService implements OnModuleInit {
       } catch (error) {
         if (error instanceof AxiosError && error.code === 'ECONNREFUSED') {
           if (attempt < maxRetries) {
-            this.logger.warn(`Evolution API is not ready yet (attempt ${attempt}/${maxRetries}). Retrying in ${delayMs/1000}s...`);
-            await new Promise(resolve => setTimeout(resolve, delayMs));
+            this.logger.warn(
+              `Evolution API is not ready yet (attempt ${attempt}/${maxRetries}). Retrying in ${delayMs / 1000}s...`,
+            );
+            await new Promise((resolve) => setTimeout(resolve, delayMs));
             continue;
           }
         }
-        
+
         this.logger.error(
           `Failed to initialize Evolution instance "${this.instance}"`,
           (error as Error).stack,
@@ -99,8 +107,94 @@ export class EvolutionManagerService implements OnModuleInit {
         this.logger.log(`Evolution instance "${this.instance}" does not exist yet`);
         return false;
       }
+      // Evolution fora do ar (sem resposta: ECONNREFUSED, timeout…): trata como
+      // desconectado em vez de derrubar o GET /whatsapp/status com 500 a cada polling.
+      if (error instanceof AxiosError && !error.response) {
+        this.logger.warn(`Evolution API unreachable (${error.code ?? error.message})`);
+        return false;
+      }
       throw error;
     }
+  }
+
+  /**
+   * Reinicia a sessão de pareamento da instância. É o que força um QR novo:
+   * `/instance/connect` sozinho devolve o mesmo código enquanto ele estiver ativo.
+   */
+  public async restartInstance(): Promise<boolean> {
+    try {
+      await axios.post(
+        `${this.apiUrl}/instance/restart/${this.instance}`,
+        {},
+        { headers: this.buildHeaders(), timeout: 10000 },
+      );
+      return true;
+    } catch (error) {
+      this.logger.warn('Failed to restart Evolution instance', (error as Error).stack);
+      return false;
+    }
+  }
+
+  /**
+   * Dados do aparelho pareado: número (do `ownerJid`, ex.: 5511920180783@s.whatsapp.net)
+   * e nome do perfil. `null` quando a Evolution não responde ou a instância não existe.
+   */
+  public async fetchConnectedDevice(): Promise<ConnectedDevice | null> {
+    try {
+      const response = await axios.get(`${this.apiUrl}/instance/fetchInstances`, {
+        headers: this.buildHeaders(),
+        params: { instanceName: this.instance },
+        timeout: 10000,
+      });
+      const list: unknown[] = Array.isArray(response.data) ? response.data : [response.data];
+      const item = (list.find(
+        (entry) => (entry as Record<string, unknown> | null)?.name === this.instance,
+      ) ?? list[0]) as Record<string, unknown> | undefined;
+      const ownerJid: unknown = item?.ownerJid;
+      const phoneNumber: string | null =
+        typeof ownerJid === 'string'
+          ? ownerJid.split('@')[0].split(':')[0].replace(/\D/g, '') || null
+          : null;
+      const profileName: unknown = item?.profileName;
+
+      return {
+        phoneNumber,
+        profileName:
+          typeof profileName === 'string' && profileName.trim() ? profileName.trim() : null,
+      };
+    } catch (error) {
+      this.logger.warn(
+        'Failed to fetch connected device from Evolution API',
+        (error as Error).stack,
+      );
+      return null;
+    }
+  }
+
+  /** Encerra a sessão do aparelho pareado. O próximo pareamento começa com um QR novo. */
+  public async logoutInstance(): Promise<void> {
+    try {
+      await axios.delete(`${this.apiUrl}/instance/logout/${this.instance}`, {
+        headers: this.buildHeaders(),
+        timeout: 10000,
+      });
+    } catch (error) {
+      // 400 "instance is not connected": a sessão já não existe, então o resultado é o mesmo.
+      if (error instanceof AxiosError && error.response?.status === 400) {
+        this.logger.warn(`Evolution instance "${this.instance}" was already logged out`);
+        return;
+      }
+      throw error;
+    }
+  }
+
+  /** Envia um texto pela instância. Lança o erro da Evolution para quem chamou tratar. */
+  public async sendText(number: string, text: string): Promise<void> {
+    await axios.post(
+      `${this.apiUrl}/message/sendText/${this.instance}`,
+      { number, text },
+      { headers: this.buildHeaders(), timeout: 15000 },
+    );
   }
 
   public async fetchQrcodeCode(): Promise<string | null> {

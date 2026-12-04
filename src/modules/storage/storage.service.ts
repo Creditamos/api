@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
-import { isAbsolute, join, posix } from 'node:path';
+import { mkdir, unlink, writeFile } from 'node:fs/promises';
+import { isAbsolute, join, posix, resolve, sep } from 'node:path';
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { randomUUIDv7, S3Client } from 'bun';
 import { loadStorageConfig, type StorageConfig } from './storage.config';
@@ -42,6 +42,10 @@ const EXT_BY_MIME: Record<string, string> = {
 
 export const KYC_MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
 
+/** Foto do usuário: só imagens comuns de navegador, até 2 MB. */
+export const AVATAR_MAX_FILE_SIZE = 2 * 1024 * 1024;
+const AVATAR_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+
 @Injectable()
 export class StorageService {
   private readonly logger = new Logger(StorageService.name);
@@ -71,6 +75,84 @@ export class StorageService {
       return this.saveToS3(file, key);
     }
     return this.saveLocal(file, key);
+  }
+
+  /** Salva a foto do usuário em `avatars/<userId>/` (local ou S3, como os documentos). */
+  public async saveAvatar(file: UploadedKycFile, userId: string): Promise<StoredFile> {
+    if (!file?.buffer || file.buffer.length === 0) {
+      throw new BadRequestException('Empty file upload');
+    }
+    if (file.size > AVATAR_MAX_FILE_SIZE) {
+      throw new BadRequestException(`File too large: max ${AVATAR_MAX_FILE_SIZE / 1024 / 1024}MB`);
+    }
+    if (!AVATAR_MIME_TYPES.has(file.mimetype)) {
+      throw new BadRequestException(
+        `Unsupported file type: ${file.mimetype}. Allowed: JPG, PNG, WEBP`,
+      );
+    }
+
+    const ext: string = EXT_BY_MIME[file.mimetype] ?? 'bin';
+    const key: string = posix.join('avatars', userId, `${randomUUIDv7()}.${ext}`);
+
+    if (this.config.driver === 's3') {
+      return this.saveToS3(file, key);
+    }
+    return this.saveLocal(file, key);
+  }
+
+  /**
+   * Apaga a foto anterior do usuário (P34). Só aceita arquivos em `avatars/<userId>/`
+   * deste storage; qualquer outra URL é ignorada. Nunca lança: uma falha ao apagar
+   * só gera um aviso no log, para não atrapalhar a troca da foto.
+   * @returns `true` quando o arquivo foi apagado (ou já não existia).
+   */
+  public async deleteAvatar(url: string | null | undefined, userId: string): Promise<boolean> {
+    const key: string | null = url ? this.keyFromUrl(url) : null;
+    if (!key?.startsWith(`avatars/${userId}/`) || key.split('/').includes('..')) {
+      if (url) this.logger.warn(`Avatar not deleted: URL outside avatars/${userId}/ (${url})`);
+      return false;
+    }
+
+    try {
+      if (this.config.driver === 's3') {
+        const objectKey: string = this.config.s3Prefix
+          ? posix.join(this.config.s3Prefix, key)
+          : key;
+        await new S3Client({ bucket: this.config.s3Bucket, region: this.config.s3Region }).delete(
+          objectKey,
+        );
+      } else {
+        const root: string = resolve(this.config.localDir);
+        const absolutePath: string = resolve(root, key);
+        if (!absolutePath.startsWith(root + sep)) return false;
+        await unlink(absolutePath).catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== 'ENOENT') throw error;
+        });
+      }
+      this.logger.log(`Old avatar deleted: ${key}`);
+      return true;
+    } catch (error) {
+      this.logger.warn(`Failed to delete old avatar ${key}`, (error as Error).stack);
+      return false;
+    }
+  }
+
+  /** Caminho do arquivo (sem o `S3_PREFIX`) a partir da URL que este storage gerou. */
+  private keyFromUrl(url: string): string | null {
+    if (this.config.driver === 's3') {
+      const base = `https://${this.config.s3Bucket}.s3.${this.config.s3Region}.amazonaws.com/`;
+      if (!url.startsWith(base)) return null;
+      const objectKey: string = url.slice(base.length);
+      const prefix: string = this.config.s3Prefix ? `${this.config.s3Prefix}/` : '';
+      return objectKey.startsWith(prefix) ? objectKey.slice(prefix.length) : null;
+    }
+
+    let path: string = url;
+    if (this.config.publicBaseUrl && path.startsWith(this.config.publicBaseUrl)) {
+      path = path.slice(this.config.publicBaseUrl.length);
+    }
+    const prefix = `${this.config.localPublicPrefix.replace(/\/$/, '')}/`;
+    return path.startsWith(prefix) ? path.slice(prefix.length) : null;
   }
 
   private assertValidFile(file: UploadedKycFile): void {

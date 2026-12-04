@@ -1,5 +1,3 @@
-import { maskDocument } from './client-response.dto';
-
 export interface ClientNetworkResponse {
   client_id: string;
   client_name: string;
@@ -23,8 +21,6 @@ export function toNetworkResponseList(
     master_agent_name: string | null;
   }[],
 ): ClientNetworkResponse[] {
-  return rows.map((r) => ({
-    ...r,
-    document_number: maskDocument(r.document_number),
-  }));
+  // Documento completo, como em `toClientResponse` (P39): rota só de administradores.
+  return rows.map((r) => ({ ...r }));
 }

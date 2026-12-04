@@ -152,3 +152,107 @@ describe('ClientsService references', () => {
     expect(target.masterAgent).toBeUndefined();
   });
 });
+
+describe('ClientsService.searchClients (P32, P38)', () => {
+  function serviceCapturing(results: Client[][] = [], partnerCount = 0) {
+    const calls: Array<{ where: Record<string, unknown>; options: Record<string, unknown> }> = [];
+    const alfa = Client.create({
+      code: '1',
+      personType: 'CORPORATE',
+      documentNumber: '11222333000181',
+      name: 'Alfa Comércio LTDA',
+    });
+    const repo = {
+      find: async (where: Record<string, unknown>, options: Record<string, unknown>) => {
+        calls.push({ where, options });
+        return results[calls.length - 1] ?? [alfa];
+      },
+      count: async () => partnerCount,
+    } as unknown as EntityRepository<Client>;
+    const service = new ClientsService(
+      repo,
+      repoMock(),
+      repoMock(),
+      repoMock(),
+      repoMock(),
+      emMock(),
+    );
+    return { service, calls };
+  }
+
+  it('empresas: só PJ ativas, sem filtro de texto quando a busca está vazia', async () => {
+    const { service, calls } = serviceCapturing();
+    const result = await service.searchClients({ personType: 'CORPORATE' });
+
+    expect(calls[0].where).toEqual({ $and: [{ isActive: true }, { personType: 'CORPORATE' }] });
+    expect(calls[0].options.limit).toBe(20);
+    expect(result).toEqual([
+      {
+        id: expect.any(String),
+        code: '1',
+        name: 'Alfa Comércio LTDA',
+        personType: 'CORPORATE',
+        documentNumber: '11222333000181',
+        subclassName: null,
+      },
+    ]);
+  });
+
+  it('busca por nome, código e dígitos do documento (com ou sem máscara)', async () => {
+    const { service, calls } = serviceCapturing();
+    await service.searchClients({ query: '11.222' });
+
+    expect(calls[0].where).toEqual({
+      $and: [
+        { isActive: true },
+        {
+          $or: [
+            { name: { $ilike: '%11.222%' } },
+            { code: { $ilike: '11.222%' } },
+            { documentNumber: { $like: '%11222%' } },
+          ],
+        },
+      ],
+    });
+  });
+
+  it('escapa curingas do LIKE e limita a 20 resultados', async () => {
+    const { service, calls } = serviceCapturing();
+    await service.searchClients({ query: '50%_off', limit: 500 });
+
+    const and = calls[0].where.$and as Array<Record<string, unknown>>;
+    expect(and[1].$or).toContainEqual({ name: { $ilike: '%50\\%\\_off%' } });
+    expect(calls[0].options.limit).toBe(20);
+  });
+
+  it('não devolve o CPF de pessoa física e exclui o próprio cliente', async () => {
+    const pf = Client.create({
+      code: '7',
+      personType: 'INDIVIDUAL',
+      documentNumber: '52998224725',
+      name: 'Agente Master',
+    });
+    const { service, calls } = serviceCapturing([[pf]]);
+    const [option] = await service.searchClients({ excludeId: 'abc' });
+
+    expect(option.documentNumber).toBeNull();
+    expect((calls[0].where.$and as unknown[])[1]).toEqual({ id: { $ne: 'abc' } });
+  });
+
+  it('representantes: sem parceiros cadastrados, busca entre todos os clientes', async () => {
+    const { service, calls } = serviceCapturing([[], []], 0);
+    await service.searchClients({ partnersOnly: true });
+
+    expect(calls).toHaveLength(2);
+    expect(JSON.stringify(calls[0].where)).toContain('1.10');
+    expect(JSON.stringify(calls[1].where)).not.toContain('1.10');
+  });
+
+  it('representantes: com parceiros cadastrados, não amplia a busca', async () => {
+    const { service, calls } = serviceCapturing([[]], 3);
+    const result = await service.searchClients({ query: 'zzz', partnersOnly: true });
+
+    expect(calls).toHaveLength(1);
+    expect(result).toEqual([]);
+  });
+});

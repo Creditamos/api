@@ -1,4 +1,4 @@
-import type { EntityRepository } from '@mikro-orm/core';
+import type { EntityRepository, FilterQuery } from '@mikro-orm/core';
 import { InjectRepository } from '@mikro-orm/nestjs';
 import { EntityManager } from '@mikro-orm/postgresql';
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
@@ -28,6 +28,36 @@ import { ClientSubgroup } from '../entities/client-subgroup.entity';
 import { nextClientCode } from '../utils/client-code.util';
 
 const FULL_DOCUMENT_LENGTH = 11;
+const CLIENT_SEARCH_MAX = 20;
+/** Representantes/parceiros: classe 2 ou subclasses 1.10 e 1.11 (mesma regra do painel). */
+const PARTNER_FILTER: FilterQuery<Client> = {
+  $or: [{ class: { code: '2' } }, { subclass: { code: { $in: ['1.10', '1.11'] } } }],
+};
+
+/** Opção dos seletores de cliente (Empresa, Matriz, Representante). */
+export interface ClientOption {
+  id: string;
+  code: string;
+  name: string;
+  personType: string;
+  /** CNPJ (só dígitos) para empresas; `null` para PF, para não expor o CPF na busca. */
+  documentNumber: string | null;
+  subclassName: string | null;
+}
+
+export interface ClientSearchOptions {
+  query?: string;
+  personType?: ClientPersonType;
+  /** Só representantes/parceiros; se não houver nenhum cadastrado, busca entre todos. */
+  partnersOnly?: boolean;
+  excludeId?: string;
+  limit?: number;
+}
+
+/** Escapa `%`, `_` e `\` para usar o texto do usuário dentro de um LIKE. */
+function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/g, (char) => `\\${char}`);
+}
 const CLIENT_POPULATE: (
   | 'class'
   | 'subclass'
@@ -87,6 +117,61 @@ export class ClientsService {
     return toClientResponseList(clients);
   }
 
+  /**
+   * Busca para os seletores de cliente (P32, P38): só clientes ativos, por nome, código ou
+   * documento, no máximo `CLIENT_SEARCH_MAX` itens. Substitui baixar a lista inteira no painel.
+   */
+  public async searchClients(options: ClientSearchOptions = {}): Promise<ClientOption[]> {
+    const term = (options.query ?? '').trim().slice(0, 100);
+    const digits = term.replace(/\D/g, '');
+    const filters: FilterQuery<Client>[] = [{ isActive: true }];
+    if (options.personType) filters.push({ personType: options.personType });
+    if (options.excludeId) filters.push({ id: { $ne: options.excludeId } });
+    if (term) {
+      const text: FilterQuery<Client>[] = [
+        { name: { $ilike: `%${escapeLike(term)}%` } },
+        { code: { $ilike: `${escapeLike(term)}%` } },
+      ];
+      if (digits.length >= 2) text.push({ documentNumber: { $like: `%${digits}%` } });
+      filters.push({ $or: text });
+    }
+
+    const limit = Math.min(
+      Math.max(1, Math.trunc(options.limit ?? 0) || CLIENT_SEARCH_MAX),
+      CLIENT_SEARCH_MAX,
+    );
+    const run = (where: FilterQuery<Client>[]) =>
+      this.repo.find(where.length === 1 ? where[0] : { $and: where }, {
+        orderBy: { name: 'asc' },
+        limit,
+        populate: ['subclass'],
+      });
+
+    let clients = await run(options.partnersOnly ? [...filters, PARTNER_FILTER] : filters);
+    if (options.partnersOnly && clients.length === 0) {
+      const partners = await this.repo.count({ $and: [{ isActive: true }, PARTNER_FILTER] });
+      if (partners === 0) clients = await run(filters);
+    }
+
+    return clients.map((c) => ({
+      id: c.id,
+      code: c.code,
+      name: c.name,
+      personType: c.personType,
+      documentNumber: c.personType === 'CORPORATE' ? c.documentNumber : null,
+      subclassName: c.subclass?.name ?? null,
+    }));
+  }
+
+  /** Clientes ativos ligados a este (matriz ou representante): aba "Rede" do detalhe (P38). */
+  public async findDependents(id: string): Promise<ClientResponse[]> {
+    const clients = await this.repo.find(
+      { isActive: true, $or: [{ headquarters: id }, { masterAgent: id }] },
+      { populate: this.populations(), orderBy: { name: 'asc' } },
+    );
+    return toClientResponseList(clients);
+  }
+
   public async findByDocument(documentNumber: string): Promise<ClientResponse | null> {
     if (documentNumber.replace(/\D/g, '').length >= FULL_DOCUMENT_LENGTH) {
       const client = await this.repo.findOne(
@@ -101,7 +186,12 @@ export class ClientsService {
 
   public async findOne(id: string): Promise<ClientResponse | null> {
     const client = await this.repo.findOne({ id }, { populate: this.populations() });
-    return client ? toClientResponse(client) : null;
+    if (!client) return null;
+    const dependents = await this.repo.count({
+      isActive: true,
+      $or: [{ headquarters: id }, { masterAgent: id }],
+    });
+    return { ...toClientResponse(client), hasDependents: dependents > 0 };
   }
 
   public async create(data: CreateClientData): Promise<ClientResponse> {

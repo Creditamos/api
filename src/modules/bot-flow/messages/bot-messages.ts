@@ -79,8 +79,7 @@ export const LICENSE_PLATE_INVALID_MESSAGE: string =
 
 export const AMOUNT_PROMPT: string = 'Digite o valor total do bem.';
 
-export const DOWN_PAYMENT_PROMPT: string =
-  'Digite o valor da entrada.';
+export const DOWN_PAYMENT_PROMPT: string = 'Digite o valor da entrada.';
 
 export const DOWN_PAYMENT_INVALID_MESSAGE: string =
   'O Valor Da Entrada Precisa Ser Menor Ou Igual Ao Valor Total Do Crédito. Tente novamente.';
@@ -106,11 +105,7 @@ export function person_type_invalid_message(): string {
 export function confirmation_message(summary?: string): string {
   const header = 'Confira os dados da solicitação de crédito:\n\n';
   const body = summary ? `${summary}\n\n` : '';
-  return (
-    header +
-    body +
-    'Digite *1* para confirmar ou *0* para recomeçar.'
-  );
+  return header + body + 'Digite *1* para confirmar ou *0* para recomeçar.';
 }
 
 export function proposal_created_message(_clientName: string, _value: string): string {

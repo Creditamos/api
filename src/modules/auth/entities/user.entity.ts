@@ -43,6 +43,10 @@ export class User {
   @Property({ type: 'timestamptz', nullable: true })
   public lastLoginAt?: Date;
 
+  /** URL pública da foto do usuário (mostrada na Top Bar). */
+  @Property({ type: 'string', length: 500, nullable: true })
+  public avatarUrl?: string | null;
+
   @Property({ type: 'timestamptz', defaultRaw: 'CURRENT_TIMESTAMP' })
   public createdAt: Date = new Date();
 
@@ -80,6 +84,7 @@ export class User {
       email: this.email,
       roleNames,
       lastLoginAt: this.lastLoginAt ?? null,
+      avatarUrl: this.avatarUrl ?? null,
     };
   }
 }
@@ -92,4 +97,5 @@ export interface UserPublicProfile {
   email: string;
   roleNames: string[];
   lastLoginAt: Date | null;
+  avatarUrl: string | null;
 }

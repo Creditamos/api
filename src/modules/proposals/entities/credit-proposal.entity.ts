@@ -44,6 +44,10 @@ export class CreditProposal {
   @PrimaryKey({ type: 'uuid' })
   public id: string = randomUUIDv7();
 
+  /** P48: número curto e único (sequência do banco), exibido como "#123". */
+  @Property({ type: 'integer', defaultRaw: "nextval('credit_proposals_code_seq')", unique: true })
+  public code?: number;
+
   @ManyToOne(() => Client, { joinColumn: 'client_id' })
   public client!: Client;
 

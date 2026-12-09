@@ -68,3 +68,47 @@ describe('StorageService.deleteAvatar (P34)', () => {
     expect(await storage.deleteAvatar('https://exemplo.com/foto.png', USER)).toBe(false);
   });
 });
+
+describe('StorageService signatures (L22)', () => {
+  const PNG_BYTES = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    Buffer.from('assinatura'),
+  ]);
+  let dir: string;
+  let storage: StorageService;
+  const saved: Record<string, string | undefined> = {};
+
+  beforeAll(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'signature-test-'));
+    for (const name of ['STORAGE_DRIVER', 'STORAGE_LOCAL_DIR']) saved[name] = process.env[name];
+    process.env.STORAGE_DRIVER = 'local';
+    process.env.STORAGE_LOCAL_DIR = dir;
+    storage = new StorageService();
+  });
+
+  afterAll(async () => {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it('salva e lê a assinatura do cliente em signatures/', async () => {
+    const stored = await storage.saveSignature(PNG_BYTES, USER);
+    expect(stored.key.startsWith(`signatures/${USER}/`)).toBe(true);
+    expect(Buffer.from(await storage.readSignature(stored.key)).equals(PNG_BYTES)).toBe(true);
+  });
+
+  it('recusa o que não é PNG', async () => {
+    await expect(storage.saveSignature(Buffer.from('nao-e-png'), USER)).rejects.toThrow('PNG');
+  });
+
+  it('não lê arquivos fora de signatures/', async () => {
+    const avatar = await storage.saveAvatar(PNG, USER);
+    await expect(storage.readSignature(avatar.key)).rejects.toThrow('Assinatura não encontrada');
+    await expect(storage.readSignature('signatures/../avatars/x.png')).rejects.toThrow(
+      'Assinatura não encontrada',
+    );
+  });
+});

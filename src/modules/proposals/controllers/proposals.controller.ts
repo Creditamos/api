@@ -10,18 +10,23 @@ import {
   Post,
   Put,
   Query,
+  StreamableFile,
 } from '@nestjs/common';
 import { AdminAuth } from '../../../common/decorators/admin-auth.decorator';
 import { CreateProposalDto } from '../dto/create-proposal.dto';
 import { UpdateProposalOperatorDto } from '../dto/update-proposal-operator.dto';
 import { UpdateProposalStatusDto } from '../dto/update-proposal-status.dto';
 import { UpdateProposalSupplierDto } from '../dto/update-proposal-supplier.dto';
+import { AcceptanceService } from '../services/acceptance.service';
 import { ProposalsService } from '../services/proposals.service';
 
 @AdminAuth()
 @Controller('proposals')
 export class ProposalsController {
-  public constructor(private readonly proposalsService: ProposalsService) {}
+  public constructor(
+    private readonly proposalsService: ProposalsService,
+    private readonly acceptanceService: AcceptanceService,
+  ) {}
 
   @Get()
   findAll(
@@ -42,6 +47,14 @@ export class ProposalsController {
   @Get('status/:status')
   findByStatus(@Param('status') status: string) {
     return this.proposalsService.findByStatus(status);
+  }
+
+  /** Imagem da assinatura que o cliente usou no aceite. */
+  @Get(':id/acceptance-signature')
+  public async acceptanceSignature(@Param('id') id: string): Promise<StreamableFile> {
+    const image: Uint8Array | null = await this.acceptanceService.getAcceptanceSignature(id);
+    if (!image) throw new HttpException('Signature not found', HttpStatus.NOT_FOUND);
+    return new StreamableFile(image, { type: 'image/png', length: image.byteLength });
   }
 
   @Get(':id')

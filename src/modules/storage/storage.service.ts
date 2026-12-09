@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import { mkdir, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, posix, resolve, sep } from 'node:path';
-import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { randomUUIDv7, S3Client } from 'bun';
 import { loadStorageConfig, type StorageConfig } from './storage.config';
 
@@ -42,6 +42,10 @@ const EXT_BY_MIME: Record<string, string> = {
 
 export const KYC_MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
 
+/** Assinatura desenhada no aceite: PNG de até 512 KB. */
+export const SIGNATURE_MAX_FILE_SIZE = 512 * 1024;
+const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
 /** Foto do usuário: só imagens comuns de navegador, até 2 MB. */
 export const AVATAR_MAX_FILE_SIZE = 2 * 1024 * 1024;
 const AVATAR_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
@@ -75,6 +79,83 @@ export class StorageService {
       return this.saveToS3(file, key);
     }
     return this.saveLocal(file, key);
+  }
+
+  /** Valida um documento (tipo e tamanho) sem salvar: usado antes de gravar vários. */
+  public validateDocument(file: UploadedKycFile): void {
+    this.assertValidFile(file);
+  }
+
+  /**
+   * Salva um documento enviado por um formulário da landing em `leads/<leadId>/`.
+   * Mesmas regras dos documentos KYC: imagem ou PDF, até 10 MB.
+   */
+  public async saveLeadDocument(
+    file: UploadedKycFile,
+    leadId: string,
+    field: string,
+  ): Promise<StoredFile> {
+    this.assertValidFile(file);
+    const ext: string = EXT_BY_MIME[file.mimetype] ?? 'bin';
+    const safeField: string = field.replace(/[^a-z0-9_-]/gi, '').slice(0, 40) || 'arquivo';
+    const key: string = posix.join('leads', leadId, `${safeField}-${randomUUIDv7()}.${ext}`);
+
+    if (this.config.driver === 's3') {
+      return this.saveToS3(file, key);
+    }
+    return this.saveLocal(file, key);
+  }
+
+  /**
+   * Salva a assinatura do cliente em `signatures/<clientId>/`. O arquivo é
+   * privado: guarde o `key` e leia com {@link readSignature} (no driver local
+   * a API não serve `signatures/` em `/uploads`).
+   */
+  public async saveSignature(png: Buffer, clientId: string): Promise<StoredFile> {
+    if (png.length === 0 || !png.subarray(0, 8).equals(PNG_MAGIC)) {
+      throw new BadRequestException('A assinatura deve ser uma imagem PNG');
+    }
+    if (png.length > SIGNATURE_MAX_FILE_SIZE) {
+      throw new BadRequestException('A assinatura é grande demais');
+    }
+    const key: string = posix.join('signatures', clientId, `${randomUUIDv7()}.png`);
+    const file: UploadedKycFile = {
+      buffer: png,
+      mimetype: 'image/png',
+      size: png.length,
+      originalname: 'assinatura.png',
+    };
+    if (this.config.driver === 's3') {
+      return this.saveToS3(file, key);
+    }
+    return this.saveLocal(file, key);
+  }
+
+  /**
+   * Lê uma assinatura pelo `key` que {@link saveSignature} devolveu.
+   * @throws NotFoundException quando o arquivo não existe ou o key é inválido.
+   */
+  public async readSignature(key: string): Promise<Uint8Array> {
+    const prefix: string =
+      this.config.driver === 's3' && this.config.s3Prefix ? `${this.config.s3Prefix}/` : '';
+    if (!key.startsWith(`${prefix}signatures/`) || key.split('/').includes('..')) {
+      throw new NotFoundException('Assinatura não encontrada');
+    }
+    try {
+      if (this.config.driver === 's3') {
+        return new Uint8Array(
+          await new S3Client({ bucket: this.config.s3Bucket, region: this.config.s3Region })
+            .file(key)
+            .arrayBuffer(),
+        );
+      }
+      const root: string = resolve(this.config.localDir);
+      const absolutePath: string = resolve(root, key);
+      if (!absolutePath.startsWith(root + sep)) throw new NotFoundException();
+      return await readFile(absolutePath);
+    } catch {
+      throw new NotFoundException('Assinatura não encontrada');
+    }
   }
 
   /** Salva a foto do usuário em `avatars/<userId>/` (local ou S3, como os documentos). */

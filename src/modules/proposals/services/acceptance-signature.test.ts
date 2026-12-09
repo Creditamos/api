@@ -46,7 +46,7 @@ describe('AcceptanceService signature (L22)', () => {
     const result = await service.decide(
       't',
       'approve',
-      { signature: DATA_URL },
+      { signature: DATA_URL, termVersion: '1.0-2026-12-09' },
       { ip: '1.2.3.4', userAgent: 'teste' },
     );
     expect(result.outcome).toBe('accepted');
@@ -55,6 +55,7 @@ describe('AcceptanceService signature (L22)', () => {
     expect(proposal.acceptanceSignatureKey).toBe('signatures/c1/nova.png');
     expect(events[0].payload).toMatchObject({
       signature: 'new',
+      termVersion: '1.0-2026-12-09',
       ip: '1.2.3.4',
       userAgent: 'teste',
     });

@@ -13,6 +13,12 @@ export class AcceptanceDecisionDto {
   })
   public signature?: string;
 
+  /** Versão do Termo de Autorização que o cliente leu e aceitou. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  public term_version?: string;
+
   /** Usa a assinatura que o cliente já salvou num aceite anterior. */
   @IsOptional()
   @IsBoolean()

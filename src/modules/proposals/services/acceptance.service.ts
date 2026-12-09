@@ -65,6 +65,8 @@ export function maskAcceptanceEmail(email: string | null | undefined): string | 
 export interface AcceptanceSignatureInput {
   signature?: string;
   useSavedSignature?: boolean;
+  /** Versão do Termo de Autorização aceita. */
+  termVersion?: string;
 }
 
 /** Quem confirmou: guardado no histórico da proposta como prova do aceite. */
@@ -187,6 +189,7 @@ export class AcceptanceService {
               decision,
               acceptedAt: proposal.acceptedAt.toISOString(),
               signature: signatureInput.signature ? 'new' : 'saved',
+              termVersion: signatureInput.termVersion ?? null,
               ip: request.ip ?? null,
               userAgent: request.userAgent?.slice(0, 300) ?? null,
             },

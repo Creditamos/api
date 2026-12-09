@@ -57,7 +57,11 @@ export class AcceptanceController {
     const result = await this.acceptanceService.decide(
       token,
       dto.decision,
-      { signature: dto.signature, useSavedSignature: dto.use_saved_signature },
+      {
+        signature: dto.signature,
+        useSavedSignature: dto.use_saved_signature,
+        termVersion: dto.term_version,
+      },
       { ip: forwardedFor?.split(',')[0]?.trim() || ip, userAgent },
     );
 

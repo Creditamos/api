@@ -68,7 +68,7 @@ export class SessionGuard implements CanActivate {
       this.logger.warn(
         `scope_denied user_id=${validation.user.id} required=${scopes.join('|')} scopes=${[...validation.scopes].join('|')}`,
       );
-      throw new HttpException('Forbidden', HttpStatus.FORBIDDEN);
+      throw new HttpException('Você não tem permissão para esta ação.', HttpStatus.FORBIDDEN);
     }
 
     request.user = validation.user;

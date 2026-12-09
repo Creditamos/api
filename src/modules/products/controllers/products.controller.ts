@@ -11,6 +11,7 @@ import {
   Query,
 } from '@nestjs/common';
 import { AdminAuth } from '../../../common/decorators/admin-auth.decorator';
+import { Scope } from '../../../common/decorators/scope.decorator';
 import type {
   CreateProductDto,
   ProductClassResponse,
@@ -25,17 +26,20 @@ export class ProductsController {
   public constructor(private readonly productsService: ProductsService) {}
 
   @Get()
+  @Scope('products:read', 'proposals:read')
   public findAll(@Query('active') active?: string): Promise<ProductResponse[]> {
     const parsed = active === undefined ? undefined : active === 'true';
     return this.productsService.findAll(parsed);
   }
 
   @Get('classes')
+  @Scope('products:read', 'proposals:read')
   public getClasses(): Promise<ProductClassResponse[]> {
     return this.productsService.getClasses();
   }
 
   @Get(':id')
+  @Scope('products:read')
   public async findById(@Param('id') id: string): Promise<ProductResponse> {
     const product = await this.productsService.findById(id);
     if (!product) {
@@ -45,11 +49,13 @@ export class ProductsController {
   }
 
   @Post()
+  @Scope('products:create')
   public create(@Body() createProductDto: CreateProductDto): Promise<ProductResponse> {
     return this.productsService.create(createProductDto);
   }
 
   @Put(':id')
+  @Scope('products:update')
   public async update(
     @Param('id') id: string,
     @Body() updateProductDto: UpdateProductDto,
@@ -62,6 +68,7 @@ export class ProductsController {
   }
 
   @Delete(':id')
+  @Scope('products:delete')
   public async deactivate(@Param('id') id: string): Promise<{ message: string }> {
     const success = await this.productsService.deactivate(id);
     if (!success) {

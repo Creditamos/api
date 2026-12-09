@@ -9,10 +9,12 @@ import {
   Put,
 } from '@nestjs/common';
 import { AdminAuth } from '../../../common/decorators/admin-auth.decorator';
+import { Scope } from '../../../common/decorators/scope.decorator';
 import { CreateClassificationDto, UpdateClassificationDto } from '../dto/classification.dto';
 import { ClassificationsService } from '../services/classifications.service';
 
 @AdminAuth()
+@Scope('clients:update')
 @Controller('clients/classifications')
 export class ClassificationsController {
   public constructor(private readonly classificationsService: ClassificationsService) {}

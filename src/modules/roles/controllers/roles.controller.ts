@@ -10,6 +10,7 @@ import {
   Put,
 } from '@nestjs/common';
 import { AdminAuth } from '../../../common/decorators/admin-auth.decorator';
+import { Scope } from '../../../common/decorators/scope.decorator';
 import { CreateRoleDto, UpdateRoleDto } from '../dto/role.dto';
 import { RolesService } from '../services/roles.service';
 
@@ -19,11 +20,13 @@ export class RolesController {
   public constructor(private readonly rolesService: RolesService) {}
 
   @Get()
+  @Scope('roles:read', 'users:read')
   public findAll() {
     return this.rolesService.findAll();
   }
 
   @Get(':id')
+  @Scope('roles:read')
   public async findOne(@Param('id') id: string) {
     const role = await this.rolesService.findOne(id);
     if (!role) {
@@ -33,11 +36,13 @@ export class RolesController {
   }
 
   @Post()
+  @Scope('roles:create')
   public create(@Body() createRoleDto: CreateRoleDto) {
     return this.rolesService.create(createRoleDto);
   }
 
   @Put(':id')
+  @Scope('roles:update')
   public async update(@Param('id') id: string, @Body() updateRoleDto: UpdateRoleDto) {
     const role = await this.rolesService.update(id, updateRoleDto);
     if (!role) {
@@ -47,6 +52,7 @@ export class RolesController {
   }
 
   @Delete(':id')
+  @Scope('roles:delete')
   public async deactivate(@Param('id') id: string) {
     const success = await this.rolesService.deactivate(id);
     if (!success) {

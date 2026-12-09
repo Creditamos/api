@@ -11,6 +11,7 @@ import {
   Query,
 } from '@nestjs/common';
 import { AdminAuth } from '../../../common/decorators/admin-auth.decorator';
+import { Scope } from '../../../common/decorators/scope.decorator';
 import type { CreateOperatorDto, UpdateOperatorDto } from '../dto/operator.dto';
 import type { OperatorResponse } from '../dto/operator-response.dto';
 import { OperatorsService } from '../services/operators.service';
@@ -21,12 +22,14 @@ export class OperatorsController {
   public constructor(private readonly operatorsService: OperatorsService) {}
 
   @Get()
+  @Scope('operators:read', 'proposals:read')
   public findAll(@Query('active') active?: string): Promise<OperatorResponse[]> {
     const parsed: boolean | undefined = active === undefined ? undefined : active === 'true';
     return this.operatorsService.findAll(parsed);
   }
 
   @Get(':id')
+  @Scope('operators:read')
   public async findOne(@Param('id') id: string): Promise<OperatorResponse> {
     const operator = await this.operatorsService.findOne(id);
     if (!operator) {
@@ -36,11 +39,13 @@ export class OperatorsController {
   }
 
   @Post()
+  @Scope('operators:create')
   public create(@Body() createOperatorDto: CreateOperatorDto): Promise<OperatorResponse> {
     return this.operatorsService.create(createOperatorDto);
   }
 
   @Put(':id')
+  @Scope('operators:update')
   public async update(
     @Param('id') id: string,
     @Body() updateOperatorDto: UpdateOperatorDto,
@@ -53,6 +58,7 @@ export class OperatorsController {
   }
 
   @Delete(':id')
+  @Scope('operators:delete')
   public async deactivate(@Param('id') id: string): Promise<{ message: string }> {
     const success = await this.operatorsService.deactivate(id);
     if (!success) {
@@ -62,6 +68,7 @@ export class OperatorsController {
   }
 
   @Put(':id/reactivate')
+  @Scope('operators:update')
   public async reactivate(@Param('id') id: string): Promise<{ message: string }> {
     const success = await this.operatorsService.reactivate(id);
     if (!success) {

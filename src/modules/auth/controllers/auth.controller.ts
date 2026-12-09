@@ -70,7 +70,7 @@ export class AuthController {
   @Get('me')
   public me(@Req() request: Request): Promise<UserPublicProfile> {
     const user: User = request.user as User;
-    return Promise.resolve(user.toPublic());
+    return Promise.resolve(user.toPublic(request.userScopes));
   }
 
   /** Troca a foto do usuário logado. Campo `file` (JPG, PNG ou WEBP, máx. 2 MB). */

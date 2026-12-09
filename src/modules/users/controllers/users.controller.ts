@@ -12,6 +12,7 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { AdminAuth } from '../../../common/decorators/admin-auth.decorator';
+import { Scope } from '../../../common/decorators/scope.decorator';
 import { CreateUserDto, UpdateUserDto } from '../dto/user.dto';
 import { UsersService } from '../services/users.service';
 
@@ -21,11 +22,13 @@ export class UsersController {
   public constructor(private readonly usersService: UsersService) {}
 
   @Get()
+  @Scope('users:read')
   public findAll() {
     return this.usersService.findAll();
   }
 
   @Get(':id')
+  @Scope('users:read')
   public async findOne(@Param('id') id: string) {
     const user = await this.usersService.findOne(id);
     if (!user) {
@@ -35,11 +38,13 @@ export class UsersController {
   }
 
   @Post()
+  @Scope('users:create')
   public create(@Body() createUserDto: CreateUserDto) {
     return this.usersService.create(createUserDto);
   }
 
   @Put(':id')
+  @Scope('users:update')
   public async update(
     @Param('id') id: string,
     @Body() updateUserDto: UpdateUserDto,
@@ -53,6 +58,7 @@ export class UsersController {
   }
 
   @Delete(':id')
+  @Scope('users:delete')
   public async deactivate(@Param('id') id: string, @Req() req: Request) {
     const success = await this.usersService.deactivate(id, req.user?.id);
     if (!success) {

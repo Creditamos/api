@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { AdminAuth } from '../../../common/decorators/admin-auth.decorator';
+import { Scope } from '../../../common/decorators/scope.decorator';
 import type { WhatsappStatusResponse } from '../dto/whatsapp-event.dto';
 import { EvolutionManagerService } from '../services/evolution-manager.service';
 import { WhatsappStateService } from '../services/whatsapp-state.service';
@@ -65,6 +66,7 @@ export class WhatsappStatusController {
    * sozinho devolveria o mesmo código) e busca o QR novo, tentando por alguns segundos.
    */
   @Post('qrcode')
+  @Scope('whatsapp:manage')
   @HttpCode(200)
   public async regenerateQrcode(): Promise<WhatsappStatusResponse> {
     if (this.whatsappStateService.getStatus().connectionStatus === 'open') {
@@ -96,6 +98,7 @@ export class WhatsappStatusController {
    * desconectado e o próximo GET começa um pareamento novo, com QR novo.
    */
   @Post('logout')
+  @Scope('whatsapp:manage')
   @HttpCode(200)
   public async logout(): Promise<WhatsappStatusResponse> {
     try {
@@ -112,6 +115,7 @@ export class WhatsappStatusController {
 
   /** "Enviar mensagem de teste": manda um texto para o próprio número conectado. */
   @Post('test-message')
+  @Scope('whatsapp:manage')
   @HttpCode(200)
   public async sendTestMessage(): Promise<{ sent: true; phoneNumber: string }> {
     if (this.whatsappStateService.getStatus().connectionStatus !== 'open') {

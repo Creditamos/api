@@ -103,6 +103,10 @@ export class CreditProposal {
   @Property({ type: 'timestamptz', nullable: true })
   public acceptedAt?: Date;
 
+  /** Imagem da assinatura usada no aceite (storage privado; o painel baixa pela API). */
+  @Property({ type: 'string', length: 255, nullable: true })
+  public acceptanceSignatureKey?: string;
+
   @Property({ type: 'json', nullable: true })
   public portalResponse?: Record<string, unknown>;
 

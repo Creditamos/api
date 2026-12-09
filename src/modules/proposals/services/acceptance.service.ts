@@ -1,9 +1,10 @@
 import type { EntityRepository } from '@mikro-orm/core';
 import { InjectRepository } from '@mikro-orm/nestjs';
 import { EntityManager } from '@mikro-orm/postgresql';
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { ProposalStatus, ProposalStatusEnum } from '../../../value-objects/proposal-status.vo';
 import type { ClientPersonType } from '../../clients/entities/client-class.entity';
+import { StorageService } from '../../storage/storage.service';
 import { WhatsappProvider } from '../../whatsapp/providers/whatsapp.provider';
 import {
   ASSET_TYPE_LABELS,
@@ -24,6 +25,8 @@ export interface AcceptanceSummary {
   clientEmail: string | null;
   /** Parceiro que indicou o cliente; o CPF de parceiro pessoa física não é exibido. */
   partner: { name: string; document: string | null } | null;
+  /** O cliente já tem uma assinatura salva, que pode reaproveitar neste aceite. */
+  hasSavedSignature: boolean;
   productName: string | null;
   supplierName: string | null;
   requestedAmount: string;
@@ -58,6 +61,27 @@ export function maskAcceptanceEmail(email: string | null | undefined): string | 
   return `${visible}***${value.slice(at)}`;
 }
 
+/** Assinatura enviada com a aprovação: nova (data URL PNG) ou a já salva. */
+export interface AcceptanceSignatureInput {
+  signature?: string;
+  useSavedSignature?: boolean;
+}
+
+/** Quem confirmou: guardado no histórico da proposta como prova do aceite. */
+export interface AcceptanceRequestInfo {
+  ip?: string;
+  userAgent?: string;
+}
+
+export const SIGNATURE_REQUIRED_MESSAGE = 'Assine no campo de assinatura para confirmar';
+
+/** Converte a data URL PNG do navegador nos bytes da imagem. */
+export function decodeSignatureDataUrl(dataUrl: string): Buffer {
+  const match: RegExpExecArray | null = /^data:image\/png;base64,([A-Za-z0-9+/]+=*)$/.exec(dataUrl);
+  if (!match) throw new BadRequestException('A assinatura deve ser uma imagem PNG');
+  return Buffer.from(match[1], 'base64');
+}
+
 export type AcceptanceDecisionOutcome =
   | 'accepted'
   | 'rejected'
@@ -73,6 +97,7 @@ export class AcceptanceService {
     private readonly em: EntityManager,
     private readonly portalSubmission: PortalSubmissionService,
     private readonly whatsappProvider: WhatsappProvider,
+    private readonly storage: StorageService,
   ) {}
 
   public async getByToken(token: string): Promise<AcceptanceSummary | null> {
@@ -88,9 +113,33 @@ export class AcceptanceService {
     return this.toSummary(proposal);
   }
 
+  /**
+   * Assinatura salva do cliente, para a página mostrar e o cliente reaproveitar.
+   * Só enquanto a proposta aguarda o aceite: depois o link não a expõe mais.
+   */
+  public async getSavedSignature(token: string): Promise<Uint8Array | null> {
+    const proposal: CreditProposal | null = await this.repo.findOne(
+      { acceptanceToken: token },
+      { populate: ['client'] },
+    );
+    const key: string | undefined = proposal?.client.signatureKey;
+    if (!proposal || !key) return null;
+    if (!ProposalStatus.create(proposal.status).isAwaitingAcceptance()) return null;
+    return this.storage.readSignature(key);
+  }
+
+  /** Assinatura usada no aceite da proposta (painel). */
+  public async getAcceptanceSignature(proposalId: string): Promise<Uint8Array | null> {
+    const proposal: CreditProposal | null = await this.repo.findOne({ id: proposalId });
+    if (!proposal?.acceptanceSignatureKey) return null;
+    return this.storage.readSignature(proposal.acceptanceSignatureKey);
+  }
+
   public async decide(
     token: string,
     decision: 'approve' | 'reject',
+    signatureInput: AcceptanceSignatureInput = {},
+    request: AcceptanceRequestInfo = {},
   ): Promise<{ token: string; outcome: AcceptanceDecisionOutcome; status: string }> {
     let outcome: AcceptanceDecisionOutcome = 'invalid-state';
     let status: string = '';
@@ -124,15 +173,23 @@ export class AcceptanceService {
       }
 
       if (decision === 'approve') {
+        const signatureKey: string = await this.resolveSignature(proposal, signatureInput);
         const next: ProposalStatus = current.transitionTo(ProposalStatusEnum.SUBMITTED);
         proposal.status = next.toString();
         proposal.acceptedAt = new Date();
+        proposal.acceptanceSignatureKey = signatureKey;
         proposal.updatedAt = new Date();
         em.persist(
           ProposalEvent.create({
             proposal,
             type: PROPOSAL_EVENT_TYPES.CLIENT_ACCEPTED,
-            payload: { decision, acceptedAt: proposal.acceptedAt.toISOString() },
+            payload: {
+              decision,
+              acceptedAt: proposal.acceptedAt.toISOString(),
+              signature: signatureInput.signature ? 'new' : 'saved',
+              ip: request.ip ?? null,
+              userAgent: request.userAgent?.slice(0, 300) ?? null,
+            },
           }),
         );
 
@@ -163,6 +220,29 @@ export class AcceptanceService {
     return { token, outcome, status };
   }
 
+  /**
+   * Aprovar exige assinatura: uma nova (salva como a assinatura do cliente,
+   * para os próximos aceites) ou a que o cliente já tem salva.
+   */
+  private async resolveSignature(
+    proposal: CreditProposal,
+    input: AcceptanceSignatureInput,
+  ): Promise<string> {
+    if (input.signature) {
+      const stored = await this.storage.saveSignature(
+        decodeSignatureDataUrl(input.signature),
+        proposal.client.id,
+      );
+      proposal.client.signatureKey = stored.key;
+      proposal.client.signatureUpdatedAt = new Date();
+      return stored.key;
+    }
+    if (input.useSavedSignature && proposal.client.signatureKey) {
+      return proposal.client.signatureKey;
+    }
+    throw new BadRequestException(SIGNATURE_REQUIRED_MESSAGE);
+  }
+
   private toSummary(proposal: CreditProposal): AcceptanceSummary {
     const assetType: AssetType | undefined = proposal.assetType as AssetType | undefined;
 
@@ -173,6 +253,7 @@ export class AcceptanceService {
       personType: proposal.client.personType as ClientPersonType,
       clientDocument: maskAcceptanceDocument(proposal.client.documentNumber),
       clientEmail: maskAcceptanceEmail(proposal.client.email),
+      hasSavedSignature: Boolean(proposal.client.signatureKey),
       partner: proposal.partner
         ? {
             name: proposal.partner.name,

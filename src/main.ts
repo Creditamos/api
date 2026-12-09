@@ -16,6 +16,8 @@ function parseCorsOrigins(): string[] {
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // A assinatura do aceite chega como data URL PNG no JSON (até ~700 KB).
+  app.useBodyParser('json', { limit: '1mb' });
 
   // O browser fala apenas com o BFF same-origin. CORS só é habilitado com
   // origens explícitas (nunca `*` em produção); sem CORS_ORIGINS, a API não
@@ -28,8 +30,16 @@ async function bootstrap() {
 
   app.setGlobalPrefix('api');
   const uploadsDir: string = process.env.STORAGE_LOCAL_DIR ?? './uploads';
+  const uploadsPrefix: string = (process.env.STORAGE_LOCAL_PREFIX ?? '/uploads').replace(/\/$/, '');
+  // Assinaturas do aceite são privadas: só saem por rotas da API.
+  app.use(
+    `${uploadsPrefix}/signatures`,
+    (_req: unknown, res: { status(code: number): { end(): void } }) => {
+      res.status(404).end();
+    },
+  );
   app.useStaticAssets(isAbsolute(uploadsDir) ? uploadsDir : join(process.cwd(), uploadsDir), {
-    prefix: process.env.STORAGE_LOCAL_PREFIX ?? '/uploads',
+    prefix: uploadsPrefix,
   });
   app.enableShutdownHooks();
 

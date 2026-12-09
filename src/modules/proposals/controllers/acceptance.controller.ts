@@ -1,4 +1,15 @@
-import { Body, Controller, Get, HttpException, HttpStatus, Param, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Headers,
+  HttpException,
+  HttpStatus,
+  Ip,
+  Param,
+  Post,
+  StreamableFile,
+} from '@nestjs/common';
 import { IsPublic } from '../../../common/decorators/public.decorator';
 import { AcceptanceDecisionDto } from '../dto/acceptance-decision.dto';
 import { AcceptanceService, type AcceptanceSummary } from '../services/acceptance.service';
@@ -27,12 +38,28 @@ export class AcceptanceController {
     return summary;
   }
 
+  /** Assinatura já salva do cliente (só enquanto a proposta aguarda o aceite). */
+  @Get(':token/signature')
+  public async savedSignature(@Param('token') token: string): Promise<StreamableFile> {
+    const image: Uint8Array | null = await this.acceptanceService.getSavedSignature(token);
+    if (!image) throw new HttpException('Assinatura não encontrada', HttpStatus.NOT_FOUND);
+    return new StreamableFile(image, { type: 'image/png', length: image.byteLength });
+  }
+
   @Post(':token/decision')
   public async decide(
     @Param('token') token: string,
     @Body() dto: AcceptanceDecisionDto,
+    @Ip() ip: string,
+    @Headers('x-forwarded-for') forwardedFor?: string,
+    @Headers('user-agent') userAgent?: string,
   ): Promise<{ token: string; outcome: string; status: string }> {
-    const result = await this.acceptanceService.decide(token, dto.decision);
+    const result = await this.acceptanceService.decide(
+      token,
+      dto.decision,
+      { signature: dto.signature, useSavedSignature: dto.use_saved_signature },
+      { ip: forwardedFor?.split(',')[0]?.trim() || ip, userAgent },
+    );
 
     if (result.outcome === 'invalid-state') {
       throw new HttpException('Solicitação não encontrada ou link inválido', HttpStatus.NOT_FOUND);

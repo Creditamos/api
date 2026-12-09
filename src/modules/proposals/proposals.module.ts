@@ -6,6 +6,7 @@ import { ClientsModule } from '../clients/clients.module';
 import { Client } from '../clients/entities/client.entity';
 import { Operator } from '../operators/entities/operator.entity';
 import { Product } from '../products/entities/product.entity';
+import { StorageModule } from '../storage/storage.module';
 import { CompanySupplier } from '../suppliers/entities/company-supplier.entity';
 import { Supplier } from '../suppliers/supplier.entity';
 import { AcceptanceController } from './controllers/acceptance.controller';
@@ -35,6 +36,7 @@ import { ProposalsService } from './services/proposals.service';
     BankPortalModule,
     BotFlowModule,
     ClientsModule,
+    StorageModule,
   ],
   controllers: [ProposalsController, AcceptanceController, FnaiController, DashboardController],
   providers: [

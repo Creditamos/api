@@ -105,6 +105,13 @@ export class Client {
   @Property({ type: 'string', length: 1024, nullable: true })
   public backDocumentUrl?: string;
 
+  /** Assinatura desenhada no aceite (storage privado), reaproveitada nos próximos aceites. */
+  @Property({ type: 'string', length: 255, nullable: true, hidden: true })
+  public signatureKey?: string;
+
+  @Property({ type: 'timestamptz', nullable: true })
+  public signatureUpdatedAt?: Date;
+
   @Property({ type: 'boolean', default: true })
   public isActive: boolean = true;
 

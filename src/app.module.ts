@@ -2,9 +2,10 @@ import { MikroOrmModule } from '@mikro-orm/nestjs';
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
-import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { ApiKeyGuard } from './common/guards/api-key.guard';
 import { SessionGuard } from './common/guards/session.guard';
+import { VisitorThrottlerGuard } from './common/guards/visitor-throttler.guard';
 import mikroOrmConfig from './mikro-orm.config';
 import { AuthModule } from './modules/auth/auth.module';
 import { ClientsModule } from './modules/clients/clients.module';
@@ -28,12 +29,10 @@ import { WhatsappModule } from './modules/whatsapp/whatsapp.module';
         port: parseInt(process.env.REDIS_PORT || '6379', 10),
       },
     }),
-    ThrottlerModule.forRoot([
-      {
-        ttl: 60000,
-        limit: 60,
-      },
-    ]),
+    ThrottlerModule.forRoot({
+      throttlers: [{ ttl: 60000, limit: 60 }],
+      errorMessage: 'Muitas tentativas em pouco tempo. Aguarde um minuto e tente de novo.',
+    }),
     AuthModule,
     HealthModule,
     LeadsModule,
@@ -51,7 +50,7 @@ import { WhatsappModule } from './modules/whatsapp/whatsapp.module';
     // Ordem determinística: rate limit → identidade máquina → sessão admin
     {
       provide: APP_GUARD,
-      useClass: ThrottlerGuard,
+      useClass: VisitorThrottlerGuard,
     },
     {
       provide: APP_GUARD,

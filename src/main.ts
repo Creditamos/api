@@ -16,6 +16,11 @@ function parseCorsOrigins(): string[] {
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // P46: o IP do visitante vem no X-Forwarded-For posto pelos proxies da rede
+  // interna (painel, Caddy/Traefik). Confiar só neles evita que o visitante
+  // forje o próprio IP. TRUST_PROXY aceita a sintaxe do Express (lista ou nº).
+  const trustProxy: string = process.env.TRUST_PROXY?.trim() || 'loopback, linklocal, uniquelocal';
+  app.set('trust proxy', /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy);
   // A assinatura do aceite chega como data URL PNG no JSON (até ~700 KB).
   app.useBodyParser('json', { limit: '1mb' });
 

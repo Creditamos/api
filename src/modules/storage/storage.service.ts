@@ -77,6 +77,31 @@ export class StorageService {
     return this.saveLocal(file, key);
   }
 
+  /** Valida um documento (tipo e tamanho) sem salvar: usado antes de gravar vários. */
+  public validateDocument(file: UploadedKycFile): void {
+    this.assertValidFile(file);
+  }
+
+  /**
+   * Salva um documento enviado por um formulário da landing em `leads/<leadId>/`.
+   * Mesmas regras dos documentos KYC: imagem ou PDF, até 10 MB.
+   */
+  public async saveLeadDocument(
+    file: UploadedKycFile,
+    leadId: string,
+    field: string,
+  ): Promise<StoredFile> {
+    this.assertValidFile(file);
+    const ext: string = EXT_BY_MIME[file.mimetype] ?? 'bin';
+    const safeField: string = field.replace(/[^a-z0-9_-]/gi, '').slice(0, 40) || 'arquivo';
+    const key: string = posix.join('leads', leadId, `${safeField}-${randomUUIDv7()}.${ext}`);
+
+    if (this.config.driver === 's3') {
+      return this.saveToS3(file, key);
+    }
+    return this.saveLocal(file, key);
+  }
+
   /** Salva a foto do usuário em `avatars/<userId>/` (local ou S3, como os documentos). */
   public async saveAvatar(file: UploadedKycFile, userId: string): Promise<StoredFile> {
     if (!file?.buffer || file.buffer.length === 0) {

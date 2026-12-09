@@ -9,6 +9,7 @@ import mikroOrmConfig from './mikro-orm.config';
 import { AuthModule } from './modules/auth/auth.module';
 import { ClientsModule } from './modules/clients/clients.module';
 import { HealthModule } from './modules/health/health.module';
+import { LeadsModule } from './modules/leads/leads.module';
 import { OperatorsModule } from './modules/operators/operators.module';
 import { ProductsModule } from './modules/products/products.module';
 import { ProposalsModule } from './modules/proposals/proposals.module';
@@ -35,6 +36,7 @@ import { WhatsappModule } from './modules/whatsapp/whatsapp.module';
     ]),
     AuthModule,
     HealthModule,
+    LeadsModule,
     ClientsModule,
     SuppliersModule,
     ProposalsModule,

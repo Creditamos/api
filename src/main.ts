@@ -31,13 +31,16 @@ async function bootstrap() {
   app.setGlobalPrefix('api');
   const uploadsDir: string = process.env.STORAGE_LOCAL_DIR ?? './uploads';
   const uploadsPrefix: string = (process.env.STORAGE_LOCAL_PREFIX ?? '/uploads').replace(/\/$/, '');
-  // Assinaturas do aceite são privadas: só saem por rotas da API.
-  app.use(
-    `${uploadsPrefix}/signatures`,
-    (_req: unknown, res: { status(code: number): { end(): void } }) => {
-      res.status(404).end();
-    },
-  );
+  // Assinaturas do aceite e documentos dos cadastros da landing são privados:
+  // só saem por rotas da API, com login (ou pelo token do aceite).
+  for (const folder of ['signatures', 'leads']) {
+    app.use(
+      `${uploadsPrefix}/${folder}`,
+      (_req: unknown, res: { status(code: number): { end(): void } }) => {
+        res.status(404).end();
+      },
+    );
+  }
   app.useStaticAssets(isAbsolute(uploadsDir) ? uploadsDir : join(process.cwd(), uploadsDir), {
     prefix: uploadsPrefix,
   });

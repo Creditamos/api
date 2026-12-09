@@ -106,6 +106,21 @@ export class LeadsService {
     return toLeadResponse(lead);
   }
 
+  /**
+   * Arquivo de um documento do contato, para o painel abrir com login.
+   * `index` é a posição do documento na lista do contato.
+   */
+  public async getDocument(
+    id: string,
+    index: number,
+  ): Promise<{ data: Uint8Array; mimeType: string; fileName: string }> {
+    const lead = await this.repo.findOne({ id });
+    const doc: LeadDocument | undefined = lead?.documents?.[index];
+    if (!lead || !doc) throw new NotFoundException('Documento não encontrado');
+    const data: Uint8Array = await this.storage.readLeadDocument(doc.url, lead.id);
+    return { data, mimeType: doc.mimeType, fileName: doc.fileName };
+  }
+
   /** Quantos contatos ainda não foram atendidos (aviso no menu do painel). */
   public async countNew(): Promise<{ count: number }> {
     return { count: await this.repo.count({ status: 'NEW' }) };

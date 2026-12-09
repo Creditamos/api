@@ -1,6 +1,7 @@
 import { describe, expect, it, mock } from 'bun:test';
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import type { CreateLeadDto } from '../dto/create-lead.dto';
+import { toLeadResponse } from '../dto/lead-response.dto';
 import { LEAD_MAX_FILES, LeadsService, parseFields, parseLabels } from './leads.service';
 
 const PDF = {
@@ -74,6 +75,40 @@ describe('LeadsService.create', () => {
     const { service } = build();
     const files = Array.from({ length: LEAD_MAX_FILES + 1 }, () => PDF);
     await expect(service.create(base, files)).rejects.toThrow(BadRequestException);
+  });
+});
+
+describe('documentos privados (L25)', () => {
+  it('o painel recebe a rota protegida, nunca o caminho no storage', async () => {
+    const { service } = build();
+    const lead = await service.create(base, [PDF]);
+    const response = toLeadResponse(lead);
+    expect(response.documents[0].url).toBe(`/api/leads/${lead.id}/documents/0`);
+    expect(JSON.stringify(response)).not.toContain('/uploads/');
+  });
+
+  it('entrega o arquivo do documento pedido', async () => {
+    const { service, storage } = build();
+    const lead = await service.create(base, [PDF]);
+    const bytes = new Uint8Array([1, 2, 3]);
+    const readLeadDocument = mock(async () => bytes);
+    const docs = new LeadsService(
+      { findOne: async () => lead } as never,
+      { ...storage, readLeadDocument } as never,
+      {} as never,
+    );
+    await expect(docs.getDocument(lead.id, 0)).resolves.toEqual({
+      data: bytes,
+      mimeType: 'application/pdf',
+      fileName: 'contrato.pdf',
+    });
+    expect(readLeadDocument).toHaveBeenCalledWith(lead.documents[0].url, lead.id);
+    await expect(docs.getDocument(lead.id, 1)).rejects.toThrow(NotFoundException);
+  });
+
+  it('contato inexistente dá 404', async () => {
+    const docs = new LeadsService({ findOne: async () => null } as never, {} as never, {} as never);
+    await expect(docs.getDocument('x', 0)).rejects.toThrow(NotFoundException);
   });
 });
 

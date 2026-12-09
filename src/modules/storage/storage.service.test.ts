@@ -112,3 +112,60 @@ describe('StorageService signatures (L22)', () => {
     );
   });
 });
+
+describe('StorageService lead documents (L25)', () => {
+  const LEAD = '01a25bf5-93ac-7000-9678-107fa18774c4';
+  const OTHER = '01a25bf5-93ac-7000-9678-000000000000';
+  const PDF = {
+    buffer: Buffer.from('%PDF-1.4 cnh'),
+    mimetype: 'application/pdf',
+    size: 12,
+    originalname: 'cnh.pdf',
+  };
+  let dir: string;
+  let storage: StorageService;
+  const saved: Record<string, string | undefined> = {};
+
+  beforeAll(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'lead-doc-test-'));
+    for (const name of ['STORAGE_DRIVER', 'STORAGE_LOCAL_DIR', 'STORAGE_PUBLIC_BASE_URL']) {
+      saved[name] = process.env[name];
+    }
+    process.env.STORAGE_DRIVER = 'local';
+    process.env.STORAGE_LOCAL_DIR = dir;
+    process.env.STORAGE_PUBLIC_BASE_URL = 'https://api.example.test';
+    storage = new StorageService();
+  });
+
+  afterAll(async () => {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it('lê o documento do próprio contato pela URL salva', async () => {
+    const stored = await storage.saveLeadDocument(PDF, LEAD, 'cnh');
+    expect(stored.key.startsWith(`leads/${LEAD}/cnh-`)).toBe(true);
+    const data = await storage.readLeadDocument(stored.url, LEAD);
+    expect(Buffer.from(data).equals(PDF.buffer)).toBe(true);
+  });
+
+  it('não lê documento de outro contato nem fora de leads/', async () => {
+    const stored = await storage.saveLeadDocument(PDF, LEAD, 'cnh');
+    await expect(storage.readLeadDocument(stored.url, OTHER)).rejects.toThrow(
+      'Documento não encontrado',
+    );
+    const avatar = await storage.saveAvatar(PNG, USER);
+    await expect(storage.readLeadDocument(avatar.url, LEAD)).rejects.toThrow(
+      'Documento não encontrado',
+    );
+    await expect(
+      storage.readLeadDocument(`/uploads/leads/${LEAD}/../../avatars/x.png`, LEAD),
+    ).rejects.toThrow('Documento não encontrado');
+    await expect(
+      storage.readLeadDocument(`/uploads/leads/${LEAD}/nao-existe.pdf`, LEAD),
+    ).rejects.toThrow('Documento não encontrado');
+  });
+});

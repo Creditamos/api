@@ -18,6 +18,12 @@ export interface AcceptanceSummary {
   status: string;
   clientName: string;
   personType: string;
+  /** CPF com os dígitos do meio escondidos (`***.456.789-**`) ou CNPJ completo. */
+  clientDocument: string;
+  /** E-mail com parte do usuário escondida (`jo***@exemplo.com`). */
+  clientEmail: string | null;
+  /** Parceiro que indicou o cliente; o CPF de parceiro pessoa física não é exibido. */
+  partner: { name: string; document: string | null } | null;
   productName: string | null;
   supplierName: string | null;
   requestedAmount: string;
@@ -25,6 +31,31 @@ export interface AcceptanceSummary {
   assetType: string | null;
   assetTypeLabel: string | null;
   licensePlate: string | null;
+}
+
+/**
+ * O link do aceite é público (só o token protege), então o resumo não expõe
+ * dados pessoais completos: o CPF mostra só os 6 dígitos do meio e o e-mail
+ * só o começo do usuário. CNPJ é dado público e aparece inteiro.
+ */
+export function maskAcceptanceDocument(document: string): string {
+  const digits: string = document.replace(/\D/g, '');
+  if (digits.length === 14) {
+    return digits.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5');
+  }
+  if (digits.length === 11) {
+    return `***.${digits.slice(3, 6)}.${digits.slice(6, 9)}-**`;
+  }
+  return '***';
+}
+
+export function maskAcceptanceEmail(email: string | null | undefined): string | null {
+  const value: string = email?.trim() ?? '';
+  const at: number = value.lastIndexOf('@');
+  if (at < 1) return null;
+  const user: string = value.slice(0, at);
+  const visible: string = user.slice(0, Math.min(2, user.length - 1) || 1);
+  return `${visible}***${value.slice(at)}`;
 }
 
 export type AcceptanceDecisionOutcome =
@@ -47,7 +78,7 @@ export class AcceptanceService {
   public async getByToken(token: string): Promise<AcceptanceSummary | null> {
     const proposal: CreditProposal | null = await this.repo.findOne(
       { acceptanceToken: token },
-      { populate: ['client', 'product', 'product.supplier', 'supplier'] },
+      { populate: ['client', 'partner', 'product', 'product.supplier', 'supplier'] },
     );
 
     if (!proposal) {
@@ -140,6 +171,17 @@ export class AcceptanceService {
       status: proposal.status,
       clientName: proposal.client.name,
       personType: proposal.client.personType as ClientPersonType,
+      clientDocument: maskAcceptanceDocument(proposal.client.documentNumber),
+      clientEmail: maskAcceptanceEmail(proposal.client.email),
+      partner: proposal.partner
+        ? {
+            name: proposal.partner.name,
+            document:
+              proposal.partner.documentNumber?.replace(/\D/g, '').length === 14
+                ? maskAcceptanceDocument(proposal.partner.documentNumber)
+                : null,
+          }
+        : null,
       productName: proposal.product?.name ?? null,
       supplierName: proposal.supplier?.name ?? proposal.product?.supplier?.name ?? null,
       requestedAmount: proposal.getRequestedAmount().toString(),

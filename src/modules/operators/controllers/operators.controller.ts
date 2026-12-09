@@ -12,7 +12,8 @@ import {
 } from '@nestjs/common';
 import { AdminAuth } from '../../../common/decorators/admin-auth.decorator';
 import { Scope } from '../../../common/decorators/scope.decorator';
-import type { CreateOperatorDto, UpdateOperatorDto } from '../dto/operator.dto';
+// P43: import de valor — com `import type` o ValidationPipe descarta todos os campos.
+import { CreateOperatorDto, UpdateOperatorDto } from '../dto/operator.dto';
 import type { OperatorResponse } from '../dto/operator-response.dto';
 import { OperatorsService } from '../services/operators.service';
 

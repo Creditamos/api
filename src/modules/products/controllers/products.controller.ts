@@ -12,10 +12,12 @@ import {
 } from '@nestjs/common';
 import { AdminAuth } from '../../../common/decorators/admin-auth.decorator';
 import { Scope } from '../../../common/decorators/scope.decorator';
-import type {
+// P43: as DTOs precisam ser import de valor — com `import type` o Nest perde a
+// classe no metadata e o ValidationPipe (whitelist) descarta todos os campos.
+import {
   CreateProductDto,
-  ProductClassResponse,
-  ProductResponse,
+  type ProductClassResponse,
+  type ProductResponse,
   UpdateProductDto,
 } from '../dto/product.dto';
 import { ProductsService } from '../services/products.service';

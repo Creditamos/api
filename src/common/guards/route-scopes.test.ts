@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
-import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
+import { METHOD_METADATA, PATH_METADATA, ROUTE_ARGS_METADATA } from '@nestjs/common/constants';
+import { RouteParamtypes } from '@nestjs/common/enums/route-paramtypes.enum';
 import { AuthController } from '../../modules/auth/controllers/auth.controller';
 import { ClassificationsController } from '../../modules/clients/controllers/classifications.controller';
 import { ClientsController } from '../../modules/clients/controllers/clients.controller';
@@ -82,5 +83,29 @@ describe('P41 — permissões por rota', () => {
     expect(statusTransitionScope('REJECTED')).toBe('proposals:reject');
     expect(statusTransitionScope('SUBMITTED')).toBe('proposals:update');
     expect(statusTransitionScope('CANCELLED')).toBe('proposals:update');
+  });
+});
+
+describe('P43 — corpo das rotas validado pela DTO', () => {
+  it('todo @Body() tem uma classe como tipo (não `import type`)', () => {
+    const untyped: string[] = [];
+
+    for (const controller of CONTROLLERS) {
+      for (const name of Object.getOwnPropertyNames(controller.prototype)) {
+        const args: Record<string, { index: number }> =
+          Reflect.getMetadata(ROUTE_ARGS_METADATA, controller, name) ?? {};
+        const types: unknown[] =
+          Reflect.getMetadata('design:paramtypes', controller.prototype, name) ?? [];
+
+        for (const [key, { index }] of Object.entries(args)) {
+          if (Number(key.split(':')[0]) !== RouteParamtypes.BODY) continue;
+          if (types[index] === Object || types[index] === undefined) {
+            untyped.push(`${controller.name}.${name}`);
+          }
+        }
+      }
+    }
+
+    expect(untyped).toEqual([]);
   });
 });

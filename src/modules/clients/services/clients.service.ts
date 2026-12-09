@@ -1,7 +1,13 @@
 import type { EntityRepository, FilterQuery } from '@mikro-orm/core';
 import { InjectRepository } from '@mikro-orm/nestjs';
 import { EntityManager } from '@mikro-orm/postgresql';
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { Document } from '../../../value-objects/document.vo';
 import { ConsultationLog } from '../../whatsapp/entities/consultation-log.entity';
 import {
@@ -197,6 +203,8 @@ export class ClientsService {
   public async create(data: CreateClientData): Promise<ClientResponse> {
     const document = this.parseDocument(data.document_number);
     const personType = data.person_type as ClientPersonType;
+    this.assertDocumentMatchesPersonType(document, personType);
+    await this.assertDocumentAvailable(document);
     const classification = await this.resolveClassifications(data, personType);
     const code = await nextClientCode(this.em);
 
@@ -243,8 +251,13 @@ export class ClientsService {
       client.personType = personType;
     }
 
-    if (data.document_number !== undefined)
-      client.documentNumber = this.parseDocument(data.document_number);
+    if (data.document_number !== undefined) {
+      const document = this.parseDocument(data.document_number);
+      if (document !== client.documentNumber)
+        await this.assertDocumentAvailable(document, client.id);
+      client.documentNumber = document;
+    }
+    this.assertDocumentMatchesPersonType(client.documentNumber, client.personType);
     if (data.name !== undefined) client.name = data.name.trim().replace(/\s+/g, ' ');
     if (data.phone !== undefined) client.phone = data.phone.replace(/\D/g, '') || undefined;
     if (data.email !== undefined) {
@@ -348,6 +361,32 @@ export class ClientsService {
   }
 
   /** Sanitiza (só dígitos) e valida via Document.vo — garante CPF/CNPJ com dígito válido. */
+  /** P45: CPF (11 dígitos) só em pessoa física; CNPJ (14) só em pessoa jurídica. */
+  private assertDocumentMatchesPersonType(document: string, personType: ClientPersonType): void {
+    const expected: number = personType === 'CORPORATE' ? 14 : 11;
+    if (document.length !== expected) {
+      throw new BadRequestException(
+        personType === 'CORPORATE'
+          ? 'Pessoa jurídica precisa de um CNPJ.'
+          : 'Pessoa física precisa de um CPF.',
+      );
+    }
+  }
+
+  /** P45: documento repetido vira 409 com mensagem clara, inclusive de cliente inativo. */
+  private async assertDocumentAvailable(document: string, exceptId?: string): Promise<void> {
+    const existing = await this.repo.findOne(
+      { documentNumber: document, ...(exceptId ? { id: { $ne: exceptId } } : {}) },
+      { filters: false },
+    );
+    if (!existing) return;
+    throw new ConflictException(
+      existing.isActive
+        ? `CPF/CNPJ já cadastrado para o cliente ${existing.name}.`
+        : `CPF/CNPJ já cadastrado para o cliente ${existing.name}, que está inativo. Reative o cadastro em vez de criar outro.`,
+    );
+  }
+
   private parseDocument(input: string): string {
     try {
       return Document.create(input).value;

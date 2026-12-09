@@ -1,4 +1,8 @@
 import {
+  ForeignKeyConstraintViolationException,
+  UniqueConstraintViolationException,
+} from '@mikro-orm/core';
+import {
   type ArgumentsHost,
   Catch,
   type ExceptionFilter,
@@ -34,6 +38,15 @@ export class HttpExceptionFilter implements ExceptionFilter {
           errors = this.formatValidationErrors(body.message as string[]);
         }
       }
+    } else if (exception instanceof UniqueConstraintViolationException) {
+      // P45: violação de unicidade no banco é conflito do usuário, não erro do servidor.
+      status = HttpStatus.CONFLICT;
+      message = 'Já existe um cadastro com esses dados.';
+      this.logger.warn(`unique_violation ${exception.message}`);
+    } else if (exception instanceof ForeignKeyConstraintViolationException) {
+      status = HttpStatus.CONFLICT;
+      message = 'Este registro está em uso por outros cadastros.';
+      this.logger.warn(`foreign_key_violation ${exception.message}`);
     } else {
       const error: Error = exception instanceof Error ? exception : new Error(String(exception));
       this.logger.error(error.message, error.stack, 'unhandled_exception');

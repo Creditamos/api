@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
+  IsEmail,
   IsIn,
   IsOptional,
   IsString,
@@ -9,11 +10,16 @@ import {
   Matches,
   MaxLength,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
 import { IsValidDocument } from '../../../common/decorators/is-valid-document.decorator';
 
 export const ACCOUNT_TYPES = ['CHECKING', 'SAVINGS'] as const;
 export type AccountType = (typeof ACCOUNT_TYPES)[number];
+
+/** Tira só a formatação do telefone: letras continuam e fazem a validação falhar. */
+const phoneFormatting = ({ value }: { value: unknown }): string | unknown =>
+  typeof value === 'string' ? value.replace(/[\s().+-]/g, '') : value;
 
 const onlyDigits = ({ value }: { value: unknown }): string | unknown =>
   typeof value === 'string' ? value.replace(/\D/g, '') : value;
@@ -75,15 +81,18 @@ export class CreateClientDto {
 
   @ApiPropertyOptional({ maxLength: 20 })
   @IsOptional()
-  @Transform(onlyDigits)
+  @Transform(phoneFormatting)
   @IsString()
-  @MaxLength(20)
+  // P45: DDD + número (10 ou 11 dígitos), com ou sem o 55 do país; vazio limpa.
+  @Matches(/^(\d{10,13})?$/, { message: 'Telefone inválido: informe DDD e número.' })
   public phone?: string;
 
   @ApiPropertyOptional({ maxLength: 255, example: 'cliente@email.com' })
   @IsOptional()
   @IsString()
   @MaxLength(255)
+  @ValidateIf((dto: { email?: string }) => dto.email?.trim() !== '')
+  @IsEmail({}, { message: 'E-mail inválido.' })
   public email?: string;
 
   // ── Dados bancários (depósito de crédito) ──

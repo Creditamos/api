@@ -4,10 +4,12 @@ import {
   Get,
   HttpCode,
   Param,
+  ParseIntPipe,
   ParseUUIDPipe,
   Patch,
   Post,
   Query,
+  StreamableFile,
   UploadedFiles,
   UseInterceptors,
 } from '@nestjs/common';
@@ -70,6 +72,21 @@ export class LeadsController {
   @AdminAuth()
   public findOne(@Param('id', ParseUUIDPipe) id: string) {
     return this.leadsService.findOne(id);
+  }
+
+  /** Documento anexado ao contato. Só com login: os arquivos não ficam em `/uploads`. */
+  @Get(':id/documents/:index')
+  @AdminAuth()
+  public async document(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('index', ParseIntPipe) index: number,
+  ): Promise<StreamableFile> {
+    const { data, mimeType, fileName } = await this.leadsService.getDocument(id, index);
+    return new StreamableFile(data, {
+      type: mimeType,
+      length: data.byteLength,
+      disposition: `inline; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+    });
   }
 
   @Patch(':id')

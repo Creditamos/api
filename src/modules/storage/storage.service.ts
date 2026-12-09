@@ -88,7 +88,8 @@ export class StorageService {
 
   /**
    * Salva um documento enviado por um formulário da landing em `leads/<leadId>/`.
-   * Mesmas regras dos documentos KYC: imagem ou PDF, até 10 MB.
+   * Mesmas regras dos documentos KYC: imagem ou PDF, até 10 MB. O arquivo é
+   * privado: leia com {@link readLeadDocument}.
    */
   public async saveLeadDocument(
     file: UploadedKycFile,
@@ -155,6 +156,37 @@ export class StorageService {
       return await readFile(absolutePath);
     } catch {
       throw new NotFoundException('Assinatura não encontrada');
+    }
+  }
+
+  /**
+   * Lê um documento de cadastro da landing pela URL que {@link saveLeadDocument}
+   * devolveu. Esses documentos são privados (a API não serve `leads/` em
+   * `/uploads`): só saem pelo painel, com login.
+   * @throws NotFoundException quando o arquivo não existe ou está fora de `leads/<leadId>/`.
+   */
+  public async readLeadDocument(url: string, leadId: string): Promise<Uint8Array> {
+    const key: string | null = this.keyFromUrl(url);
+    if (!key?.startsWith(`leads/${leadId}/`) || key.split('/').includes('..')) {
+      throw new NotFoundException('Documento não encontrado');
+    }
+    try {
+      if (this.config.driver === 's3') {
+        const objectKey: string = this.config.s3Prefix
+          ? posix.join(this.config.s3Prefix, key)
+          : key;
+        return new Uint8Array(
+          await new S3Client({ bucket: this.config.s3Bucket, region: this.config.s3Region })
+            .file(objectKey)
+            .arrayBuffer(),
+        );
+      }
+      const root: string = resolve(this.config.localDir);
+      const absolutePath: string = resolve(root, key);
+      if (!absolutePath.startsWith(root + sep)) throw new NotFoundException();
+      return await readFile(absolutePath);
+    } catch {
+      throw new NotFoundException('Documento não encontrado');
     }
   }
 

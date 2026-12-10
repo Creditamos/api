@@ -1,10 +1,11 @@
 import 'reflect-metadata';
 import { isAbsolute, join } from 'node:path';
-import { ValidationPipe } from '@nestjs/common';
+import { BadRequestException, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
+import { validationErrorsToMessages } from './common/i18n/error-messages';
 import { HttpExceptionFilter } from './filters/http-exception.filter';
 
 function parseCorsOrigins(): string[] {
@@ -16,6 +17,11 @@ function parseCorsOrigins(): string[] {
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // P46: o IP do visitante vem no X-Forwarded-For posto pelos proxies da rede
+  // interna (painel, Caddy/Traefik). Confiar só neles evita que o visitante
+  // forje o próprio IP. TRUST_PROXY aceita a sintaxe do Express (lista ou nº).
+  const trustProxy: string = process.env.TRUST_PROXY?.trim() || 'loopback, linklocal, uniquelocal';
+  app.set('trust proxy', /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy);
   // A assinatura do aceite chega como data URL PNG no JSON (até ~700 KB).
   app.useBodyParser('json', { limit: '1mb' });
 
@@ -66,6 +72,11 @@ async function bootstrap() {
       forbidNonWhitelisted: true,
       transform: true,
       transformOptions: { enableImplicitConversion: true },
+      // P52: mensagens em português, com o nome do campo.
+      exceptionFactory: (errors) => {
+        const translated = validationErrorsToMessages(errors);
+        return new BadRequestException({ message: translated.messages, errors: translated.errors });
+      },
     }),
   );
 

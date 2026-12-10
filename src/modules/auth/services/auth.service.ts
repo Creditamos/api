@@ -1,5 +1,5 @@
 import { EntityManager } from '@mikro-orm/postgresql';
-import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import { ForbiddenException, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { loadSessionConfig, type SessionConfig } from '../auth.config';
 import type { LoginDto } from '../dto/login.dto';
 import { RoleScope } from '../entities/role-scope.entity';
@@ -9,6 +9,7 @@ import { UserRole } from '../entities/user-role.entity';
 import { generateSessionToken, hashSessionToken } from '../session-token.util';
 
 const GENERIC_CREDENTIALS_ERROR = 'Credenciais inválidas.';
+const NO_ACCESS_ERROR = 'Seu usuário não tem um perfil de acesso ativo. Fale com um administrador.';
 
 export interface SessionRequestMeta {
   ipAddress?: string;
@@ -51,7 +52,7 @@ export class AuthService {
     );
     user.avatarUrl = avatarUrl;
     await this.em.flush();
-    return user.toPublic();
+    return user.toPublic(await this.loadUserScopes(user.id));
   }
 
   public get sessionConfig(): SessionConfig {
@@ -60,7 +61,11 @@ export class AuthService {
 
   public async login(dto: LoginDto, meta: SessionRequestMeta): Promise<LoginResult> {
     const email: string = dto.email.trim().toLowerCase();
-    const user: User | null = await this.em.findOne(User, { email });
+    const user: User | null = await this.em.findOne(
+      User,
+      { email },
+      { populate: ['userRoles', 'userRoles.role'] },
+    );
 
     if (!user) {
       await this.dummyVerify(dto.password);
@@ -73,6 +78,15 @@ export class AuthService {
     if (!passwordMatches || !user.isActive) {
       this.logger.warn(`login_failure user_id=${user.id} ip=${meta.ipAddress ?? 'unknown'}`);
       throw new UnauthorizedException(GENERIC_CREDENTIALS_ERROR);
+    }
+
+    // P41: sem nenhuma permissão o usuário não teria o que fazer no painel.
+    const scopes: Set<string> = await this.loadUserScopes(user.id);
+    if (scopes.size === 0) {
+      this.logger.warn(
+        `login_denied_no_scopes user_id=${user.id} ip=${meta.ipAddress ?? 'unknown'}`,
+      );
+      throw new ForbiddenException(NO_ACCESS_ERROR);
     }
 
     const token: string = generateSessionToken();
@@ -95,7 +109,7 @@ export class AuthService {
       `login_success user_id=${user.id} session_id=${session.id} ip=${meta.ipAddress ?? 'unknown'}`,
     );
 
-    return { token, expiresAt, user: user.toPublic() };
+    return { token, expiresAt, user: user.toPublic(scopes) };
   }
 
   public async validateSession(token: string): Promise<SessionValidation> {

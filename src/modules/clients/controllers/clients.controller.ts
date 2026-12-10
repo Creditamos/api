@@ -7,6 +7,7 @@ import {
   HttpException,
   HttpStatus,
   Param,
+  ParseUUIDPipe,
   Post,
   Put,
   Query,
@@ -16,6 +17,8 @@ import {
 import { FileFieldsInterceptor } from '@nestjs/platform-express';
 import { ApiBody, ApiConsumes } from '@nestjs/swagger';
 import { AdminAuth } from '../../../common/decorators/admin-auth.decorator';
+import { Scope } from '../../../common/decorators/scope.decorator';
+import { parseActiveFilter } from '../../../common/utils/active-filter.util';
 import {
   KYC_MAX_FILE_SIZE,
   StorageService,
@@ -39,8 +42,10 @@ export class ClientsController {
   ) {}
 
   @Get()
-  public findAll() {
-    return this.clientsService.findAll();
+  @Scope('clients:read')
+  /** P49/P51: `?active=all` traz também os inativos; `false`, só os inativos. Padrão: ativos. */
+  public findAll(@Query('active') active?: string) {
+    return this.clientsService.findAll(parseActiveFilter(active));
   }
 
   /**
@@ -48,6 +53,7 @@ export class ClientsController {
    * clientes ativos por nome, código ou documento (P32, P38).
    */
   @Get('lookup')
+  @Scope('clients:read', 'proposals:create')
   public lookup(
     @Query('q') q?: string,
     @Query('person_type') personType?: string,
@@ -68,16 +74,19 @@ export class ClientsController {
   }
 
   @Get('network')
+  @Scope('clients:read')
   public getNetwork() {
     return this.clientsService.getNetwork();
   }
 
   @Get('classifications')
+  @Scope('clients:read')
   public getClassifications() {
     return this.clientsService.getClassifications();
   }
 
   @Get('document/:documentNumber')
+  @Scope('clients:read', 'proposals:create')
   public async findByDocument(@Param('documentNumber') documentNumber: string) {
     const client = await this.clientsService.findByDocument(documentNumber);
     if (!client) {
@@ -87,7 +96,8 @@ export class ClientsController {
   }
 
   @Get(':id/dependents')
-  public findDependents(@Param('id') id: string) {
+  @Scope('clients:read')
+  public findDependents(@Param('id', ParseUUIDPipe) id: string) {
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
       throw new BadRequestException('Invalid client id');
     }
@@ -95,7 +105,8 @@ export class ClientsController {
   }
 
   @Get(':id')
-  public async findOne(@Param('id') id: string) {
+  @Scope('clients:read')
+  public async findOne(@Param('id', ParseUUIDPipe) id: string) {
     const client = await this.clientsService.findOne(id);
     if (!client) {
       throw new HttpException('Client not found', HttpStatus.NOT_FOUND);
@@ -104,6 +115,7 @@ export class ClientsController {
   }
 
   @Post()
+  @Scope('clients:create')
   create(@Body() createClientDto: CreateClientDto) {
     return this.clientsService.create(createClientDto);
   }
@@ -113,6 +125,7 @@ export class ClientsController {
    * Campos de arquivo: `front` e `back` (imagem/PDF, máx 10MB cada).
    */
   @Post(':id/kyc-documents')
+  @Scope('clients:create', 'clients:update')
   @ApiConsumes('multipart/form-data')
   @ApiBody({
     schema: {
@@ -135,7 +148,10 @@ export class ClientsController {
       },
     ),
   )
-  public async uploadKycDocuments(@Param('id') id: string, @UploadedFiles() files: KycUploadFiles) {
+  public async uploadKycDocuments(
+    @Param('id', ParseUUIDPipe) id: string,
+    @UploadedFiles() files: KycUploadFiles,
+  ) {
     const front = files?.front?.[0];
     const back = files?.back?.[0];
     if (!front && !back) {
@@ -153,7 +169,11 @@ export class ClientsController {
   }
 
   @Put(':id')
-  public async update(@Param('id') id: string, @Body() updateClientDto: UpdateClientDto) {
+  @Scope('clients:update')
+  public async update(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() updateClientDto: UpdateClientDto,
+  ) {
     const client = await this.clientsService.update(id, updateClientDto);
     if (!client) {
       throw new HttpException('Client not found', HttpStatus.NOT_FOUND);
@@ -162,7 +182,8 @@ export class ClientsController {
   }
 
   @Delete(':id')
-  public async deactivate(@Param('id') id: string) {
+  @Scope('clients:delete')
+  public async deactivate(@Param('id', ParseUUIDPipe) id: string) {
     const success = await this.clientsService.deactivate(id);
     if (!success) {
       throw new HttpException('Client not found', HttpStatus.NOT_FOUND);

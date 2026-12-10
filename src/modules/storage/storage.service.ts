@@ -196,12 +196,16 @@ export class StorageService {
       throw new BadRequestException('Empty file upload');
     }
     if (file.size > AVATAR_MAX_FILE_SIZE) {
-      throw new BadRequestException(`File too large: max ${AVATAR_MAX_FILE_SIZE / 1024 / 1024}MB`);
+      throw new BadRequestException(
+        `A foto pode ter no máximo ${AVATAR_MAX_FILE_SIZE / 1024 / 1024} MB.`,
+      );
     }
     if (!AVATAR_MIME_TYPES.has(file.mimetype)) {
-      throw new BadRequestException(
-        `Unsupported file type: ${file.mimetype}. Allowed: JPG, PNG, WEBP`,
-      );
+      throw new BadRequestException('Envie uma imagem JPG, PNG ou WEBP.');
+    }
+    // P53: o tipo informado pelo navegador não basta — confere o conteúdo.
+    if (imageTypeFromBytes(file.buffer) !== file.mimetype) {
+      throw new BadRequestException('O arquivo não é uma imagem JPG, PNG ou WEBP válida.');
     }
 
     const ext: string = EXT_BY_MIME[file.mimetype] ?? 'bin';
@@ -325,4 +329,15 @@ export class StorageService {
     const url = `https://${this.config.s3Bucket}.s3.${this.config.s3Region}.amazonaws.com/${objectKey}`;
     return { url, key: objectKey, mimeType: file.mimetype, size: file.size };
   }
+}
+
+/** Tipo da imagem pela assinatura dos primeiros bytes (JPG, PNG ou WEBP). */
+export function imageTypeFromBytes(bytes: Uint8Array): string | null {
+  const starts = (signature: number[], offset = 0): boolean =>
+    signature.every((byte, index) => bytes[offset + index] === byte);
+  if (starts([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return 'image/png';
+  if (starts([0xff, 0xd8, 0xff])) return 'image/jpeg';
+  // RIFF....WEBP
+  if (starts([0x52, 0x49, 0x46, 0x46]) && starts([0x57, 0x45, 0x42, 0x50], 8)) return 'image/webp';
+  return null;
 }

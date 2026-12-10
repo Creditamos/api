@@ -1,7 +1,13 @@
 import type { EntityRepository, FilterQuery } from '@mikro-orm/core';
 import { InjectRepository } from '@mikro-orm/nestjs';
 import { EntityManager } from '@mikro-orm/postgresql';
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { Document } from '../../../value-objects/document.vo';
 import { ConsultationLog } from '../../whatsapp/entities/consultation-log.entity';
 import {
@@ -88,6 +94,13 @@ interface CreateClientData {
   back_document_url?: string;
 }
 
+interface CurrentClassification {
+  classId?: string;
+  subclassId?: string;
+  groupId?: string;
+  subgroupId?: string;
+}
+
 type UpdateClientData = Partial<CreateClientData & { is_active: boolean }>;
 
 interface ResolvedClassification {
@@ -112,8 +125,10 @@ export class ClientsService {
     private readonly em: EntityManager,
   ) {}
 
-  public async findAll(): Promise<ClientResponse[]> {
-    const clients = await this.repo.find({ isActive: true }, { populate: this.populations() });
+  public async findAll(active: boolean | null = true): Promise<ClientResponse[]> {
+    const clients = await this.repo.find(active === null ? {} : { isActive: active }, {
+      populate: this.populations(),
+    });
     return toClientResponseList(clients);
   }
 
@@ -197,6 +212,8 @@ export class ClientsService {
   public async create(data: CreateClientData): Promise<ClientResponse> {
     const document = this.parseDocument(data.document_number);
     const personType = data.person_type as ClientPersonType;
+    this.assertDocumentMatchesPersonType(document, personType);
+    await this.assertDocumentAvailable(document);
     const classification = await this.resolveClassifications(data, personType);
     const code = await nextClientCode(this.em);
 
@@ -243,8 +260,13 @@ export class ClientsService {
       client.personType = personType;
     }
 
-    if (data.document_number !== undefined)
-      client.documentNumber = this.parseDocument(data.document_number);
+    if (data.document_number !== undefined) {
+      const document = this.parseDocument(data.document_number);
+      if (document !== client.documentNumber)
+        await this.assertDocumentAvailable(document, client.id);
+      client.documentNumber = document;
+    }
+    this.assertDocumentMatchesPersonType(client.documentNumber, client.personType);
     if (data.name !== undefined) client.name = data.name.trim().replace(/\s+/g, ' ');
     if (data.phone !== undefined) client.phone = data.phone.replace(/\D/g, '') || undefined;
     if (data.email !== undefined) {
@@ -261,7 +283,7 @@ export class ClientsService {
     if (data.back_document_url !== undefined) client.backDocumentUrl = data.back_document_url;
     if (data.is_active !== undefined) client.isActive = data.is_active;
 
-    const classification = await this.updateClassifications(data, client.personType);
+    const classification = await this.updateClassifications(data, client.personType, client);
     if (classification.clientClass !== undefined) client.class = classification.clientClass;
     if (classification.subclass !== undefined) client.subclass = classification.subclass;
     if (classification.group !== undefined) client.group = classification.group;
@@ -348,6 +370,32 @@ export class ClientsService {
   }
 
   /** Sanitiza (só dígitos) e valida via Document.vo — garante CPF/CNPJ com dígito válido. */
+  /** P45: CPF (11 dígitos) só em pessoa física; CNPJ (14) só em pessoa jurídica. */
+  private assertDocumentMatchesPersonType(document: string, personType: ClientPersonType): void {
+    const expected: number = personType === 'CORPORATE' ? 14 : 11;
+    if (document.length !== expected) {
+      throw new BadRequestException(
+        personType === 'CORPORATE'
+          ? 'Pessoa jurídica precisa de um CNPJ.'
+          : 'Pessoa física precisa de um CPF.',
+      );
+    }
+  }
+
+  /** P45: documento repetido vira 409 com mensagem clara, inclusive de cliente inativo. */
+  private async assertDocumentAvailable(document: string, exceptId?: string): Promise<void> {
+    const existing = await this.repo.findOne(
+      { documentNumber: document, ...(exceptId ? { id: { $ne: exceptId } } : {}) },
+      { filters: false },
+    );
+    if (!existing) return;
+    throw new ConflictException(
+      existing.isActive
+        ? `CPF/CNPJ já cadastrado para o cliente ${existing.name}.`
+        : `CPF/CNPJ já cadastrado para o cliente ${existing.name}, que está inativo. Reative o cadastro em vez de criar outro.`,
+    );
+  }
+
   private parseDocument(input: string): string {
     try {
       return Document.create(input).value;
@@ -415,6 +463,7 @@ export class ClientsService {
   private async updateClassifications(
     data: UpdateClientData,
     personType: ClientPersonType,
+    current: Client,
   ): Promise<Partial<ResolvedClassification>> {
     const fieldsToResolve: (keyof CreateClientData)[] = [
       'class_id',
@@ -439,6 +488,12 @@ export class ClientsService {
         subgroup_id: data.subgroup_id,
       } as CreateClientData,
       personType,
+      {
+        classId: current.class?.id,
+        subclassId: current.subclass?.id,
+        groupId: current.group?.id,
+        subgroupId: current.subgroup?.id,
+      },
     );
 
     return resolution;
@@ -454,13 +509,15 @@ export class ClientsService {
   private async resolveClassifications(
     data: CreateClientData,
     personType: ClientPersonType,
+    /** P50: a classificação que o cliente já tem continua válida mesmo inativa. */
+    current: CurrentClassification = {},
   ): Promise<ResolvedClassification> {
     const resolved: ResolvedClassification = {};
 
     if (data.class_id) {
-      const clientClass = await this.classRepo.findOne({ id: data.class_id, isActive: true });
-      if (!clientClass) {
-        throw new BadRequestException(`Client class not found: ${data.class_id}`);
+      const clientClass = await this.classRepo.findOne({ id: data.class_id });
+      if (!clientClass || (!clientClass.isActive && clientClass.id !== current.classId)) {
+        throw new BadRequestException('Classe não encontrada ou inativa.');
       }
       resolved.clientClass = clientClass;
       if (!clientClass.allows(personType)) {
@@ -471,9 +528,9 @@ export class ClientsService {
     }
 
     if (data.subclass_id) {
-      const subclass = await this.subclassRepo.findOne({ id: data.subclass_id, isActive: true });
-      if (!subclass) {
-        throw new BadRequestException(`Client subclass not found: ${data.subclass_id}`);
+      const subclass = await this.subclassRepo.findOne({ id: data.subclass_id });
+      if (!subclass || (!subclass.isActive && subclass.id !== current.subclassId)) {
+        throw new BadRequestException('Subclasse não encontrada ou inativa.');
       }
       if (resolved.clientClass && subclass.class.id !== resolved.clientClass.id) {
         throw new BadRequestException('subclass does not belong to the informed class');
@@ -487,17 +544,17 @@ export class ClientsService {
     }
 
     if (data.group_id) {
-      const group = await this.groupRepo.findOne({ id: data.group_id, isActive: true });
-      if (!group) {
-        throw new BadRequestException(`Client group not found: ${data.group_id}`);
+      const group = await this.groupRepo.findOne({ id: data.group_id });
+      if (!group || (!group.isActive && group.id !== current.groupId)) {
+        throw new BadRequestException('Grupo não encontrado ou inativo.');
       }
       resolved.group = group;
     }
 
     if (data.subgroup_id) {
-      const subgroup = await this.subgroupRepo.findOne({ id: data.subgroup_id, isActive: true });
-      if (!subgroup) {
-        throw new BadRequestException(`Client subgroup not found: ${data.subgroup_id}`);
+      const subgroup = await this.subgroupRepo.findOne({ id: data.subgroup_id });
+      if (!subgroup || (!subgroup.isActive && subgroup.id !== current.subgroupId)) {
+        throw new BadRequestException('Subgrupo não encontrado ou inativo.');
       }
       if (resolved.group && subgroup.group.id !== resolved.group.id) {
         throw new BadRequestException('subgroup does not belong to the informed group');

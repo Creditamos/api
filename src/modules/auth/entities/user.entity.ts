@@ -69,7 +69,8 @@ export class User {
     return user;
   }
 
-  public toPublic(): UserPublicProfile {
+  /** `scopes`: permissões efetivas (via roles ativas), quando já carregadas. */
+  public toPublic(scopes: Iterable<string> = []): UserPublicProfile {
     const roleNames: string[] = this.userRoles.isInitialized()
       ? this.userRoles
           .getItems()
@@ -83,6 +84,7 @@ export class User {
       name: this.name,
       email: this.email,
       roleNames,
+      scopes: [...scopes].sort(),
       lastLoginAt: this.lastLoginAt ?? null,
       avatarUrl: this.avatarUrl ?? null,
     };
@@ -96,6 +98,7 @@ export interface UserPublicProfile {
   name: string;
   email: string;
   roleNames: string[];
+  scopes: string[];
   lastLoginAt: Date | null;
   avatarUrl: string | null;
 }

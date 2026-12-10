@@ -30,11 +30,11 @@ export class SuppliersService {
     private readonly em: EntityManager,
   ) {}
 
-  public async findAll(): Promise<SupplierResponse[]> {
-    const suppliers = await this.repo.find(
-      { isActive: true },
-      { populate: ['class', 'subclass'], orderBy: { name: 'ASC' } },
-    );
+  public async findAll(active: boolean | null = true): Promise<SupplierResponse[]> {
+    const suppliers = await this.repo.find(active === null ? {} : { isActive: active }, {
+      populate: ['class', 'subclass'],
+      orderBy: { name: 'ASC' },
+    });
     return toSupplierResponseList(suppliers);
   }
 

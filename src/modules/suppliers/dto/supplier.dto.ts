@@ -1,11 +1,20 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
+import {
+  IsBoolean,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Matches,
+  MaxLength,
+  MinLength,
+} from 'class-validator';
 
 export class CreateSupplierDto {
   @ApiProperty({ maxLength: 20, example: '033' })
   @IsString()
   @MinLength(1)
   @MaxLength(20)
+  @Matches(/^\d{1,20}$/, { message: 'Código do banco: use só números (ex.: 341).' })
   public code!: string;
 
   @ApiProperty({ maxLength: 100, example: 'Banco Santander' })
@@ -31,6 +40,7 @@ export class UpdateSupplierDto {
   @IsString()
   @MinLength(1)
   @MaxLength(20)
+  @Matches(/^\d{1,20}$/, { message: 'Código do banco: use só números (ex.: 341).' })
   public code?: string;
 
   @ApiPropertyOptional({ maxLength: 100 })

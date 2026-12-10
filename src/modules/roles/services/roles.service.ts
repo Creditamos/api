@@ -67,7 +67,7 @@ export class RolesService {
     this.assertNotProtected(role);
 
     if (data.name !== undefined && data.name !== role.name) {
-      await this.assertUniqueName(data.name);
+      await this.assertUniqueName(data.name, role.id);
       role.name = data.name.trim();
     }
     if (data.description !== undefined) {
@@ -136,9 +136,13 @@ export class RolesService {
     }
   }
 
-  private async assertUniqueName(name: string): Promise<void> {
+  private async assertUniqueName(name: string, exceptId?: string): Promise<void> {
     const normalized = name.trim();
-    const existing = await this.roleRepo.findOne({ name: normalized });
+    // P53: "admin" e "ADMIN" são o mesmo perfil.
+    const existing = await this.roleRepo.findOne({
+      name: { $ilike: normalized.replace(/[\\%_]/g, '\\$&') },
+      ...(exceptId ? { id: { $ne: exceptId } } : {}),
+    });
     if (existing) {
       throw new ConflictException(`Role name already in use: ${normalized}`);
     }

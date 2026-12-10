@@ -7,18 +7,30 @@ import {
   HttpStatus,
   Param,
   ParseIntPipe,
+  ParseUUIDPipe,
   Post,
   Put,
   Query,
+  Req,
   StreamableFile,
 } from '@nestjs/common';
+import type { Request } from 'express';
 import { AdminAuth } from '../../../common/decorators/admin-auth.decorator';
+import { Scope } from '../../../common/decorators/scope.decorator';
+import { ProposalStatusEnum } from '../../../value-objects/proposal-status.vo';
 import { CreateProposalDto } from '../dto/create-proposal.dto';
 import { UpdateProposalOperatorDto } from '../dto/update-proposal-operator.dto';
 import { UpdateProposalStatusDto } from '../dto/update-proposal-status.dto';
 import { UpdateProposalSupplierDto } from '../dto/update-proposal-supplier.dto';
 import { AcceptanceService } from '../services/acceptance.service';
 import { ProposalsService } from '../services/proposals.service';
+
+/** Aprovar e rejeitar exigem scopes próprios; as demais transições, `proposals:update`. */
+export function statusTransitionScope(status: string): string {
+  if (status === 'APPROVED') return 'proposals:approve';
+  if (status === 'REJECTED') return 'proposals:reject';
+  return 'proposals:update';
+}
 
 @AdminAuth()
 @Controller('proposals')
@@ -29,6 +41,7 @@ export class ProposalsController {
   ) {}
 
   @Get()
+  @Scope('proposals:read')
   findAll(
     @Query('status') status?: string,
     @Query('limit', new ParseIntPipe({ optional: true })) limit?: number,
@@ -40,25 +53,35 @@ export class ProposalsController {
   }
 
   @Get('client/:clientId')
-  findByClientId(@Param('clientId') clientId: string) {
+  @Scope('proposals:read')
+  findByClientId(@Param('clientId', ParseUUIDPipe) clientId: string) {
     return this.proposalsService.findByClientId(clientId);
   }
 
   @Get('status/:status')
+  @Scope('proposals:read')
   findByStatus(@Param('status') status: string) {
+    // P57: status desconhecido é erro de quem chamou, não uma lista vazia.
+    if (!(Object.values(ProposalStatusEnum) as string[]).includes(status)) {
+      throw new HttpException('Status inválido.', HttpStatus.BAD_REQUEST);
+    }
     return this.proposalsService.findByStatus(status);
   }
 
   /** Imagem da assinatura que o cliente usou no aceite. */
   @Get(':id/acceptance-signature')
-  public async acceptanceSignature(@Param('id') id: string): Promise<StreamableFile> {
+  @Scope('proposals:read')
+  public async acceptanceSignature(
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<StreamableFile> {
     const image: Uint8Array | null = await this.acceptanceService.getAcceptanceSignature(id);
     if (!image) throw new HttpException('Signature not found', HttpStatus.NOT_FOUND);
     return new StreamableFile(image, { type: 'image/png', length: image.byteLength });
   }
 
   @Get(':id')
-  public async findOne(@Param('id') id: string) {
+  @Scope('proposals:read')
+  public async findOne(@Param('id', ParseUUIDPipe) id: string) {
     const proposal = await this.proposalsService.findOne(id);
     if (!proposal) {
       throw new HttpException('Proposal not found', HttpStatus.NOT_FOUND);
@@ -67,15 +90,22 @@ export class ProposalsController {
   }
 
   @Post()
+  @Scope('proposals:create')
   create(@Body() createProposalDto: CreateProposalDto) {
     return this.proposalsService.create(createProposalDto);
   }
 
   @Put(':id/status')
+  @Scope('proposals:update', 'proposals:approve', 'proposals:reject')
   public async updateStatus(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() updateStatusDto: UpdateProposalStatusDto,
+    @Req() request: Request,
   ) {
+    const required: string = statusTransitionScope(updateStatusDto.status);
+    if (!request.userScopes?.has(required)) {
+      throw new HttpException('Você não tem permissão para esta ação.', HttpStatus.FORBIDDEN);
+    }
     const proposal = await this.proposalsService.updateStatus(id, updateStatusDto.status);
     if (!proposal) {
       throw new HttpException('Proposal not found', HttpStatus.NOT_FOUND);
@@ -84,8 +114,9 @@ export class ProposalsController {
   }
 
   @Put(':id/operator')
+  @Scope('proposals:update')
   public async updateOperator(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() updateOperatorDto: UpdateProposalOperatorDto,
   ) {
     const proposal = await this.proposalsService.updateOperator(id, updateOperatorDto.operator_id);
@@ -96,8 +127,9 @@ export class ProposalsController {
   }
 
   @Put(':id/supplier')
+  @Scope('proposals:update')
   public async updateSupplier(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() updateSupplierDto: UpdateProposalSupplierDto,
   ) {
     const proposal = await this.proposalsService.updateSupplier(id, updateSupplierDto.supplier_id);
@@ -108,7 +140,8 @@ export class ProposalsController {
   }
 
   @Delete(':id')
-  public async delete(@Param('id') id: string) {
+  @Scope('proposals:delete')
+  public async delete(@Param('id', ParseUUIDPipe) id: string) {
     const success = await this.proposalsService.delete(id);
     if (!success) {
       throw new HttpException('Proposal not found', HttpStatus.NOT_FOUND);

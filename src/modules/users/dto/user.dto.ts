@@ -11,6 +11,9 @@ import {
   MinLength,
 } from 'class-validator';
 
+/** IDs gerados pelo banco são UUID v7 (P42): não restringir à versão 4. */
+const ID_MESSAGE = 'Perfil inválido.';
+
 export class CreateUserDto {
   @ApiProperty({ maxLength: 255 })
   @IsString()
@@ -30,7 +33,7 @@ export class CreateUserDto {
   @ApiPropertyOptional({ type: 'array', items: { type: 'string', format: 'uuid' } })
   @IsOptional()
   @IsArray()
-  @IsUUID('4', { each: true })
+  @IsUUID('all', { each: true, message: ID_MESSAGE })
   public role_ids?: string[];
 }
 
@@ -56,7 +59,7 @@ export class UpdateUserDto {
   @ApiPropertyOptional({ type: 'array', items: { type: 'string', format: 'uuid' } })
   @IsOptional()
   @IsArray()
-  @IsUUID('4', { each: true })
+  @IsUUID('all', { each: true, message: ID_MESSAGE })
   public role_ids?: string[];
 
   @ApiPropertyOptional()

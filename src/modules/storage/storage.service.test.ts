@@ -3,13 +3,14 @@ import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { StorageService } from './storage.service';
+import { imageTypeFromBytes, StorageService } from './storage.service';
 
 const USER = '01a232e5-48d6-7000-a7a4-daaa16af729f';
+const PNG_HEADER = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const PNG = {
-  buffer: Buffer.from('fake-png'),
+  buffer: Buffer.concat([PNG_HEADER, Buffer.from('avatar')]),
   mimetype: 'image/png',
-  size: 8,
+  size: 14,
   originalname: 'a.png',
 };
 
@@ -167,5 +168,21 @@ describe('StorageService lead documents (L25)', () => {
     await expect(
       storage.readLeadDocument(`/uploads/leads/${LEAD}/nao-existe.pdf`, LEAD),
     ).rejects.toThrow('Documento não encontrado');
+  });
+});
+
+describe('Foto do perfil confere o conteúdo (P53)', () => {
+  it('reconhece PNG, JPG e WEBP pela assinatura', () => {
+    expect(imageTypeFromBytes(PNG.buffer)).toBe('image/png');
+    expect(imageTypeFromBytes(Buffer.from([0xff, 0xd8, 0xff, 0xe0]))).toBe('image/jpeg');
+    expect(imageTypeFromBytes(Buffer.from('RIFF\0\0\0\0WEBPVP8 '))).toBe('image/webp');
+    expect(imageTypeFromBytes(Buffer.from('nao-e-imagem'))).toBeNull();
+  });
+
+  it('recusa arquivo que não é imagem mesmo com tipo image/png', async () => {
+    const storage = new StorageService();
+    await expect(
+      storage.saveAvatar({ ...PNG, buffer: Buffer.from('fake-png'), size: 8 }, USER),
+    ).rejects.toThrow('não é uma imagem');
   });
 });

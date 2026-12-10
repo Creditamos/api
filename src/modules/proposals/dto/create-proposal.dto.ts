@@ -9,7 +9,6 @@ import {
   IsString,
   IsUUID,
   Matches,
-  Max,
   MaxLength,
   Min,
   MinLength,
@@ -99,7 +98,7 @@ export class CreateProposalDto {
   @ApiPropertyOptional({ description: 'Nome do responsável pela operação' })
   @IsOptional()
   @IsString()
-  @Max(255)
+  @MaxLength(255)
   public responsible_name?: string;
 
   @ApiPropertyOptional({ example: '39053344705', description: 'CPF do responsável' })
@@ -115,13 +114,13 @@ export class CreateProposalDto {
   @ApiPropertyOptional({ example: 'responsavel@email.com', description: 'Email do responsável' })
   @IsOptional()
   @IsString()
-  @Max(255)
+  @MaxLength(255)
   public responsible_email?: string;
 
   @ApiPropertyOptional({ description: 'Token público de aceite gerado pelo sistema' })
   @IsOptional()
   @IsString()
-  @Max(64)
+  @MaxLength(64)
   public acceptance_token?: string;
 
   @ApiPropertyOptional({ description: 'Indica se o termo de aceite foi lido e concordado' })

@@ -18,6 +18,7 @@ import { ApiConsumes } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { AdminAuth } from '../../../common/decorators/admin-auth.decorator';
 import { IsPublic } from '../../../common/decorators/public.decorator';
+import { Scope } from '../../../common/decorators/scope.decorator';
 import { KYC_MAX_FILE_SIZE, type UploadedKycFile } from '../../storage/storage.service';
 import { CreateLeadDto } from '../dto/create-lead.dto';
 import { UpdateLeadDto } from '../dto/update-lead.dto';
@@ -57,18 +58,21 @@ export class LeadsController {
   }
 
   @Get()
+  @Scope('leads:read')
   @AdminAuth()
   public findAll(@Query('kind') kind?: string, @Query('status') status?: string) {
     return this.leadsService.findAll({ kind, status });
   }
 
   @Get('new-count')
+  @Scope('leads:read')
   @AdminAuth()
   public countNew() {
     return this.leadsService.countNew();
   }
 
   @Get(':id')
+  @Scope('leads:read')
   @AdminAuth()
   public findOne(@Param('id', ParseUUIDPipe) id: string) {
     return this.leadsService.findOne(id);
@@ -76,6 +80,7 @@ export class LeadsController {
 
   /** Documento anexado ao contato. Só com login: os arquivos não ficam em `/uploads`. */
   @Get(':id/documents/:index')
+  @Scope('leads:read')
   @AdminAuth()
   public async document(
     @Param('id', ParseUUIDPipe) id: string,
@@ -90,6 +95,7 @@ export class LeadsController {
   }
 
   @Patch(':id')
+  @Scope('leads:update')
   @AdminAuth()
   public update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateLeadDto) {
     return this.leadsService.update(id, dto);

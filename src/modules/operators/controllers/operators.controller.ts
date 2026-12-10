@@ -6,6 +6,7 @@ import {
   HttpException,
   HttpStatus,
   Param,
+  ParseUUIDPipe,
   Post,
   Put,
   Query,
@@ -31,7 +32,7 @@ export class OperatorsController {
 
   @Get(':id')
   @Scope('operators:read')
-  public async findOne(@Param('id') id: string): Promise<OperatorResponse> {
+  public async findOne(@Param('id', ParseUUIDPipe) id: string): Promise<OperatorResponse> {
     const operator = await this.operatorsService.findOne(id);
     if (!operator) {
       throw new HttpException('Operator not found', HttpStatus.NOT_FOUND);
@@ -48,7 +49,7 @@ export class OperatorsController {
   @Put(':id')
   @Scope('operators:update')
   public async update(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() updateOperatorDto: UpdateOperatorDto,
   ): Promise<OperatorResponse> {
     const operator = await this.operatorsService.update(id, updateOperatorDto);
@@ -60,7 +61,7 @@ export class OperatorsController {
 
   @Delete(':id')
   @Scope('operators:delete')
-  public async deactivate(@Param('id') id: string): Promise<{ message: string }> {
+  public async deactivate(@Param('id', ParseUUIDPipe) id: string): Promise<{ message: string }> {
     const success = await this.operatorsService.deactivate(id);
     if (!success) {
       throw new HttpException('Operator not found', HttpStatus.NOT_FOUND);
@@ -70,7 +71,7 @@ export class OperatorsController {
 
   @Put(':id/reactivate')
   @Scope('operators:update')
-  public async reactivate(@Param('id') id: string): Promise<{ message: string }> {
+  public async reactivate(@Param('id', ParseUUIDPipe) id: string): Promise<{ message: string }> {
     const success = await this.operatorsService.reactivate(id);
     if (!success) {
       throw new HttpException('Operator not found', HttpStatus.NOT_FOUND);

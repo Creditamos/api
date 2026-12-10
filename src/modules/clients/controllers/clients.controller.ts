@@ -7,6 +7,7 @@ import {
   HttpException,
   HttpStatus,
   Param,
+  ParseUUIDPipe,
   Post,
   Put,
   Query,
@@ -96,7 +97,7 @@ export class ClientsController {
 
   @Get(':id/dependents')
   @Scope('clients:read')
-  public findDependents(@Param('id') id: string) {
+  public findDependents(@Param('id', ParseUUIDPipe) id: string) {
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
       throw new BadRequestException('Invalid client id');
     }
@@ -105,7 +106,7 @@ export class ClientsController {
 
   @Get(':id')
   @Scope('clients:read')
-  public async findOne(@Param('id') id: string) {
+  public async findOne(@Param('id', ParseUUIDPipe) id: string) {
     const client = await this.clientsService.findOne(id);
     if (!client) {
       throw new HttpException('Client not found', HttpStatus.NOT_FOUND);
@@ -147,7 +148,10 @@ export class ClientsController {
       },
     ),
   )
-  public async uploadKycDocuments(@Param('id') id: string, @UploadedFiles() files: KycUploadFiles) {
+  public async uploadKycDocuments(
+    @Param('id', ParseUUIDPipe) id: string,
+    @UploadedFiles() files: KycUploadFiles,
+  ) {
     const front = files?.front?.[0];
     const back = files?.back?.[0];
     if (!front && !back) {
@@ -166,7 +170,10 @@ export class ClientsController {
 
   @Put(':id')
   @Scope('clients:update')
-  public async update(@Param('id') id: string, @Body() updateClientDto: UpdateClientDto) {
+  public async update(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() updateClientDto: UpdateClientDto,
+  ) {
     const client = await this.clientsService.update(id, updateClientDto);
     if (!client) {
       throw new HttpException('Client not found', HttpStatus.NOT_FOUND);
@@ -176,7 +183,7 @@ export class ClientsController {
 
   @Delete(':id')
   @Scope('clients:delete')
-  public async deactivate(@Param('id') id: string) {
+  public async deactivate(@Param('id', ParseUUIDPipe) id: string) {
     const success = await this.clientsService.deactivate(id);
     if (!success) {
       throw new HttpException('Client not found', HttpStatus.NOT_FOUND);

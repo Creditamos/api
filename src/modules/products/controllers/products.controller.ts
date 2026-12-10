@@ -6,6 +6,7 @@ import {
   HttpException,
   HttpStatus,
   Param,
+  ParseUUIDPipe,
   Post,
   Put,
   Query,
@@ -42,7 +43,7 @@ export class ProductsController {
 
   @Get(':id')
   @Scope('products:read')
-  public async findById(@Param('id') id: string): Promise<ProductResponse> {
+  public async findById(@Param('id', ParseUUIDPipe) id: string): Promise<ProductResponse> {
     const product = await this.productsService.findById(id);
     if (!product) {
       throw new HttpException('Product not found', HttpStatus.NOT_FOUND);
@@ -59,7 +60,7 @@ export class ProductsController {
   @Put(':id')
   @Scope('products:update')
   public async update(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() updateProductDto: UpdateProductDto,
   ): Promise<ProductResponse> {
     const product = await this.productsService.update(id, updateProductDto);
@@ -71,7 +72,7 @@ export class ProductsController {
 
   @Delete(':id')
   @Scope('products:delete')
-  public async deactivate(@Param('id') id: string): Promise<{ message: string }> {
+  public async deactivate(@Param('id', ParseUUIDPipe) id: string): Promise<{ message: string }> {
     const success = await this.productsService.deactivate(id);
     if (!success) {
       throw new HttpException('Product not found', HttpStatus.NOT_FOUND);

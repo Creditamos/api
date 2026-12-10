@@ -6,6 +6,7 @@ import {
   HttpException,
   HttpStatus,
   Param,
+  ParseUUIDPipe,
   Post,
   Put,
   Req,
@@ -29,7 +30,7 @@ export class UsersController {
 
   @Get(':id')
   @Scope('users:read')
-  public async findOne(@Param('id') id: string) {
+  public async findOne(@Param('id', ParseUUIDPipe) id: string) {
     const user = await this.usersService.findOne(id);
     if (!user) {
       throw new HttpException('User not found', HttpStatus.NOT_FOUND);
@@ -46,7 +47,7 @@ export class UsersController {
   @Put(':id')
   @Scope('users:update')
   public async update(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() updateUserDto: UpdateUserDto,
     @Req() req: Request,
   ) {
@@ -59,7 +60,7 @@ export class UsersController {
 
   @Delete(':id')
   @Scope('users:delete')
-  public async deactivate(@Param('id') id: string, @Req() req: Request) {
+  public async deactivate(@Param('id', ParseUUIDPipe) id: string, @Req() req: Request) {
     const success = await this.usersService.deactivate(id, req.user?.id);
     if (!success) {
       throw new HttpException('User not found', HttpStatus.NOT_FOUND);

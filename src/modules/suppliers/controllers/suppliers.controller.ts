@@ -6,6 +6,7 @@ import {
   HttpException,
   HttpStatus,
   Param,
+  ParseUUIDPipe,
   Post,
   Put,
   Query,
@@ -36,7 +37,7 @@ export class SuppliersController {
 
   @Get(':id')
   @Scope('suppliers:read')
-  public async findOne(@Param('id') id: string) {
+  public async findOne(@Param('id', ParseUUIDPipe) id: string) {
     const supplier = await this.suppliersService.findOne(id);
     if (!supplier) {
       throw new HttpException('Supplier not found', HttpStatus.NOT_FOUND);
@@ -52,7 +53,10 @@ export class SuppliersController {
 
   @Put(':id')
   @Scope('suppliers:update')
-  public async update(@Param('id') id: string, @Body() updateSupplierDto: UpdateSupplierDto) {
+  public async update(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() updateSupplierDto: UpdateSupplierDto,
+  ) {
     const supplier = await this.suppliersService.update(id, updateSupplierDto);
     if (!supplier) {
       throw new HttpException('Supplier not found', HttpStatus.NOT_FOUND);
@@ -62,7 +66,7 @@ export class SuppliersController {
 
   @Delete(':id')
   @Scope('suppliers:delete')
-  public async deactivate(@Param('id') id: string) {
+  public async deactivate(@Param('id', ParseUUIDPipe) id: string) {
     const success = await this.suppliersService.deactivate(id);
     if (!success) {
       throw new HttpException('Supplier not found', HttpStatus.NOT_FOUND);

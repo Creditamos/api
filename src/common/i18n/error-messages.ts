@@ -232,6 +232,8 @@ const EXACT: Readonly<Record<string, string>> = {
   'Invalid CNPJ': 'CNPJ inválido.',
   'Send at least one file: `front` and/or `back`': 'Envie ao menos um arquivo (frente ou verso).',
   'Send the image in the `file` field': 'Envie a imagem da foto.',
+  'Validation failed (uuid is expected)': 'Identificador inválido.',
+  'Validation failed (numeric string is expected)': 'Número inválido.',
 };
 
 /** Mensagens genéricas em inglês das exceções → português. As demais passam como estão. */

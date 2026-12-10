@@ -6,6 +6,7 @@ import {
   HttpException,
   HttpStatus,
   Param,
+  ParseUUIDPipe,
   Post,
   Put,
 } from '@nestjs/common';
@@ -27,7 +28,7 @@ export class RolesController {
 
   @Get(':id')
   @Scope('roles:read')
-  public async findOne(@Param('id') id: string) {
+  public async findOne(@Param('id', ParseUUIDPipe) id: string) {
     const role = await this.rolesService.findOne(id);
     if (!role) {
       throw new HttpException('Role not found', HttpStatus.NOT_FOUND);
@@ -43,7 +44,10 @@ export class RolesController {
 
   @Put(':id')
   @Scope('roles:update')
-  public async update(@Param('id') id: string, @Body() updateRoleDto: UpdateRoleDto) {
+  public async update(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() updateRoleDto: UpdateRoleDto,
+  ) {
     const role = await this.rolesService.update(id, updateRoleDto);
     if (!role) {
       throw new HttpException('Role not found', HttpStatus.NOT_FOUND);
@@ -53,7 +57,7 @@ export class RolesController {
 
   @Delete(':id')
   @Scope('roles:delete')
-  public async deactivate(@Param('id') id: string) {
+  public async deactivate(@Param('id', ParseUUIDPipe) id: string) {
     const success = await this.rolesService.deactivate(id);
     if (!success) {
       throw new HttpException('Role not found', HttpStatus.NOT_FOUND);

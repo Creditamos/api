@@ -75,7 +75,7 @@ export class CreateClientDto {
     typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : value,
   )
   @IsString()
-  @MinLength(1)
+  @MinLength(2)
   @MaxLength(255)
   public name!: string;
 

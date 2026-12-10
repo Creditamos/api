@@ -9,6 +9,7 @@ import {
   type ClientSubclassResponse,
   type ClientSubgroupResponse,
 } from '../dto/client-classification-response.dto';
+import { Client } from '../entities/client.entity';
 import { ClientClass, type ClientPersonType } from '../entities/client-class.entity';
 import { ClientGroup } from '../entities/client-group.entity';
 import { ClientSubclass } from '../entities/client-subclass.entity';
@@ -79,6 +80,7 @@ export class ClassificationsService {
   }
 
   public async deactivateClass(id: string): Promise<boolean> {
+    await this.assertNotInUse({ class: id }, 'a classe');
     return this.softDeactivate(this.classRepo, id);
   }
 
@@ -127,6 +129,7 @@ export class ClassificationsService {
   }
 
   public async deactivateSubclass(id: string): Promise<boolean> {
+    await this.assertNotInUse({ subclass: id }, 'a subclasse');
     return this.softDeactivate(this.subclassRepo, id);
   }
 
@@ -165,6 +168,7 @@ export class ClassificationsService {
   }
 
   public async deactivateGroup(id: string): Promise<boolean> {
+    await this.assertNotInUse({ group: id }, 'o grupo');
     return this.softDeactivate(this.groupRepo, id);
   }
 
@@ -209,6 +213,7 @@ export class ClassificationsService {
   }
 
   public async deactivateSubgroup(id: string): Promise<boolean> {
+    await this.assertNotInUse({ subgroup: id }, 'o subgrupo');
     return this.softDeactivate(this.subgroupRepo, id);
   }
 
@@ -222,6 +227,19 @@ export class ClassificationsService {
     const existing = await findOne({ code: normalized });
     if (existing) {
       throw new ConflictException(`${label} code already in use: ${normalized}`);
+    }
+  }
+
+  /**
+   * P50: não desativar classificação que ainda tem clientes ativos — eles
+   * ficariam presos a ela. A equipe move os clientes antes.
+   */
+  private async assertNotInUse(where: Record<string, string>, label: string): Promise<void> {
+    const count: number = await this.em.count(Client, { ...where, isActive: true });
+    if (count > 0) {
+      throw new ConflictException(
+        `Não é possível excluir ${label}: ${count} ${count === 1 ? 'cliente ativo está' : 'clientes ativos estão'} nela. Mova ${count === 1 ? 'o cliente' : 'os clientes'} para outra classificação antes.`,
+      );
     }
   }
 

@@ -94,6 +94,13 @@ interface CreateClientData {
   back_document_url?: string;
 }
 
+interface CurrentClassification {
+  classId?: string;
+  subclassId?: string;
+  groupId?: string;
+  subgroupId?: string;
+}
+
 type UpdateClientData = Partial<CreateClientData & { is_active: boolean }>;
 
 interface ResolvedClassification {
@@ -276,7 +283,7 @@ export class ClientsService {
     if (data.back_document_url !== undefined) client.backDocumentUrl = data.back_document_url;
     if (data.is_active !== undefined) client.isActive = data.is_active;
 
-    const classification = await this.updateClassifications(data, client.personType);
+    const classification = await this.updateClassifications(data, client.personType, client);
     if (classification.clientClass !== undefined) client.class = classification.clientClass;
     if (classification.subclass !== undefined) client.subclass = classification.subclass;
     if (classification.group !== undefined) client.group = classification.group;
@@ -456,6 +463,7 @@ export class ClientsService {
   private async updateClassifications(
     data: UpdateClientData,
     personType: ClientPersonType,
+    current: Client,
   ): Promise<Partial<ResolvedClassification>> {
     const fieldsToResolve: (keyof CreateClientData)[] = [
       'class_id',
@@ -480,6 +488,12 @@ export class ClientsService {
         subgroup_id: data.subgroup_id,
       } as CreateClientData,
       personType,
+      {
+        classId: current.class?.id,
+        subclassId: current.subclass?.id,
+        groupId: current.group?.id,
+        subgroupId: current.subgroup?.id,
+      },
     );
 
     return resolution;
@@ -495,13 +509,15 @@ export class ClientsService {
   private async resolveClassifications(
     data: CreateClientData,
     personType: ClientPersonType,
+    /** P50: a classificação que o cliente já tem continua válida mesmo inativa. */
+    current: CurrentClassification = {},
   ): Promise<ResolvedClassification> {
     const resolved: ResolvedClassification = {};
 
     if (data.class_id) {
-      const clientClass = await this.classRepo.findOne({ id: data.class_id, isActive: true });
-      if (!clientClass) {
-        throw new BadRequestException(`Client class not found: ${data.class_id}`);
+      const clientClass = await this.classRepo.findOne({ id: data.class_id });
+      if (!clientClass || (!clientClass.isActive && clientClass.id !== current.classId)) {
+        throw new BadRequestException('Classe não encontrada ou inativa.');
       }
       resolved.clientClass = clientClass;
       if (!clientClass.allows(personType)) {
@@ -512,9 +528,9 @@ export class ClientsService {
     }
 
     if (data.subclass_id) {
-      const subclass = await this.subclassRepo.findOne({ id: data.subclass_id, isActive: true });
-      if (!subclass) {
-        throw new BadRequestException(`Client subclass not found: ${data.subclass_id}`);
+      const subclass = await this.subclassRepo.findOne({ id: data.subclass_id });
+      if (!subclass || (!subclass.isActive && subclass.id !== current.subclassId)) {
+        throw new BadRequestException('Subclasse não encontrada ou inativa.');
       }
       if (resolved.clientClass && subclass.class.id !== resolved.clientClass.id) {
         throw new BadRequestException('subclass does not belong to the informed class');
@@ -528,17 +544,17 @@ export class ClientsService {
     }
 
     if (data.group_id) {
-      const group = await this.groupRepo.findOne({ id: data.group_id, isActive: true });
-      if (!group) {
-        throw new BadRequestException(`Client group not found: ${data.group_id}`);
+      const group = await this.groupRepo.findOne({ id: data.group_id });
+      if (!group || (!group.isActive && group.id !== current.groupId)) {
+        throw new BadRequestException('Grupo não encontrado ou inativo.');
       }
       resolved.group = group;
     }
 
     if (data.subgroup_id) {
-      const subgroup = await this.subgroupRepo.findOne({ id: data.subgroup_id, isActive: true });
-      if (!subgroup) {
-        throw new BadRequestException(`Client subgroup not found: ${data.subgroup_id}`);
+      const subgroup = await this.subgroupRepo.findOne({ id: data.subgroup_id });
+      if (!subgroup || (!subgroup.isActive && subgroup.id !== current.subgroupId)) {
+        throw new BadRequestException('Subgrupo não encontrado ou inativo.');
       }
       if (resolved.group && subgroup.group.id !== resolved.group.id) {
         throw new BadRequestException('subgroup does not belong to the informed group');

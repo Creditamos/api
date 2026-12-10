@@ -7,6 +7,9 @@ export interface UserResponse {
   roleIds: string[];
   roleNames: string[];
   isActive: boolean;
+  /** P29: `invited` enquanto o convite não for aceito. */
+  status: 'active' | 'inactive' | 'invited';
+  inviteExpiresAt: string | null;
   lastLoginAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -28,6 +31,8 @@ export function toUserResponse(user: User): UserResponse {
       .map((userRole) => userRole.role?.name)
       .filter((name): name is string => name != null),
     isActive: user.isActive,
+    status: !user.isActive ? 'inactive' : user.isInvitePending ? 'invited' : 'active',
+    inviteExpiresAt: user.isInvitePending ? (user.inviteExpiresAt?.toISOString() ?? null) : null,
     lastLoginAt: user.lastLoginAt?.toISOString() ?? null,
     createdAt: user.createdAt.toISOString(),
     updatedAt: user.updatedAt.toISOString(),

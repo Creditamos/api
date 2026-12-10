@@ -10,6 +10,13 @@ interface UserProps {
   passwordHash: string;
 }
 
+interface InvitedUserProps {
+  name: string;
+  email: string;
+  inviteTokenHash: string;
+  inviteExpiresAt: Date;
+}
+
 /**
  * Identidade administrativa da plataforma Creditamos.
  *
@@ -28,8 +35,19 @@ export class User {
   @Property({ type: 'string', length: 255, unique: true })
   public email!: string;
 
-  @Property({ type: 'string', length: 255 })
-  public passwordHash!: string;
+  /** Nulo enquanto o convite não for aceito (P29): sem senha não há login. */
+  @Property({ type: 'string', length: 255, nullable: true })
+  public passwordHash?: string | null;
+
+  /** SHA-256 do token do convite; o token em si só vai no link do e-mail. */
+  @Property({ type: 'string', length: 64, nullable: true, unique: true, hidden: true })
+  public inviteTokenHash?: string | null;
+
+  @Property({ type: 'timestamptz', nullable: true })
+  public inviteExpiresAt?: Date | null;
+
+  @Property({ type: 'timestamptz', nullable: true })
+  public invitedAt?: Date | null;
 
   @Property({ type: 'boolean', default: true })
   public isActive: boolean = true;
@@ -67,6 +85,25 @@ export class User {
     user.passwordHash = props.passwordHash;
 
     return user;
+  }
+
+  /** Usuário convidado: entra sem senha e define a própria ao aceitar o convite. */
+  public static invite(props: InvitedUserProps): User {
+    const user: User = new this();
+
+    user.name = props.name;
+    user.email = props.email.toLowerCase();
+    user.passwordHash = null;
+    user.inviteTokenHash = props.inviteTokenHash;
+    user.inviteExpiresAt = props.inviteExpiresAt;
+    user.invitedAt = new Date();
+
+    return user;
+  }
+
+  /** Convite enviado e ainda não aceito. */
+  public get isInvitePending(): boolean {
+    return !this.passwordHash;
   }
 
   /** `scopes`: permissões efetivas (via roles ativas), quando já carregadas. */

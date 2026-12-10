@@ -12,6 +12,7 @@ import {
 } from '@nestjs/common';
 import type { HttpArgumentsHost } from '@nestjs/common/interfaces';
 import type { Response } from 'express';
+import { translateErrorMessage } from '../common/i18n/error-messages';
 
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
@@ -34,7 +35,9 @@ export class HttpExceptionFilter implements ExceptionFilter {
       } else if (typeof res === 'object' && res !== null) {
         const body = res as Record<string, unknown>;
         message = (body.message as string | string[]) ?? message;
-        if (Array.isArray(body.message)) {
+        if (body.errors && typeof body.errors === 'object') {
+          errors = body.errors as Record<string, string[]>;
+        } else if (Array.isArray(body.message)) {
           errors = this.formatValidationErrors(body.message as string[]);
         }
       }
@@ -51,6 +54,11 @@ export class HttpExceptionFilter implements ExceptionFilter {
       const error: Error = exception instanceof Error ? exception : new Error(String(exception));
       this.logger.error(error.message, error.stack, 'unhandled_exception');
     }
+
+    // P52: mensagens genéricas em inglês saem em português.
+    message = Array.isArray(message)
+      ? message.map(translateErrorMessage)
+      : translateErrorMessage(message);
 
     response.status(status).json({
       statusCode: status,

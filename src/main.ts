@@ -1,10 +1,11 @@
 import 'reflect-metadata';
 import { isAbsolute, join } from 'node:path';
-import { ValidationPipe } from '@nestjs/common';
+import { BadRequestException, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
+import { validationErrorsToMessages } from './common/i18n/error-messages';
 import { HttpExceptionFilter } from './filters/http-exception.filter';
 
 function parseCorsOrigins(): string[] {
@@ -71,6 +72,11 @@ async function bootstrap() {
       forbidNonWhitelisted: true,
       transform: true,
       transformOptions: { enableImplicitConversion: true },
+      // P52: mensagens em português, com o nome do campo.
+      exceptionFactory: (errors) => {
+        const translated = validationErrorsToMessages(errors);
+        return new BadRequestException({ message: translated.messages, errors: translated.errors });
+      },
     }),
   );
 

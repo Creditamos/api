@@ -118,8 +118,10 @@ export class ClientsService {
     private readonly em: EntityManager,
   ) {}
 
-  public async findAll(): Promise<ClientResponse[]> {
-    const clients = await this.repo.find({ isActive: true }, { populate: this.populations() });
+  public async findAll(active: boolean | null = true): Promise<ClientResponse[]> {
+    const clients = await this.repo.find(active === null ? {} : { isActive: active }, {
+      populate: this.populations(),
+    });
     return toClientResponseList(clients);
   }
 

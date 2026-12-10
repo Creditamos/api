@@ -17,6 +17,7 @@ import { FileFieldsInterceptor } from '@nestjs/platform-express';
 import { ApiBody, ApiConsumes } from '@nestjs/swagger';
 import { AdminAuth } from '../../../common/decorators/admin-auth.decorator';
 import { Scope } from '../../../common/decorators/scope.decorator';
+import { parseActiveFilter } from '../../../common/utils/active-filter.util';
 import {
   KYC_MAX_FILE_SIZE,
   StorageService,
@@ -41,8 +42,9 @@ export class ClientsController {
 
   @Get()
   @Scope('clients:read')
-  public findAll() {
-    return this.clientsService.findAll();
+  /** P49/P51: `?active=all` traz também os inativos; `false`, só os inativos. Padrão: ativos. */
+  public findAll(@Query('active') active?: string) {
+    return this.clientsService.findAll(parseActiveFilter(active));
   }
 
   /**

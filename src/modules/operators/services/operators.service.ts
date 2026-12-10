@@ -109,7 +109,8 @@ export class OperatorsService {
       const region: string = data.region.trim();
       operator.region = region || undefined;
     }
-    if (data.supplier_id !== undefined) {
+    // P51: manter o fornecedor atual é sempre permitido, mesmo inativo.
+    if (data.supplier_id !== undefined && data.supplier_id !== operator.supplier?.id) {
       operator.supplier = await this.resolveSupplier(data.supplier_id);
     }
     if (data.is_active !== undefined) operator.isActive = data.is_active;
@@ -141,7 +142,7 @@ export class OperatorsService {
       isActive: true,
     });
     if (!supplier) {
-      throw new BadRequestException(`Supplier not found or inactive: ${supplierId}`);
+      throw new BadRequestException('Fornecedor não encontrado ou inativo.');
     }
     return supplier;
   }

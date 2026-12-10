@@ -73,6 +73,13 @@ export class AuthService {
       throw new UnauthorizedException(GENERIC_CREDENTIALS_ERROR);
     }
 
+    // P29: convite ainda não aceito não tem senha — responde como credencial errada.
+    if (!user.passwordHash) {
+      await this.dummyVerify(dto.password);
+      this.logger.warn(`login_failure user_id=${user.id} reason=invite_pending`);
+      throw new UnauthorizedException(GENERIC_CREDENTIALS_ERROR);
+    }
+
     const passwordMatches: boolean = await Bun.password.verify(dto.password, user.passwordHash);
 
     if (!passwordMatches || !user.isActive) {

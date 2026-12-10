@@ -14,7 +14,7 @@ import {
 import type { Request } from 'express';
 import { AdminAuth } from '../../../common/decorators/admin-auth.decorator';
 import { Scope } from '../../../common/decorators/scope.decorator';
-import { CreateUserDto, UpdateUserDto } from '../dto/user.dto';
+import { CreateUserDto, InviteUserDto, UpdateUserDto } from '../dto/user.dto';
 import { UsersService } from '../services/users.service';
 
 @AdminAuth()
@@ -42,6 +42,24 @@ export class UsersController {
   @Scope('users:create')
   public create(@Body() createUserDto: CreateUserDto) {
     return this.usersService.create(createUserDto);
+  }
+
+  /** P29: convida por e-mail; a pessoa define a própria senha. */
+  @Post('invite')
+  @Scope('users:create')
+  public invite(@Body() inviteUserDto: InviteUserDto) {
+    return this.usersService.invite(inviteUserDto);
+  }
+
+  /** Gera um link novo e reenvia o convite (o link anterior deixa de valer). */
+  @Post(':id/invite')
+  @Scope('users:create')
+  public async resendInvite(@Param('id', ParseUUIDPipe) id: string) {
+    const result = await this.usersService.resendInvite(id);
+    if (!result) {
+      throw new HttpException('User not found', HttpStatus.NOT_FOUND);
+    }
+    return result;
   }
 
   @Put(':id')

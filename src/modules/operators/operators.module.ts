@@ -6,6 +6,7 @@ import { OperatorsController } from './controllers/operators.controller';
 import { Operator } from './entities/operator.entity';
 import { OperatorAreaCode } from './entities/operator-area-code.entity';
 import { OperatorProduct } from './entities/operator-product.entity';
+import { OperatorRoutingService } from './services/operator-routing.service';
 import { OperatorsService } from './services/operators.service';
 
 @Module({
@@ -13,7 +14,7 @@ import { OperatorsService } from './services/operators.service';
     MikroOrmModule.forFeature([Operator, Supplier, Product, OperatorProduct, OperatorAreaCode]),
   ],
   controllers: [OperatorsController],
-  providers: [OperatorsService],
-  exports: [OperatorsService],
+  providers: [OperatorsService, OperatorRoutingService],
+  exports: [OperatorsService, OperatorRoutingService],
 })
 export class OperatorsModule {}

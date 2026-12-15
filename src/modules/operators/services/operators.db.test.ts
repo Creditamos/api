@@ -13,10 +13,19 @@ import 'reflect-metadata';
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { MikroORM } from '@mikro-orm/postgresql';
 import mikroOrmConfig from '../../../mikro-orm.config';
+import { Money } from '../../../value-objects/money.vo';
+import { Client } from '../../clients/entities/client.entity';
 import { Product } from '../../products/entities/product.entity';
 import { ProductClass } from '../../products/entities/product-class.entity';
+import { CreditProposal } from '../../proposals/entities/credit-proposal.entity';
+import { ProposalEvent } from '../../proposals/entities/proposal-event.entity';
+import { AcceptanceService } from '../../proposals/services/acceptance.service';
+import { OperatorAssignmentService } from '../../proposals/services/operator-assignment.service';
+import type { StorageService } from '../../storage/storage.service';
 import { Supplier } from '../../suppliers/supplier.entity';
+import type { WhatsappProvider } from '../../whatsapp/providers/whatsapp.provider';
 import { Operator } from '../entities/operator.entity';
+import { OperatorRoutingService, type RoutingResult } from './operator-routing.service';
 import { OperatorsService } from './operators.service';
 
 const DB: string | undefined = process.env.BOT_FLOW_TEST_DB;
@@ -54,6 +63,13 @@ function unique(): string {
 suite('operators (Postgres)', () => {
   let orm: MikroORM;
   const supplierIds: string[] = [];
+  const clientIds: string[] = [];
+  const sent: { phone: string; text: string }[] = [];
+  const whatsapp = {
+    sendMessage: async (phone: string, text: string) => {
+      sent.push({ phone, text });
+    },
+  } as unknown as WhatsappProvider;
 
   const service = (): OperatorsService => {
     const em = orm.em.fork();
@@ -107,6 +123,13 @@ suite('operators (Postgres)', () => {
 
   afterAll(async () => {
     const conn = orm.em.getConnection();
+    for (const id of clientIds) {
+      await conn.execute(
+        'DELETE FROM proposal_events WHERE proposal_id IN (SELECT id FROM credit_proposals WHERE client_id = ?)',
+        [id],
+      );
+      await conn.execute('DELETE FROM credit_proposals WHERE client_id = ?', [id]);
+    }
     for (const id of supplierIds) {
       await conn.execute(
         'DELETE FROM proposal_events WHERE proposal_id IN (SELECT id FROM credit_proposals WHERE supplier_id = ?)',
@@ -117,6 +140,7 @@ suite('operators (Postgres)', () => {
       await conn.execute('DELETE FROM products WHERE supplier_id = ?', [id]);
       await conn.execute('DELETE FROM suppliers WHERE id = ?', [id]);
     }
+    for (const id of clientIds) await conn.execute('DELETE FROM clients WHERE id = ?', [id]);
     await orm.close();
   });
 
@@ -220,5 +244,235 @@ suite('operators (Postgres)', () => {
     const refinEntry = entry?.products.find((product) => product.id === refin.id);
     expect(refinEntry?.operatorCount).toBe(0);
     expect(refinEntry?.uncoveredAreaCodes).toHaveLength(67);
+  });
+
+  // ---------------------------------------------------------------- F07
+
+  async function client(phone: string): Promise<Client> {
+    const em = orm.em.fork();
+    const tag: string = unique();
+    const created: Client = Client.create({
+      code: `T${tag}`,
+      personType: 'INDIVIDUAL',
+      documentNumber: cpf(`7${tag.slice(-7)}2`),
+      name: `Cliente ${tag}`,
+      phone,
+    });
+    await em.persist(created).flush();
+    clientIds.push(created.id);
+    return created;
+  }
+
+  /** Proposta em aberto com o operador, para pesar na D02. */
+  async function openProposal(operatorId: string, product: Product): Promise<void> {
+    const em = orm.em.fork();
+    const owner: Client = await client('5511900000000');
+    em.persist(
+      CreditProposal.create({
+        client: em.getReference(Client, owner.id),
+        product: em.getReference(Product, product.id),
+        supplier: em.getReference(Supplier, product.supplier.id),
+        operator: em.getReference(Operator, operatorId),
+        requestedAmount: Money.create('1000'),
+        status: 'AWAITING_OPERATOR',
+      }),
+    );
+    await em.flush();
+  }
+
+  async function route(
+    supplier: Supplier,
+    product: Product,
+    phone: string,
+  ): Promise<RoutingResult> {
+    const em = orm.em.fork();
+    const result: RoutingResult = await new OperatorRoutingService().pick(em, {
+      supplierId: supplier.id,
+      productId: product.id,
+      clientPhone: phone,
+    });
+    await em.flush();
+    return result;
+  }
+
+  it('F07: one operator for the area code and product receives it', async () => {
+    const { supplier, cdc, refin } = await bank();
+    const sp = await service().create(
+      operatorInput(supplier.id, { product_ids: [cdc.id], area_codes: ['11'] }) as never,
+    );
+    // Atende o DDD, mas não o produto.
+    await service().create(
+      operatorInput(supplier.id, { product_ids: [refin.id], area_codes: ['11'] }) as never,
+    );
+    // Atende o produto, mas não o DDD.
+    await service().create(
+      operatorInput(supplier.id, { product_ids: [cdc.id], area_codes: ['21'] }) as never,
+    );
+
+    const result = await route(supplier, cdc, '+55 (11) 91234-5678');
+    expect(result.operator?.id).toBe(sp.id);
+    expect(result.reason).toBe('area-code');
+    expect(result.areaCode).toBe('11');
+  });
+
+  it('F07: uses the client area code even without the leading 9', async () => {
+    const { supplier, cdc } = await bank();
+    const op = await service().create(
+      operatorInput(supplier.id, { product_ids: [cdc.id], area_codes: ['19'] }) as never,
+    );
+    const result = await route(supplier, cdc, '551932345678');
+    expect(result.operator?.id).toBe(op.id);
+  });
+
+  it('D02: among several, the one with fewer open proposals receives it', async () => {
+    const { supplier, cdc } = await bank();
+    const busy = await service().create(
+      operatorInput(supplier.id, { product_ids: [cdc.id], area_codes: ['31'] }) as never,
+    );
+    const free = await service().create(
+      operatorInput(supplier.id, { product_ids: [cdc.id], area_codes: ['31'] }) as never,
+    );
+    await openProposal(busy.id, cdc);
+
+    const result = await route(supplier, cdc, '5531988887777');
+    expect(result.operator?.id).toBe(free.id);
+    expect(result.reason).toBe('least-open');
+    expect(result.candidates).toBe(2);
+  });
+
+  it('D02: on a tie, rotates to whoever went longest without a proposal', async () => {
+    const { supplier, cdc } = await bank();
+    const a = await service().create(
+      operatorInput(supplier.id, { product_ids: [cdc.id], area_codes: ['41'] }) as never,
+    );
+    const b = await service().create(
+      operatorInput(supplier.id, { product_ids: [cdc.id], area_codes: ['41'] }) as never,
+    );
+
+    const first = await route(supplier, cdc, '5541911112222');
+    const second = await route(supplier, cdc, '5541911112222');
+    const third = await route(supplier, cdc, '5541911112222');
+    expect(first.reason).toBe('round-robin');
+    expect(new Set([first.operator?.id, second.operator?.id])).toEqual(new Set([a.id, b.id]));
+    expect(third.operator?.id).toBe(first.operator?.id);
+  });
+
+  it('D01: no operator for the area code goes to the default operator', async () => {
+    const { supplier, cdc } = await bank();
+    await service().create(
+      operatorInput(supplier.id, { product_ids: [cdc.id], area_codes: ['11'] }) as never,
+    );
+    const fallback = await service().create(
+      operatorInput(supplier.id, { is_default: true }) as never,
+    );
+
+    const result = await route(supplier, cdc, '5585999990000');
+    expect(result.operator?.id).toBe(fallback.id);
+    expect(result.reason).toBe('default');
+    expect(result.areaCode).toBe('85');
+  });
+
+  it('D01: inactive operators are skipped, and no default leaves it unassigned', async () => {
+    const { supplier, cdc } = await bank();
+    const only = await service().create(
+      operatorInput(supplier.id, {
+        product_ids: [cdc.id],
+        area_codes: ['11'],
+        is_default: true,
+      }) as never,
+    );
+    await service().deactivate(only.id);
+
+    const result = await route(supplier, cdc, '5511912345678');
+    expect(result.operator).toBeNull();
+    expect(result.reason).toBe('unassigned');
+  });
+
+  // ---------------------------------------------------------------- F27
+
+  function acceptance(): AcceptanceService {
+    const em = orm.em.fork();
+    const storage = {
+      saveSignature: async () => ({ key: 'signatures/teste.png' }),
+      readSignature: async () => new Uint8Array([1]),
+    } as unknown as StorageService;
+    const assignment = new OperatorAssignmentService(em, new OperatorRoutingService(), whatsapp);
+    return new AcceptanceService(em.getRepository(CreditProposal), em, assignment, storage);
+  }
+
+  async function awaitingAcceptance(product: Product, phone: string): Promise<CreditProposal> {
+    const em = orm.em.fork();
+    const owner: Client = await client(phone);
+    const proposal: CreditProposal = CreditProposal.create({
+      client: em.getReference(Client, owner.id),
+      product: em.getReference(Product, product.id),
+      requestedAmount: Money.create('80000'),
+      status: 'AWAITING_ACCEPTANCE',
+      acceptanceToken: `tok-${unique()}`,
+    });
+    await em.persist(proposal).flush();
+    return proposal;
+  }
+
+  it('F27: client acceptance goes straight to the operator chosen by area code', async () => {
+    const { supplier, cdc } = await bank();
+    const op = await service().create(
+      operatorInput(supplier.id, {
+        product_ids: [cdc.id],
+        area_codes: ['21'],
+        phone: '5521977776666',
+      }) as never,
+    );
+    const proposal = await awaitingAcceptance(cdc, '5521955554444');
+    sent.length = 0;
+
+    const result = await acceptance().decide(proposal.acceptanceToken ?? '', 'approve', {
+      signature: `data:image/png;base64,${Buffer.from([137, 80, 78, 71]).toString('base64')}`,
+    });
+    expect(result).toMatchObject({ outcome: 'accepted', status: 'AWAITING_OPERATOR' });
+
+    const em = orm.em.fork();
+    const saved = await em.findOneOrFail(CreditProposal, { id: proposal.id });
+    expect(saved.status).toBe('AWAITING_OPERATOR');
+    expect(saved.operator?.id).toBe(op.id);
+    expect(saved.supplier?.id).toBe(supplier.id);
+
+    const events = await em.find(ProposalEvent, { proposal: proposal.id });
+    const types = events.map((event) => event.type);
+    expect(types).toContain('OPERATOR_ASSIGNED');
+    expect(types).not.toContain('SUBMITTED_TO_PORTAL');
+    expect(types).not.toContain('PORTAL_RESPONSE');
+    const assigned = events.find((event) => event.type === 'OPERATOR_ASSIGNED');
+    expect(assigned?.payload).toMatchObject({
+      operatorId: op.id,
+      reason: 'area-code',
+      areaCode: '21',
+    });
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0].phone).toBe('5521977776666');
+    expect(sent[0].text).toContain('Você recebeu a proposta #');
+    expect(sent[0].text).not.toContain('pré-aprovada');
+  });
+
+  it('F27: without any operator the proposal waits unassigned, and nobody is messaged', async () => {
+    const { cdc } = await bank();
+    const proposal = await awaitingAcceptance(cdc, '5521955554444');
+    sent.length = 0;
+
+    const result = await acceptance().decide(proposal.acceptanceToken ?? '', 'approve', {
+      signature: `data:image/png;base64,${Buffer.from([137, 80, 78, 71]).toString('base64')}`,
+    });
+    expect(result.status).toBe('AWAITING_OPERATOR');
+
+    const em = orm.em.fork();
+    const saved = await em.findOneOrFail(CreditProposal, { id: proposal.id });
+    expect(saved.operator).toBeFalsy();
+    const assigned = await em.findOneOrFail(ProposalEvent, {
+      proposal: proposal.id,
+      type: 'OPERATOR_ASSIGNED',
+    });
+    expect(assigned.payload).toMatchObject({ operatorId: null, reason: 'unassigned' });
+    expect(sent).toHaveLength(0);
   });
 });

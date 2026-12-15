@@ -19,6 +19,7 @@ import { WhatsappProvider } from '../../whatsapp/providers/whatsapp.provider';
 import type { NewProposalClientDto } from '../dto/create-proposal.dto';
 import { type AssetType, CreditProposal } from '../entities/credit-proposal.entity';
 import { PROPOSAL_EVENT_TYPES, ProposalEvent } from '../entities/proposal-event.entity';
+import { OperatorAssignmentService } from './operator-assignment.service';
 
 type NewProposalClient = Pick<
   NewProposalClientDto,
@@ -97,6 +98,8 @@ export class ProposalsService {
     private readonly clientsService: ClientsService,
 
     private readonly em: EntityManager,
+
+    private readonly assignment: OperatorAssignmentService,
   ) {}
 
   /**
@@ -393,6 +396,12 @@ export class ProposalsService {
     proposal.status = next.toString();
     proposal.updatedAt = new Date();
     await this.em.persist(proposal).flush();
+
+    // F27: devolvida para "Enviada", a proposta segue direto para o operador.
+    if (next.isSubmitted()) {
+      await this.assignment.forwardById(proposal.id);
+      await this.em.refresh(proposal);
+    }
 
     for (const notification of buildProposalOutcomeNotifications(proposal)) {
       await this.whatsappProvider.sendMessage(notification.phone, notification.text);

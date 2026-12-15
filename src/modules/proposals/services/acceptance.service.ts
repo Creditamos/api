@@ -5,14 +5,17 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { ProposalStatus, ProposalStatusEnum } from '../../../value-objects/proposal-status.vo';
 import type { ClientPersonType } from '../../clients/entities/client-class.entity';
 import { StorageService } from '../../storage/storage.service';
-import { WhatsappProvider } from '../../whatsapp/providers/whatsapp.provider';
 import {
   ASSET_TYPE_LABELS,
   type AssetType,
   CreditProposal,
 } from '../entities/credit-proposal.entity';
 import { PROPOSAL_EVENT_TYPES, ProposalEvent } from '../entities/proposal-event.entity';
-import { PortalSubmissionService, type SubmissionNotification } from './portal-submission.service';
+import {
+  FORWARD_POPULATE,
+  OperatorAssignmentService,
+  type OperatorNotification,
+} from './operator-assignment.service';
 
 export interface AcceptanceSummary {
   token: string;
@@ -97,8 +100,7 @@ export class AcceptanceService {
     @InjectRepository(CreditProposal)
     private readonly repo: EntityRepository<CreditProposal>,
     private readonly em: EntityManager,
-    private readonly portalSubmission: PortalSubmissionService,
-    private readonly whatsappProvider: WhatsappProvider,
+    private readonly assignment: OperatorAssignmentService,
     private readonly storage: StorageService,
   ) {}
 
@@ -145,13 +147,13 @@ export class AcceptanceService {
   ): Promise<{ token: string; outcome: AcceptanceDecisionOutcome; status: string }> {
     let outcome: AcceptanceDecisionOutcome = 'invalid-state';
     let status: string = '';
-    let notify: SubmissionNotification | undefined;
+    let notify: OperatorNotification | undefined;
 
     await this.em.transactional(async (em) => {
       const proposal: CreditProposal | null = await em.findOne(
         CreditProposal,
         { acceptanceToken: token },
-        { populate: ['client', 'product', 'product.supplier', 'supplier'] },
+        { populate: [...FORWARD_POPULATE] },
       );
 
       if (!proposal) {
@@ -196,10 +198,11 @@ export class AcceptanceService {
           }),
         );
 
-        const submitted = await this.portalSubmission.submitForPreAnalysis(proposal, em);
+        // F27: direto para o operador escolhido pelo DDD do cliente (F07).
+        const forwarded = await this.assignment.forward(em, proposal);
         outcome = 'accepted';
-        status = submitted.submitted ? submitted.status : next.toString();
-        notify = submitted.submitted ? submitted.notify : undefined;
+        status = forwarded.status;
+        notify = forwarded.notify;
       } else {
         const next: ProposalStatus = current.transitionTo(ProposalStatusEnum.REJECTED);
         proposal.status = next.toString();
@@ -217,7 +220,7 @@ export class AcceptanceService {
     });
 
     if (notify) {
-      await this.whatsappProvider.sendMessage(notify.phone, notify.text);
+      await this.assignment.notify(notify);
     }
 
     return { token, outcome, status };

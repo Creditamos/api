@@ -278,16 +278,32 @@ export function operator_decision_confirmed_message(decision: string): string {
   return `Decisão registrada: ${decision}.`;
 }
 
-export function operator_new_proposal_message(
-  operatorName: string,
-  clientName: string,
-  value: string,
-): string {
+function firstName(name: string): string {
+  return name.trim().split(/\s+/)[0] ?? name;
+}
+
+/** Código da proposta como aparece no painel (ex.: #0006). */
+export function proposal_code_label(code: number | null | undefined): string {
+  return code ? `#${String(code).padStart(4, '0')}` : '';
+}
+
+/**
+ * F27: aviso ao operador de que recebeu uma proposta. O banco ainda não
+ * pré-aprova nada: a análise é dele.
+ */
+export function operator_new_proposal_message(input: {
+  operatorName: string;
+  clientName: string;
+  value: string;
+  code?: number | null;
+  productName?: string | null;
+}): string {
+  const code: string = proposal_code_label(input.code);
+  const product: string = input.productName ? ` de ${input.productName}` : '';
   return (
-    `Olá, ${operatorName}! Um parceiro da Creditamos registrou uma solicitação de crédito ` +
-    `para ${clientName} no valor de ${value}, pré-aprovada pelo banco.\n\n` +
-    'Acesse o nosso canal no WhatsApp e informe o seu CPF para revisar e decidir ' +
-    '(1 - Aprovado, 2 - Negado, 3 - Pendente).'
+    `Olá, ${firstName(input.operatorName)}! Você recebeu a proposta${code ? ` ${code}` : ''}${product} ` +
+    `de ${input.clientName}, no valor de ${input.value}.\n\n` +
+    'Para analisar e registrar a decisão, mande um oi aqui no WhatsApp ou abra a proposta no painel.'
   );
 }
 

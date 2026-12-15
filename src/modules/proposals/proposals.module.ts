@@ -1,10 +1,10 @@
 import { MikroOrmModule } from '@mikro-orm/nestjs';
 import { Module } from '@nestjs/common';
-import { BankPortalModule } from '../bank-portal/bank-portal.module';
 import { BotFlowModule } from '../bot-flow/bot-flow.module';
 import { ClientsModule } from '../clients/clients.module';
 import { Client } from '../clients/entities/client.entity';
 import { Operator } from '../operators/entities/operator.entity';
+import { OperatorsModule } from '../operators/operators.module';
 import { Product } from '../products/entities/product.entity';
 import { StorageModule } from '../storage/storage.module';
 import { CompanySupplier } from '../suppliers/entities/company-supplier.entity';
@@ -19,9 +19,8 @@ import { ProposalEvent } from './entities/proposal-event.entity';
 import { AcceptanceService } from './services/acceptance.service';
 import { CreditOfferService } from './services/credit-offer.service';
 import { FnaiService } from './services/fnai.service';
+import { OperatorAssignmentService } from './services/operator-assignment.service';
 import { PartnerAcceptanceService } from './services/partner-acceptance.service';
-import { PortalSubmissionService } from './services/portal-submission.service';
-import { PortalSubmissionScheduler } from './services/portal-submission-scheduler.service';
 import { ProposalsService } from './services/proposals.service';
 
 @Module({
@@ -35,7 +34,7 @@ import { ProposalsService } from './services/proposals.service';
       CompanySupplier,
       Supplier,
     ]),
-    BankPortalModule,
+    OperatorsModule,
     BotFlowModule,
     ClientsModule,
     StorageModule,
@@ -53,8 +52,7 @@ import { ProposalsService } from './services/proposals.service';
     AcceptanceService,
     FnaiService,
     PartnerAcceptanceService,
-    PortalSubmissionService,
-    PortalSubmissionScheduler,
+    OperatorAssignmentService,
   ],
   exports: [ProposalsService, CreditOfferService],
 })

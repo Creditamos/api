@@ -21,8 +21,10 @@ function setup(proposal: FakeProposal) {
   const service = new AcceptanceService(
     { findOne: async () => proposal } as never,
     { transactional: async (fn: (e: typeof em) => Promise<void>) => fn(em) } as never,
-    { submitForPreAnalysis: async () => ({ submitted: false }) } as never,
-    { sendMessage: async () => undefined } as never,
+    {
+      forward: async () => ({ status: 'AWAITING_OPERATOR', routing: {} }),
+      notify: async () => undefined,
+    } as never,
     {
       saveSignature: async (png: Buffer, clientId: string) => {
         saved.push(png);

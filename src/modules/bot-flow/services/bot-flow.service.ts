@@ -289,7 +289,6 @@ export class BotFlowService {
         this.logger.warn(`Unknown step ${String(step)}, resetting session`);
         context.session.reset();
         return this.handleGreeting(context);
-        return;
     }
   }
 

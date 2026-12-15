@@ -28,6 +28,8 @@ export const PROPOSAL_EVENT_TYPES = {
   OPERATOR_TERM_ACCEPTED: 'OPERATOR_TERM_ACCEPTED',
   /** F21: operador recusou o termo; os dados continuam bloqueados. */
   OPERATOR_TERM_DECLINED: 'OPERATOR_TERM_DECLINED',
+  /** F24: cotação do Seguro Saúde (PDF) anexada pelo operador. */
+  QUOTE_DOCUMENT_ATTACHED: 'QUOTE_DOCUMENT_ATTACHED',
 } as const;
 
 export type ProposalEventType = (typeof PROPOSAL_EVENT_TYPES)[keyof typeof PROPOSAL_EVENT_TYPES];

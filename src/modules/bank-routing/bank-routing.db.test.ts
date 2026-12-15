@@ -793,6 +793,7 @@ suite('bank routing (Postgres)', () => {
       null as never,
       em,
       null as never,
+      null as never,
     );
     const proof = await new EvidenceService(em, proposals, storage).gather(one.id);
     expect(proof?.operators).toHaveLength(1);
@@ -871,6 +872,7 @@ suite('bank routing (Postgres)', () => {
       null as never,
       pem,
       assignment(),
+      null as never,
     );
     sent.length = 0;
     await proposals.updateOperator(created.id, other.id);

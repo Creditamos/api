@@ -45,6 +45,7 @@ export const KYC_MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
 /** Assinatura desenhada no aceite: PNG de até 512 KB. */
 export const SIGNATURE_MAX_FILE_SIZE = 512 * 1024;
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const PDF_MAGIC = Buffer.from('%PDF-');
 
 /** Foto do usuário: só imagens comuns de navegador, até 2 MB. */
 export const AVATAR_MAX_FILE_SIZE = 2 * 1024 * 1024;
@@ -187,6 +188,55 @@ export class StorageService {
       return await readFile(absolutePath);
     } catch {
       throw new NotFoundException('Documento não encontrado');
+    }
+  }
+
+  /**
+   * F24: cotação (PDF, até 10 MB) de uma proposta, em `proposals/<id>/`.
+   * Privada: guarde o `key` e leia com {@link readProposalDocument}.
+   */
+  public async saveProposalDocument(
+    file: UploadedKycFile,
+    proposalId: string,
+  ): Promise<StoredFile> {
+    if (!file?.buffer || file.buffer.length === 0) {
+      throw new BadRequestException('Envie o arquivo da cotação.');
+    }
+    if (file.size > KYC_MAX_FILE_SIZE) {
+      throw new BadRequestException('A cotação pode ter no máximo 10 MB.');
+    }
+    if (!file.buffer.subarray(0, 5).equals(PDF_MAGIC)) {
+      throw new BadRequestException('A cotação deve ser um arquivo PDF.');
+    }
+    const key: string = posix.join('proposals', proposalId, `cotacao-${randomUUIDv7()}.pdf`);
+    const pdf: UploadedKycFile = { ...file, mimetype: 'application/pdf' };
+    if (this.config.driver === 's3') {
+      return this.saveToS3(pdf, key);
+    }
+    return this.saveLocal(pdf, key);
+  }
+
+  /** Lê a cotação pelo `key` que {@link saveProposalDocument} devolveu. */
+  public async readProposalDocument(key: string, proposalId: string): Promise<Uint8Array> {
+    const prefix: string =
+      this.config.driver === 's3' && this.config.s3Prefix ? `${this.config.s3Prefix}/` : '';
+    if (!key.startsWith(`${prefix}proposals/${proposalId}/`) || key.split('/').includes('..')) {
+      throw new NotFoundException('Cotação não encontrada');
+    }
+    try {
+      if (this.config.driver === 's3') {
+        return new Uint8Array(
+          await new S3Client({ bucket: this.config.s3Bucket, region: this.config.s3Region })
+            .file(key)
+            .arrayBuffer(),
+        );
+      }
+      const root: string = resolve(this.config.localDir);
+      const absolutePath: string = resolve(root, key);
+      if (!absolutePath.startsWith(root + sep)) throw new NotFoundException();
+      return await readFile(absolutePath);
+    } catch {
+      throw new NotFoundException('Cotação não encontrada');
     }
   }
 

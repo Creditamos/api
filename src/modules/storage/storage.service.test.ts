@@ -186,3 +186,53 @@ describe('Foto do perfil confere o conteúdo (P53)', () => {
     ).rejects.toThrow('não é uma imagem');
   });
 });
+
+describe('StorageService quote documents (F24)', () => {
+  const OTHER = '01a232e5-48d6-7000-a7a4-daaa16af7300';
+  const PDF = Buffer.from('%PDF-1.4\ncotacao');
+  let dir: string;
+  let storage: StorageService;
+  const saved: Record<string, string | undefined> = {};
+
+  beforeAll(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'quote-test-'));
+    for (const name of ['STORAGE_DRIVER', 'STORAGE_LOCAL_DIR']) saved[name] = process.env[name];
+    process.env.STORAGE_DRIVER = 'local';
+    process.env.STORAGE_LOCAL_DIR = dir;
+    storage = new StorageService();
+  });
+
+  afterAll(async () => {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  const file = (buffer: Buffer) => ({
+    buffer,
+    mimetype: 'application/octet-stream',
+    size: buffer.length,
+    originalname: 'cotacao.pdf',
+  });
+
+  it('salva e lê a cotação da proposta em proposals/<id>/', async () => {
+    const stored = await storage.saveProposalDocument(file(PDF), USER);
+    expect(stored.key.startsWith(`proposals/${USER}/`)).toBe(true);
+    expect(stored.mimeType).toBe('application/pdf');
+    expect(Buffer.from(await storage.readProposalDocument(stored.key, USER)).equals(PDF)).toBe(
+      true,
+    );
+  });
+
+  it('recusa o que não é PDF e não lê a cotação de outra proposta', async () => {
+    await expect(
+      storage.saveProposalDocument(file(Buffer.from('nao-e-pdf')), USER),
+    ).rejects.toThrow('PDF');
+    const stored = await storage.saveProposalDocument(file(PDF), USER);
+    await expect(storage.readProposalDocument(stored.key, OTHER)).rejects.toThrow(
+      'Cotação não encontrada',
+    );
+  });
+});

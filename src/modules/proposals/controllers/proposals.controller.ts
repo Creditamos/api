@@ -13,11 +13,16 @@ import {
   Query,
   Req,
   StreamableFile,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiBody, ApiConsumes } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { AdminAuth } from '../../../common/decorators/admin-auth.decorator';
 import { Scope } from '../../../common/decorators/scope.decorator';
 import { ProposalStatusEnum } from '../../../value-objects/proposal-status.vo';
+import { KYC_MAX_FILE_SIZE, type UploadedKycFile } from '../../storage/storage.service';
 import { BankDecisionDto, ChooseBankDto } from '../dto/bank-action.dto';
 import { CreateProposalDto } from '../dto/create-proposal.dto';
 import { UpdateProposalOperatorDto } from '../dto/update-proposal-operator.dto';
@@ -136,6 +141,38 @@ export class ProposalsController {
     const image: Uint8Array | null = await this.evidence.operatorSignature(id, acceptanceId);
     if (!image) throw new HttpException('Signature not found', HttpStatus.NOT_FOUND);
     return new StreamableFile(image, { type: 'image/png', length: image.byteLength });
+  }
+
+  /** F24: anexa a cotação (PDF, até 10 MB) do Seguro Saúde. Campo `file`. */
+  @Post(':id/quote-document')
+  @Scope('proposals:update')
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: { type: 'object', properties: { file: { type: 'string', format: 'binary' } } },
+  })
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: KYC_MAX_FILE_SIZE, files: 1 } }))
+  public async attachQuoteDocument(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() request: Request,
+    @UploadedFile() file?: UploadedKycFile,
+  ): Promise<{ name: string; at: string }> {
+    if (!file) throw new HttpException('Envie o PDF no campo `file`.', HttpStatus.BAD_REQUEST);
+    const saved = await this.proposalsService.attachQuoteDocument(id, file, actorOf(request));
+    if (!saved) throw new HttpException('Proposal not found', HttpStatus.NOT_FOUND);
+    return saved;
+  }
+
+  /** F24: PDF da cotação anexada. */
+  @Get(':id/quote-document')
+  @Scope('proposals:read')
+  public async quoteDocument(@Param('id', ParseUUIDPipe) id: string): Promise<StreamableFile> {
+    const document = await this.proposalsService.quoteDocument(id);
+    if (!document) throw new HttpException('Quote not found', HttpStatus.NOT_FOUND);
+    return new StreamableFile(document.bytes, {
+      type: 'application/pdf',
+      length: document.bytes.byteLength,
+      disposition: `inline; filename="${encodeURIComponent(document.name)}"`,
+    });
   }
 
   /** F09: conversa da indicação com o parceiro e os avisos de etapa. */

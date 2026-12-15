@@ -796,6 +796,7 @@ suite('bot flow (Postgres)', () => {
         null as never,
         em,
         null as never,
+        null as never,
       );
       const evidence = new EvidenceService(em, proposals, null as never);
       const proof = await evidence.gather(term.proposal?.id as string);

@@ -15,6 +15,7 @@ import { Client } from '../../clients/entities/client.entity';
 import { ClientsService } from '../../clients/services/clients.service';
 import { Operator } from '../../operators/entities/operator.entity';
 import { Product } from '../../products/entities/product.entity';
+import { StorageService, type UploadedKycFile } from '../../storage/storage.service';
 import { CompanySupplier } from '../../suppliers/entities/company-supplier.entity';
 import { Supplier } from '../../suppliers/supplier.entity';
 import { WhatsappProvider } from '../../whatsapp/providers/whatsapp.provider';
@@ -121,7 +122,55 @@ export class ProposalsService {
     private readonly em: EntityManager,
 
     private readonly assignment: OperatorAssignmentService,
+
+    private readonly storage: StorageService,
   ) {}
+
+  /**
+   * F24: o operador anexa a cotação (PDF) do Seguro Saúde. Uma cotação nova
+   * substitui a anterior na proposta; o histórico guarda cada envio.
+   */
+  public async attachQuoteDocument(
+    id: string,
+    file: UploadedKycFile,
+    actor: string,
+  ): Promise<{ name: string; at: string } | null> {
+    const proposal: CreditProposal | null = await this.repo.findOne({ id });
+    if (!proposal) return null;
+    if (!proposal.healthQuote) {
+      throw new BadRequestException('Só o Seguro Saúde tem cotação anexada.');
+    }
+    const stored = await this.storage.saveProposalDocument(file, proposal.id);
+    const name: string =
+      (file.originalname ?? '')
+        .replace(/[^\p{L}\p{N} ._()-]/gu, '')
+        .trim()
+        .slice(0, 200) || 'cotacao.pdf';
+    proposal.quoteDocumentKey = stored.key;
+    proposal.quoteDocumentName = name;
+    proposal.quoteDocumentAt = new Date();
+    proposal.updatedAt = new Date();
+    this.em.persist(
+      ProposalEvent.create({
+        proposal,
+        type: PROPOSAL_EVENT_TYPES.QUOTE_DOCUMENT_ATTACHED,
+        payload: { name, size: stored.size, actor },
+      }),
+    );
+    await this.em.persist(proposal).flush();
+    return { name, at: proposal.quoteDocumentAt.toISOString() };
+  }
+
+  /** F24: PDF da cotação anexada, ou null se não houver. */
+  public async quoteDocument(id: string): Promise<{ name: string; bytes: Uint8Array } | null> {
+    const proposal: CreditProposal | null = await this.repo.findOne({ id });
+    if (!proposal?.quoteDocumentKey) return null;
+    const bytes: Uint8Array = await this.storage.readProposalDocument(
+      proposal.quoteDocumentKey,
+      proposal.id,
+    );
+    return { name: proposal.quoteDocumentName ?? 'cotacao.pdf', bytes };
+  }
 
   /**
    * Lista as propostas da mais nova para a mais antiga. `status` e `limit` são opcionais

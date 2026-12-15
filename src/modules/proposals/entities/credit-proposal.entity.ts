@@ -124,6 +124,16 @@ export class CreditProposal {
   @Property({ type: 'json', nullable: true })
   public healthQuote?: HealthQuote;
 
+  /** F24: cotação (PDF) anexada pelo operador; arquivo privado em `proposals/<id>/`. */
+  @Property({ type: 'string', length: 500, nullable: true, hidden: true })
+  public quoteDocumentKey?: string;
+
+  @Property({ type: 'string', length: 255, nullable: true })
+  public quoteDocumentName?: string;
+
+  @Property({ type: 'timestamptz', nullable: true })
+  public quoteDocumentAt?: Date;
+
   @Property({ type: 'decimal', precision: 15, scale: 2, nullable: true })
   public downPayment?: string;
 

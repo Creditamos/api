@@ -4,7 +4,7 @@ import { ProposalStatusEnum } from '../../../value-objects/proposal-status.vo';
 import type { ProposalStage } from '../../bot-flow/messages/bot-messages';
 import type { CreditProposal } from '../entities/credit-proposal.entity';
 import type { ProposalEvent } from '../entities/proposal-event.entity';
-import { changeStage, type StageNotice, stageNotices } from './proposal-stages';
+import { changeStage, operatorStagesFor, type StageNotice, stageNotices } from './proposal-stages';
 
 const PARTNER_PHONE = '5511988887777';
 const CLIENT_PHONE = '5511977776666';
@@ -159,5 +159,46 @@ describe('F16: changeStage', () => {
       expect(changeStage(em, p, status, { documents: 'RG' })).toHaveLength(2);
     }
     expect(p.status).toBe('CREDIT_RELEASED');
+  });
+});
+
+describe('F24: health insurance stages', () => {
+  const health = (overrides: Record<string, unknown> = {}) =>
+    proposal({
+      requestedAmount: '0.00',
+      productSubclass: { name: 'Seguro Saúde' },
+      healthQuote: { planFor: 'SELF', livesCount: 1 },
+      ...overrides,
+    });
+
+  it('"quote sent" and "plan active" replace approved and credit released, with no value', () => {
+    for (const stage of ['CLIENT_AUTHORIZED', 'APPROVED', 'CREDIT_RELEASED'] as ProposalStage[]) {
+      const texts: string = stageNotices(health(), stage)
+        .map((n) => n.text)
+        .join('\n');
+      expect(texts).not.toContain('R$');
+      expect(texts).not.toContain('crédito');
+    }
+    expect(stageNotices(health(), 'APPROVED')[1].text).toContain('cotação');
+    expect(stageNotices(health(), 'CREDIT_RELEASED')[1].text).toContain('plano de saúde');
+    // As outras etapas seguem os textos gerais.
+    expect(stageNotices(health(), 'CONTRACT_SENT')[1].text).toContain('contrato');
+  });
+
+  it('the operator menu shows the health labels and "quote sent" keeps no approved value', () => {
+    expect(operatorStagesFor(health()).map((s) => s.label)).toEqual([
+      'Em análise',
+      'Documentos pendentes',
+      'Cotação enviada',
+      'Contrato enviado',
+      'Plano ativo',
+    ]);
+    expect(operatorStagesFor(proposal()).find((s) => s.key === '3')?.label).toBe('Aprovada');
+    const { em, events } = fakeEm();
+    const p = health({ status: 'REVIEW' });
+    changeStage(em, p, ProposalStatusEnum.APPROVED, { approvedAmount: '45000' });
+    expect(p.status).toBe('APPROVED');
+    expect(p.approvedAmount).toBeUndefined();
+    expect(events[0].payload).not.toHaveProperty('approvedAmount');
   });
 });

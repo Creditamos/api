@@ -481,6 +481,36 @@ export interface StageMessageVars {
 
 type StageText = (v: StageMessageVars) => string;
 
+/**
+ * F24: no Seguro Saúde, "Aprovada" é "Cotação enviada" (sem valor) e
+ * "Crédito liberado" é "Plano ativo". As outras etapas usam os textos gerais.
+ */
+export const HEALTH_STAGE_MESSAGES: Partial<
+  Record<ProposalStage, { partner: StageText; client: StageText }>
+> = {
+  CLIENT_AUTHORIZED: {
+    partner: (v) =>
+      `Olá, ${v.parceiro}! O cliente ${v.cliente} autorizou a cotação ${v.codigo} (${v.produto}). ` +
+      'Um especialista já está cotando, e vamos te avisar por aqui a cada etapa.',
+    client: (v) =>
+      `Olá, ${v.cliente}! Recebemos sua autorização para a cotação ${v.codigo} (${v.produto}). ` +
+      'Agora vamos buscar as melhores opções de plano e avisaremos por aqui a cada etapa.',
+  },
+  APPROVED: {
+    partner: (v) =>
+      `${v.parceiro}, a cotação ${v.codigo} do cliente ${v.cliente} foi enviada para ele.`,
+    client: (v) =>
+      `${v.cliente}, a cotação do seu Seguro Saúde (${v.codigo}) está pronta. ` +
+      'O especialista vai te mostrar as opções e tirar suas dúvidas.',
+  },
+  CREDIT_RELEASED: {
+    partner: (v) =>
+      `${v.parceiro}, o plano de saúde da indicação ${v.codigo} (${v.cliente}) está ativo. Obrigado pela indicação!`,
+    client: (v) =>
+      `${v.cliente}, seu plano de saúde (${v.codigo}) está ativo! Obrigado por confiar na Creditamos.`,
+  },
+};
+
 export const STAGE_MESSAGES: Record<ProposalStage, { partner: StageText; client: StageText }> = {
   CLIENT_AUTHORIZED: {
     partner: (v) =>

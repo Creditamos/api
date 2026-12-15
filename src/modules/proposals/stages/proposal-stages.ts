@@ -3,6 +3,7 @@ import { BadRequestException } from '@nestjs/common';
 import { Money } from '../../../value-objects/money.vo';
 import { ProposalStatus, ProposalStatusEnum } from '../../../value-objects/proposal-status.vo';
 import {
+  HEALTH_STAGE_MESSAGES,
   type ProposalStage,
   proposal_code_label,
   STAGE_MESSAGES,
@@ -38,6 +39,28 @@ export const OPERATOR_STAGES: { status: ProposalStatusEnum; key: string; label: 
   { status: ProposalStatusEnum.CONTRACT_SENT, key: '4', label: 'Contrato enviado' },
   { status: ProposalStatusEnum.CREDIT_RELEASED, key: '5', label: 'Crédito liberado' },
 ];
+
+/** F24: rótulos do Seguro Saúde no lugar dos de crédito. */
+export const HEALTH_STAGE_LABELS: Partial<Record<ProposalStatusEnum, string>> = {
+  [ProposalStatusEnum.APPROVED]: 'Cotação enviada',
+  [ProposalStatusEnum.CREDIT_RELEASED]: 'Plano ativo',
+};
+
+/** Proposta do Seguro Saúde (F24): tem as respostas da cotação e não tem valor. */
+export function isHealthProposal(proposal: Pick<CreditProposal, 'healthQuote'>): boolean {
+  return Boolean(proposal.healthQuote);
+}
+
+/** Etapas do operador com os rótulos do produto da proposta. */
+export function operatorStagesFor(
+  proposal: Pick<CreditProposal, 'healthQuote'>,
+): { status: ProposalStatusEnum; key: string; label: string }[] {
+  if (!isHealthProposal(proposal)) return OPERATOR_STAGES;
+  return OPERATOR_STAGES.map((stage) => ({
+    ...stage,
+    label: HEALTH_STAGE_LABELS[stage.status] ?? stage.label,
+  }));
+}
 
 export interface StageInput {
   /** Valor aprovado (etapa "Aprovada"). Sem ele, vale o valor pedido. */
@@ -84,7 +107,9 @@ function stageVars(proposal: CreditProposal): StageMessageVars {
  */
 export function stageNotices(proposal: CreditProposal, stage: ProposalStage): StageNotice[] {
   const vars: StageMessageVars = stageVars(proposal);
-  const texts = STAGE_MESSAGES[stage];
+  const texts =
+    (isHealthProposal(proposal) ? HEALTH_STAGE_MESSAGES[stage] : undefined) ??
+    STAGE_MESSAGES[stage];
   const notices: StageNotice[] = [];
   if (proposal.partner?.phone) {
     notices.push({
@@ -148,7 +173,9 @@ export function changeStage(
     throw new BadRequestException('Informe os documentos pendentes.');
   }
   let approved: string | undefined;
-  if (target === ProposalStatusEnum.APPROVED && input.approvedAmount !== undefined) {
+  const health: boolean = isHealthProposal(proposal);
+  // F24: "Cotação enviada" não tem valor aprovado.
+  if (!health && target === ProposalStatusEnum.APPROVED && input.approvedAmount !== undefined) {
     const money: Money = Money.create(input.approvedAmount);
     if (Number(money.toString()) <= 0) throw new BadRequestException('Valor aprovado inválido.');
     approved = money.toString();
@@ -159,7 +186,7 @@ export function changeStage(
   proposal.updatedAt = new Date();
   if (target === ProposalStatusEnum.PENDING_INFO)
     proposal.pendingDocuments = documents.slice(0, 1000);
-  if (target === ProposalStatusEnum.APPROVED) {
+  if (target === ProposalStatusEnum.APPROVED && !health) {
     proposal.approvedAmount = approved ?? proposal.approvedAmount ?? proposal.requestedAmount;
   }
 
@@ -175,7 +202,7 @@ export function changeStage(
         ...(target === ProposalStatusEnum.PENDING_INFO
           ? { documents: proposal.pendingDocuments }
           : {}),
-        ...(target === ProposalStatusEnum.APPROVED
+        ...(target === ProposalStatusEnum.APPROVED && !health
           ? { approvedAmount: proposal.approvedAmount }
           : {}),
       },

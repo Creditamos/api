@@ -41,7 +41,12 @@ import {
   acceptedProposalIds,
   issueOperatorTerm,
 } from '../../proposals/operator-terms/operator-terms';
-import { OPERATOR_STAGES, type StageInput } from '../../proposals/stages/proposal-stages';
+import {
+  HEALTH_STAGE_LABELS,
+  isHealthProposal,
+  operatorStagesFor,
+  type StageInput,
+} from '../../proposals/stages/proposal-stages';
 import {
   ConsultationLog,
   type ConsultationOutcome,
@@ -214,11 +219,11 @@ function lockedProposalLabel(proposal: CreditProposal): string {
 }
 
 /** F16: só as etapas possíveis a partir da etapa atual. */
-function operatorStageOptions(status: string): OperatorStageOption[] {
-  const current: ProposalStatus = ProposalStatus.create(status);
-  const options: OperatorStageOption[] = OPERATOR_STAGES.filter(
-    (stage) => stage.status !== current.value && current.canTransitionTo(stage.status),
-  ).map((stage) => ({ key: stage.key, label: stage.label }));
+function operatorStageOptions(proposal: CreditProposal): OperatorStageOption[] {
+  const current: ProposalStatus = ProposalStatus.create(proposal.status);
+  const options: OperatorStageOption[] = operatorStagesFor(proposal)
+    .filter((stage) => stage.status !== current.value && current.canTransitionTo(stage.status))
+    .map((stage) => ({ key: stage.key, label: stage.label }));
   if (OPERATOR_REJECTABLE_STATUSES.includes(current.value)) {
     options.push({ key: OPERATOR_REJECT_KEY, label: 'Recusar' });
   }
@@ -1668,7 +1673,7 @@ export class BotFlowService {
   private operatorStageMenu(proposal: CreditProposal): string {
     return operator_stage_menu_message(
       this.buildOperatorDetail(proposal),
-      operatorStageOptions(proposal.status),
+      operatorStageOptions(proposal),
     );
   }
 
@@ -1688,7 +1693,7 @@ export class BotFlowService {
     if (!proposal) return;
 
     const choice: string = operatorChoice(text);
-    const option: OperatorStageOption | undefined = operatorStageOptions(proposal.status).find(
+    const option: OperatorStageOption | undefined = operatorStageOptions(proposal).find(
       (item) => item.key === choice,
     );
     if (!option) {
@@ -1703,14 +1708,15 @@ export class BotFlowService {
       return;
     }
 
-    const stage = OPERATOR_STAGES.find((item) => item.key === choice);
+    const stage = operatorStagesFor(proposal).find((item) => item.key === choice);
     if (!stage) return;
     if (stage.status === ProposalStatusEnum.PENDING_INFO) {
       session.setCurrentStep('OPERATOR_DOCUMENTS');
       this.reply(outbox, phone, OPERATOR_DOCUMENTS_MESSAGE);
       return;
     }
-    if (stage.status === ProposalStatusEnum.APPROVED) {
+    // F24: "Cotação enviada" não pede valor.
+    if (stage.status === ProposalStatusEnum.APPROVED && !isHealthProposal(proposal)) {
       session.setCurrentStep('OPERATOR_APPROVED_AMOUNT');
       this.reply(outbox, phone, OPERATOR_APPROVED_AMOUNT_MESSAGE);
       return;
@@ -1930,7 +1936,10 @@ export class BotFlowService {
       value: proposal.healthQuote
         ? 'cotação de saúde'
         : toBrl(proposal.getRequestedAmount().toString()),
-      stage: OPERATOR_STATUS_LABELS[proposal.status],
+      stage:
+        proposal.healthQuote && proposal.status in HEALTH_STAGE_LABELS
+          ? HEALTH_STAGE_LABELS[proposal.status as ProposalStatusEnum]?.toLowerCase()
+          : OPERATOR_STATUS_LABELS[proposal.status],
     }));
 
     this.reply(outbox, phone, operator_menu_message(options));

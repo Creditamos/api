@@ -11,6 +11,7 @@ import {
   CreditProposal,
 } from '../entities/credit-proposal.entity';
 import { PROPOSAL_EVENT_TYPES, ProposalEvent } from '../entities/proposal-event.entity';
+import { noticeStage } from '../stages/proposal-stages';
 import {
   FORWARD_POPULATE,
   OperatorAssignmentService,
@@ -202,7 +203,8 @@ export class AcceptanceService {
         const forwarded = await this.assignment.forward(em, proposal);
         outcome = 'accepted';
         status = forwarded.status;
-        messages = forwarded.messages;
+        // F16: "cliente autorizou" para o parceiro e o cliente, e o aviso ao operador.
+        messages = [...noticeStage(em, proposal, 'CLIENT_AUTHORIZED'), ...forwarded.messages];
       } else {
         const next: ProposalStatus = current.transitionTo(ProposalStatusEnum.REJECTED);
         proposal.status = next.toString();
@@ -214,6 +216,7 @@ export class AcceptanceService {
             payload: { decision },
           }),
         );
+        messages = noticeStage(em, proposal, 'CLIENT_DECLINED');
         outcome = 'rejected';
         status = next.toString();
       }

@@ -3,7 +3,6 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { ProposalStatus, ProposalStatusEnum } from '../../value-objects/proposal-status.vo';
 import { operator_new_proposal_message } from '../bot-flow/messages/bot-messages';
 import { toBrl } from '../bot-flow/services/bot-flow.util';
-import { buildProposalOutcomeNotifications } from '../bot-flow/services/proposal-outcome.notifier';
 import { Operator } from '../operators/entities/operator.entity';
 import {
   OperatorRoutingService,
@@ -18,6 +17,7 @@ import {
   ProposalBankAttempt,
 } from '../proposals/entities/proposal-bank-attempt.entity';
 import { PROPOSAL_EVENT_TYPES, ProposalEvent } from '../proposals/entities/proposal-event.entity';
+import { changeStage, type StageInput } from '../proposals/stages/proposal-stages';
 
 export interface OutgoingMessage {
   phone: string;
@@ -30,6 +30,8 @@ export type BankOutcome =
   /** Nenhum banco da ordem disponível: a proposta fica sem banco, em destaque. */
   | { kind: 'no-bank' }
   | { kind: 'approved' }
+  /** F16: outra etapa registrada (em análise, documentos, contrato, crédito, cancelada). */
+  | { kind: 'stage'; status: string }
   /** O último banco da ordem recusou: a proposta foi recusada de vez. */
   | { kind: 'rejected'; reason: BankRejectionReason };
 
@@ -43,6 +45,7 @@ export interface BankStep {
 export const BANK_ROUTING_POPULATE = [
   'client',
   'client.masterAgent',
+  'partner',
   'product',
   'product.supplier',
   'productSubclass',
@@ -57,6 +60,8 @@ export interface BankDecisionInput {
   /** Quem decidiu: operador (bot) ou usuário do painel. */
   actor?: string;
   operatorId?: string;
+  /** F16: valor aprovado pelo banco. */
+  approvedAmount?: string | number;
 }
 
 /**
@@ -96,7 +101,6 @@ export class BankRoutingService {
 
     if (input.decision === 'approve') {
       pending?.close('APPROVED', { actor: input.actor });
-      this.setStatus(proposal, ProposalStatusEnum.APPROVED);
       this.event(em, proposal, PROPOSAL_EVENT_TYPES.BANK_DECISION, {
         attemptId: pending?.id ?? null,
         supplierName: pending?.supplier.name ?? proposal.supplier?.name ?? null,
@@ -104,7 +108,12 @@ export class BankRoutingService {
         actor: input.actor ?? null,
         operatorId: input.operatorId ?? null,
       });
-      return { outcome: { kind: 'approved' }, messages: this.outcomeMessages(proposal) };
+      const messages = changeStage(em, proposal, ProposalStatusEnum.APPROVED, {
+        approvedAmount: input.approvedAmount,
+        actor: input.actor,
+        operatorId: input.operatorId,
+      });
+      return { outcome: { kind: 'approved' }, messages };
     }
 
     const reason: BankRejectionReason = input.reason ?? 'OTHER';
@@ -170,6 +179,31 @@ export class BankRoutingService {
       });
     }
     return this.sendTo(em, proposal, product, { position: 'manual', actor });
+  }
+
+  /**
+   * F16: registra uma etapa da análise (bot do operador ou painel). Aprovar
+   * fecha a tentativa com o banco como aprovada; recusar ou cancelar por aqui
+   * encerra a proposta e a tentativa. A recusa que passa ao próximo banco é a
+   * `decide`.
+   */
+  public async advance(
+    em: EntityManager,
+    proposal: CreditProposal,
+    target: ProposalStatusEnum,
+    input: StageInput = {},
+  ): Promise<BankStep> {
+    if (proposal.status === target) {
+      return { outcome: { kind: 'stage', status: target }, messages: [] };
+    }
+    if (target === ProposalStatusEnum.APPROVED) {
+      return this.decide(em, proposal, { decision: 'approve', ...input });
+    }
+    if (target === ProposalStatusEnum.REJECTED || target === ProposalStatusEnum.CANCELLED) {
+      await this.closePending(em, proposal, 'CLOSED', input.actor);
+    }
+    const messages = changeStage(em, proposal, target, input);
+    return { outcome: { kind: 'stage', status: target }, messages };
   }
 
   /** Fecha a tentativa em aberto quando a proposta é encerrada de outro jeito. */
@@ -241,13 +275,14 @@ export class BankRoutingService {
     if (options.afterRejection) {
       // O último banco recusou: a proposta é recusada de vez.
       const reason: BankRejectionReason = options.lastReason ?? 'OTHER';
-      this.setStatus(proposal, ProposalStatusEnum.REJECTED);
       this.event(em, proposal, PROPOSAL_EVENT_TYPES.NO_BANK_AVAILABLE, {
         final: true,
         reason,
         reasonLabel: BANK_REJECTION_REASONS[reason],
       });
-      return { outcome: { kind: 'rejected', reason }, messages: this.outcomeMessages(proposal) };
+      // F16: "não aprovada", sem o motivo nos avisos.
+      const messages = changeStage(em, proposal, ProposalStatusEnum.REJECTED, {});
+      return { outcome: { kind: 'rejected', reason }, messages };
     }
 
     // Nenhum banco disponível: fica sem banco, em destaque para o gestor.
@@ -344,10 +379,5 @@ export class BankRoutingService {
     payload: Record<string, unknown>,
   ): void {
     em.persist(ProposalEvent.create({ proposal, type, payload }));
-  }
-
-  /** Avisos de aprovação ou recusa final ao cliente e ao parceiro. */
-  private outcomeMessages(proposal: CreditProposal): OutgoingMessage[] {
-    return buildProposalOutcomeNotifications(proposal);
   }
 }

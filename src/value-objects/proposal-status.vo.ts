@@ -8,6 +8,10 @@ export enum ProposalStatusEnum {
   PENDING_INFO = 'PENDING_INFO',
   REVIEW = 'REVIEW',
   APPROVED = 'APPROVED',
+  /** F16: o operador enviou o contrato para assinatura. */
+  CONTRACT_SENT = 'CONTRACT_SENT',
+  /** F16: o crédito foi liberado (fim da jornada). */
+  CREDIT_RELEASED = 'CREDIT_RELEASED',
   REJECTED = 'REJECTED',
   CANCELLED = 'CANCELLED',
 }
@@ -23,6 +27,7 @@ const VALID_TRANSITIONS: Record<ProposalStatusEnum, ProposalStatusEnum[]> = {
   [ProposalStatusEnum.REVIEW]: [
     // F17: recusado por um banco, volta a aguardar o operador do próximo.
     ProposalStatusEnum.AWAITING_OPERATOR,
+    ProposalStatusEnum.PENDING_INFO,
     ProposalStatusEnum.APPROVED,
     ProposalStatusEnum.REJECTED,
     ProposalStatusEnum.CANCELLED,
@@ -39,7 +44,11 @@ const VALID_TRANSITIONS: Record<ProposalStatusEnum, ProposalStatusEnum[]> = {
     ProposalStatusEnum.REJECTED,
     ProposalStatusEnum.CANCELLED,
   ],
+  // F16: aguardando operador → em análise → documentos pendentes (vai e volta) →
+  // aprovada → contrato enviado → crédito liberado. Recusa até "aprovada";
+  // cancelamento até "crédito liberado".
   [ProposalStatusEnum.AWAITING_OPERATOR]: [
+    ProposalStatusEnum.REVIEW,
     ProposalStatusEnum.APPROVED,
     ProposalStatusEnum.REJECTED,
     ProposalStatusEnum.PENDING_INFO,
@@ -48,11 +57,17 @@ const VALID_TRANSITIONS: Record<ProposalStatusEnum, ProposalStatusEnum[]> = {
   [ProposalStatusEnum.PENDING_INFO]: [
     ProposalStatusEnum.SUBMITTED,
     ProposalStatusEnum.AWAITING_OPERATOR,
+    ProposalStatusEnum.REVIEW,
     ProposalStatusEnum.APPROVED,
     ProposalStatusEnum.REJECTED,
     ProposalStatusEnum.CANCELLED,
   ],
-  [ProposalStatusEnum.APPROVED]: [ProposalStatusEnum.CANCELLED],
+  [ProposalStatusEnum.APPROVED]: [ProposalStatusEnum.CONTRACT_SENT, ProposalStatusEnum.CANCELLED],
+  [ProposalStatusEnum.CONTRACT_SENT]: [
+    ProposalStatusEnum.CREDIT_RELEASED,
+    ProposalStatusEnum.CANCELLED,
+  ],
+  [ProposalStatusEnum.CREDIT_RELEASED]: [],
   [ProposalStatusEnum.REJECTED]: [],
   [ProposalStatusEnum.CANCELLED]: [],
 };
@@ -96,6 +111,8 @@ export class ProposalStatus {
   public isTerminal(): boolean {
     return (
       this._status === ProposalStatusEnum.APPROVED ||
+      this._status === ProposalStatusEnum.CONTRACT_SENT ||
+      this._status === ProposalStatusEnum.CREDIT_RELEASED ||
       this._status === ProposalStatusEnum.REJECTED ||
       this._status === ProposalStatusEnum.CANCELLED
     );

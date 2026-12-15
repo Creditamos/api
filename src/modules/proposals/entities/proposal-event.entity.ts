@@ -20,6 +20,8 @@ export const PROPOSAL_EVENT_TYPES = {
   /** F17: nenhum banco disponível (sem banco) ou o último recusou (final). */
   NO_BANK_AVAILABLE: 'NO_BANK_AVAILABLE',
   STATUS_CHANGED: 'STATUS_CHANGED',
+  /** F16: aviso de etapa enviado ao parceiro ou ao cliente (com número e texto). */
+  NOTICE_SENT: 'NOTICE_SENT',
 } as const;
 
 export type ProposalEventType = (typeof PROPOSAL_EVENT_TYPES)[keyof typeof PROPOSAL_EVENT_TYPES];

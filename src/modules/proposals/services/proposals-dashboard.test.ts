@@ -56,11 +56,12 @@ describe('ProposalsService dashboard (P19)', () => {
     expect(summary.pending).toBe(3);
   });
 
-  it('"Limite aprovado" soma o limite pré-aprovado, com o valor solicitado como reserva', async () => {
+  it('"Limite aprovado" soma o valor aprovado, com o pré-aprovado e o solicitado como reserva', async () => {
     const { service, calls } = build();
     const summary = await service.getDashboardSummary();
-    expect(calls.sql).toContain('coalesce(pre_approved_limit, requested_amount)');
-    expect(calls.sql).toContain("status = 'APPROVED'");
+    expect(calls.sql).toContain('coalesce(approved_amount, pre_approved_limit, requested_amount)');
+    // F16: contrato enviado e crédito liberado continuam aprovadas.
+    expect(calls.sql).toContain("status in ('APPROVED', 'CONTRACT_SENT', 'CREDIT_RELEASED')");
     expect(summary.approvedLimit).toBe('15000.00');
     expect(summary.approvedCount).toBe(2);
   });

@@ -1,5 +1,13 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsIn, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
+import {
+  IsIn,
+  IsNumber,
+  IsOptional,
+  IsPositive,
+  IsString,
+  IsUUID,
+  MaxLength,
+} from 'class-validator';
 import {
   BANK_REJECTION_REASONS,
   type BankRejectionReason,
@@ -21,6 +29,13 @@ export class BankDecisionDto {
   @IsString()
   @MaxLength(500)
   public note?: string;
+
+  /** F16: valor aprovado, quando o banco aprova. */
+  @ApiPropertyOptional({ example: 45000 })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @IsPositive()
+  public approved_amount?: number;
 }
 
 /** F17: "Escolher banco", fora da ordem. */

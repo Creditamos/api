@@ -84,6 +84,14 @@ export class CreditProposal {
   @Property({ type: 'string', length: 50, default: 'PENDING' })
   public status: string = 'PENDING';
 
+  /** F16: valor aprovado pelo banco (decimal em texto, como `requestedAmount`). */
+  @Property({ type: 'decimal', precision: 15, scale: 2, nullable: true })
+  public approvedAmount?: string;
+
+  /** F16: documentos que o operador pediu (etapa "Documentos pendentes"). */
+  @Property({ type: 'string', length: 1000, nullable: true })
+  public pendingDocuments?: string;
+
   @Property({ type: 'string', length: 64, nullable: true, unique: true })
   public externalKey?: string;
 

@@ -25,7 +25,11 @@ export type BotStep =
   | 'OPERATOR_SELECT'
   | 'OPERATOR_DECISION'
   /** F17: o operador recusou e informa o motivo. */
-  | 'OPERATOR_REJECT_REASON';
+  | 'OPERATOR_REJECT_REASON'
+  /** F16: o operador digita a lista de documentos pendentes. */
+  | 'OPERATOR_DOCUMENTS'
+  /** F16: o operador digita o valor aprovado. */
+  | 'OPERATOR_APPROVED_AMOUNT';
 
 interface BotSessionProps {
   phone: string;

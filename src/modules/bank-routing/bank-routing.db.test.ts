@@ -15,6 +15,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { MikroORM } from '@mikro-orm/postgresql';
 import mikroOrmConfig from '../../mikro-orm.config';
 import { Money } from '../../value-objects/money.vo';
+import { ProposalStatusEnum } from '../../value-objects/proposal-status.vo';
 import { BotFlowService } from '../bot-flow/services/bot-flow.service';
 import type { CnpjLookupService } from '../bot-flow/services/cnpj-lookup.service';
 import { Client } from '../clients/entities/client.entity';
@@ -150,9 +151,20 @@ suite('bank routing (Postgres)', () => {
   async function proposal(
     subclass: ProductSubclass,
     personType: 'INDIVIDUAL' | 'CORPORATE' = 'INDIVIDUAL',
+    options: { partnerPhone?: string } = {},
   ): Promise<CreditProposal> {
     const em = orm.em.fork();
     const tag: string = unique();
+    const partner: Client | undefined = options.partnerPhone
+      ? Client.create({
+          code: `P${tag}`,
+          personType: 'INDIVIDUAL',
+          documentNumber: document(`7${tag}0`),
+          name: 'Pedro Parceiro',
+          phone: options.partnerPhone,
+        })
+      : undefined;
+    if (partner) em.persist(partner);
     const owner: Client = Client.create({
       code: `T${tag}`,
       personType,
@@ -166,10 +178,12 @@ suite('bank routing (Postgres)', () => {
       productSubclass: em.getReference(ProductSubclass, subclass.id),
       requestedAmount: Money.create('50000'),
       status: 'SUBMITTED',
+      partner,
     });
     em.persist(created);
     await em.flush();
     clientIds.push(owner.id);
+    if (partner) clientIds.push(partner.id);
     return created;
   }
 
@@ -318,7 +332,13 @@ suite('bank routing (Postgres)', () => {
 
     expect((await reload(created.id)).status).toBe('REJECTED');
     const types = await eventTypes(created.id);
-    expect(types.at(-1)).toBe('NO_BANK_AVAILABLE');
+    expect(types).toContain('NO_BANK_AVAILABLE');
+    // F16: "não aprovada" para o cliente (sem parceiro nesta proposta), sem o motivo.
+    const notices = await orm.em
+      .fork()
+      .find(ProposalEvent, { proposal: created.id, type: 'NOTICE_SENT' });
+    expect(notices.map((n) => n.payload?.stage)).toEqual(['NOT_APPROVED']);
+    expect(String(notices[0].payload?.text)).not.toContain('Política');
     const last = await orm.em
       .fork()
       .findOneOrFail(ProposalEvent, { proposal: created.id, type: 'NO_BANK_AVAILABLE' });
@@ -485,7 +505,7 @@ suite('bank routing (Postgres)', () => {
 
     await say('oi');
     await say('1');
-    expect((await say('2'))[0]).toContain('Qual o motivo da recusa?');
+    expect((await say('6'))[0]).toContain('Qual o motivo da recusa?');
     expect((await say('9'))[0]).toContain('Qual o motivo da recusa?');
     const before: number = sent.length;
     const replies: string[] = await say('2');
@@ -500,5 +520,108 @@ suite('bank routing (Postgres)', () => {
       [first.supplier.id, 'REJECTED', 'INCOME'],
       [second.supplier.id, 'PENDING', null],
     ]);
+  });
+
+  it('F16: the operator walks every stage on WhatsApp and partner and client are told', async () => {
+    const subclass = await line();
+    const first = await bank(subclass, 1);
+    const second = await bank(subclass, 2);
+    const partnerPhone = '5511944443333';
+    const clientPhone = '5511955554444';
+    const created = await proposal(subclass, 'INDIVIDUAL', { partnerPhone });
+    await assignment().forwardById(created.id);
+
+    const phone: string = first.operator?.phone ?? '';
+    const secondPhone: string = second.operator?.phone ?? '';
+    botPhones.push(phone, secondPhone);
+    const bot = new BotFlowService(
+      orm.em.fork(),
+      whatsapp,
+      { lookup: async () => ({ status: 'unavailable' }) } as unknown as CnpjLookupService,
+      new BankRoutingService(new OperatorRoutingService()),
+    );
+    const say = async (who: string, text: string) => {
+      const before: number = sent.length;
+      await bot.handleMessage(who, text);
+      return sent.slice(before);
+    };
+    const toOthers = (messages: { phone: string; text: string }[]) =>
+      messages.filter((m) => m.phone === partnerPhone || m.phone === clientPhone);
+
+    await say(phone, 'oi');
+    const menu = (await say(phone, '1'))[0].text;
+    expect(menu).toContain('1 - Em análise');
+    expect(menu).toContain('6 - Recusar');
+    expect(menu).not.toContain('4 - Contrato enviado');
+
+    // Recusa do primeiro banco: troca de banco, sem aviso ao parceiro nem ao cliente.
+    await say(phone, '6');
+    const rejected = await say(phone, '1');
+    expect(toOthers(rejected)).toHaveLength(0);
+    expect(rejected.map((m) => m.phone)).toContain(secondPhone);
+
+    // Segundo banco: em análise → documentos → aprovada → contrato → crédito.
+    await say(secondPhone, 'oi');
+    await say(secondPhone, '1');
+    let out = await say(secondPhone, '1');
+    expect(out[0].text).toContain('Etapa registrada: Em análise');
+    expect(toOthers(out).map((m) => m.phone)).toEqual([partnerPhone, clientPhone]);
+    expect(toOthers(out)[0].text).toContain('está em análise');
+    expect(toOthers(out)[0].text).not.toContain('Banco');
+
+    await say(secondPhone, '1');
+    expect((await say(secondPhone, '2'))[0].text).toContain('Quais documentos');
+    out = await say(secondPhone, 'comprovante de renda e CNH');
+    expect(toOthers(out)[1].text).toContain(
+      'precisamos destes documentos: comprovante de renda e CNH',
+    );
+
+    await say(secondPhone, '1');
+    await say(secondPhone, '3');
+    expect((await say(secondPhone, 'abc'))[0].text).toContain('Valor inválido');
+    out = await say(secondPhone, '45.000,00');
+    expect(toOthers(out)[0].text).toContain('aprovada no valor de R$ 45.000,00');
+
+    await say(secondPhone, '1');
+    out = await say(secondPhone, '4');
+    expect(toOthers(out)[1].text).toContain('o contrato da sua solicitação');
+    await say(secondPhone, '1');
+    out = await say(secondPhone, '5');
+    expect(toOthers(out)[0].text).toContain('foi liberado. Obrigado pela indicação!');
+
+    const saved = await reload(created.id);
+    expect(saved.status).toBe('CREDIT_RELEASED');
+    expect(saved.approvedAmount).toBe('45000.00');
+    const list = await assignment().bankAttempts(created.id);
+    expect(list.map((a) => a.decision)).toEqual(['REJECTED', 'APPROVED']);
+    const notices = await orm.em
+      .fork()
+      .find(ProposalEvent, { proposal: created.id, type: 'NOTICE_SENT' });
+    // Autorização não passa pelo aceite aqui: 5 etapas × parceiro e cliente.
+    expect(notices).toHaveLength(10);
+
+    // Proposta com crédito liberado sai do menu do operador.
+    const finalMenu = out.filter((m) => !toOthers([m]).length).at(-1)?.text ?? '';
+    expect(finalMenu).toContain('não tem propostas');
+  });
+
+  it('F16: the panel repeats a stage without sending it again', async () => {
+    const subclass = await line();
+    await bank(subclass, 1);
+    const created = await proposal(subclass, 'INDIVIDUAL', { partnerPhone: '5511944443333' });
+    await assignment().forwardById(created.id);
+    sent.length = 0;
+
+    await assignment().advanceStage(created.id, ProposalStatusEnum.REVIEW, { actor: 'Gestor' });
+    expect(sent).toHaveLength(2);
+    await assignment().advanceStage(created.id, ProposalStatusEnum.REVIEW, { actor: 'Gestor' });
+    expect(sent).toHaveLength(2);
+    await expect(
+      assignment().advanceStage(created.id, ProposalStatusEnum.CREDIT_RELEASED, {}),
+    ).rejects.toThrow();
+    await assignment().advanceStage(created.id, ProposalStatusEnum.CANCELLED, { actor: 'Gestor' });
+    expect(sent.at(-1)?.text).toContain('foi cancelada');
+    const list = await assignment().bankAttempts(created.id);
+    expect(list.map((a) => a.decision)).toEqual(['CLOSED']);
   });
 });

@@ -92,7 +92,11 @@ export class FnaiService {
     const status: ProposalStatusEnum = ProposalStatus.create(proposal.status).value;
 
     let result: FnaiProposalResult['result'] = null;
-    if (status === ProposalStatusEnum.APPROVED) {
+    if (
+      status === ProposalStatusEnum.APPROVED ||
+      status === ProposalStatusEnum.CONTRACT_SENT ||
+      status === ProposalStatusEnum.CREDIT_RELEASED
+    ) {
       result = 'approved';
     } else if (status === ProposalStatusEnum.REJECTED) {
       result = 'rejected';

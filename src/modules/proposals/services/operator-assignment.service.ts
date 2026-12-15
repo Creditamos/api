@@ -21,6 +21,7 @@ import {
   BANK_REJECTION_REASONS,
   ProposalBankAttempt,
 } from '../entities/proposal-bank-attempt.entity';
+import type { StageInput } from '../stages/proposal-stages';
 
 /** F17: status em que a proposta está com (ou esperando) um banco. */
 export const BANK_ACTION_STATUSES: readonly string[] = [
@@ -128,6 +129,20 @@ export class OperatorAssignmentService implements OnApplicationBootstrap {
     );
   }
 
+  /**
+   * F16: registra uma etapa da análise pelo painel e avisa o parceiro e o
+   * cliente depois do commit. A mesma etapa de novo não reenvia.
+   */
+  public async advanceStage(
+    proposalId: string,
+    target: ProposalStatusEnum,
+    input: StageInput = {},
+  ): Promise<BankStep['outcome']['kind']> {
+    return this.lockedAction(proposalId, null, (em, proposal) =>
+      this.banks.advance(em, proposal, target, input),
+    );
+  }
+
   /** F17: fecha a tentativa em aberto quando a proposta é encerrada pelo status. */
   public async closePending(
     em: EntityManager,
@@ -171,6 +186,14 @@ export class OperatorAssignmentService implements OnApplicationBootstrap {
     proposalId: string,
     action: (em: EntityManager, proposal: CreditProposal) => Promise<BankStep>,
   ): Promise<BankStep['outcome']['kind']> {
+    return this.lockedAction(proposalId, BANK_ACTION_STATUSES, action);
+  }
+
+  private async lockedAction(
+    proposalId: string,
+    allowed: readonly string[] | null,
+    action: (em: EntityManager, proposal: CreditProposal) => Promise<BankStep>,
+  ): Promise<BankStep['outcome']['kind']> {
     const holder: { step: BankStep | null } = { step: null };
     await this.em.fork().transactional(async (em) => {
       const locked: CreditProposal | null = await em.findOne(
@@ -179,7 +202,7 @@ export class OperatorAssignmentService implements OnApplicationBootstrap {
         { lockMode: LockMode.PESSIMISTIC_WRITE },
       );
       if (!locked) throw new NotFoundException('Proposal not found');
-      if (!BANK_ACTION_STATUSES.includes(locked.status)) {
+      if (allowed && !allowed.includes(locked.status)) {
         throw new BadRequestException('A proposta não está em análise com um banco');
       }
       const proposal: CreditProposal = await em.populate(locked, [...FORWARD_POPULATE]);

@@ -8,7 +8,6 @@ import { Money } from '../../../value-objects/money.vo';
 import { ProposalStatus } from '../../../value-objects/proposal-status.vo';
 import { aceite_message } from '../../bot-flow/messages/bot-messages';
 import { toBrl } from '../../bot-flow/services/bot-flow.util';
-import { buildProposalOutcomeNotifications } from '../../bot-flow/services/proposal-outcome.notifier';
 import { Client } from '../../clients/entities/client.entity';
 import { ClientsService } from '../../clients/services/clients.service';
 import { Operator } from '../../operators/entities/operator.entity';
@@ -137,7 +136,7 @@ export class ProposalsService {
       this.em
         .getConnection()
         .execute<{ count: string; total: string }[]>(
-          "select count(*) as count, coalesce(sum(coalesce(pre_approved_limit, requested_amount)), 0) as total from credit_proposals where status = 'APPROVED'",
+          "select count(*) as count, coalesce(sum(coalesce(approved_amount, pre_approved_limit, requested_amount)), 0) as total from credit_proposals where status in ('APPROVED', 'CONTRACT_SENT', 'CREDIT_RELEASED')",
         ),
     ]);
 
@@ -393,34 +392,33 @@ export class ProposalsService {
     id: string,
     status: string,
     actor?: string,
+    input: { approvedAmount?: number; documents?: string } = {},
   ): Promise<CreditProposal | null> {
     const proposal = await this.repo.findOne(
       { id },
       { populate: ['client', 'client.masterAgent'] },
     );
     if (!proposal) return null;
-    const current: ProposalStatus = ProposalStatus.create(proposal.status);
-    const next: ProposalStatus = current.transitionTo(ProposalStatus.create(status).value);
-    proposal.status = next.toString();
-    proposal.updatedAt = new Date();
-    // F17: encerrada pelo status, a tentativa com o banco da vez também fecha.
-    if (next.toString() === 'APPROVED') {
-      await this.assignment.closePending(this.em, proposal, 'APPROVED', actor);
-    } else if (next.toString() === 'REJECTED' || next.toString() === 'CANCELLED') {
-      await this.assignment.closePending(this.em, proposal, 'CLOSED', actor);
-    }
-    await this.em.persist(proposal).flush();
+    const target: ProposalStatus = ProposalStatus.create(status);
 
-    // F27: devolvida para "Enviada", a proposta segue direto para o operador.
-    if (next.isSubmitted()) {
+    if (target.isSubmitted()) {
+      // F27: devolvida para "Enviada", a proposta segue direto para o operador.
+      proposal.status = ProposalStatus.create(proposal.status)
+        .transitionTo(target.value)
+        .toString();
+      proposal.updatedAt = new Date();
+      await this.em.persist(proposal).flush();
       await this.assignment.forwardById(proposal.id);
-      await this.em.refresh(proposal);
+    } else {
+      // F16: etapa da análise, com os avisos ao parceiro e ao cliente.
+      await this.assignment.advanceStage(proposal.id, target.value, {
+        approvedAmount: input.approvedAmount,
+        documents: input.documents,
+        actor,
+      });
     }
 
-    for (const notification of buildProposalOutcomeNotifications(proposal)) {
-      await this.whatsappProvider.sendMessage(notification.phone, notification.text);
-    }
-
+    await this.em.refresh(proposal);
     return proposal;
   }
 

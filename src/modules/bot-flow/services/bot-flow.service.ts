@@ -31,6 +31,7 @@ import {
   PROPOSAL_EVENT_TYPES,
   ProposalEvent,
 } from '../../proposals/entities/proposal-event.entity';
+import { OPERATOR_STAGES, type StageInput } from '../../proposals/stages/proposal-stages';
 import {
   ConsultationLog,
   type ConsultationOutcome,
@@ -66,15 +67,19 @@ import {
   LICENSE_PLATE_PROMPT,
   NAME_PROMPT,
   NO_PRODUCT_LINES_MESSAGE,
+  OPERATOR_APPROVED_AMOUNT_MESSAGE,
+  OPERATOR_DOCUMENTS_MESSAGE,
+  OPERATOR_INVALID_AMOUNT_MESSAGE,
   OPERATOR_REJECT_REASON_MESSAGE,
   type OperatorMenuOption,
+  type OperatorStageOption,
   operator_authenticated_message,
-  operator_decision_confirmed_message,
   operator_invalid_proposal_index_message,
   operator_menu_message,
-  operator_proposal_detail_message,
   operator_proposal_unavailable_message,
   operator_rejection_confirmed_message,
+  operator_stage_confirmed_message,
+  operator_stage_menu_message,
   PARTNER_TERM_ALREADY_SIGNED_MESSAGE,
   PARTNER_TERM_DECLINED_MESSAGE,
   PARTNER_TERM_MISSING_MESSAGE,
@@ -119,17 +124,42 @@ const PARTNER_SUBCLASS_CODE: string = '1.11';
 const CANCEL_COMMANDS: string[] = ['0', 'sair', 'cancelar', 'reiniciar', 'menu'];
 const MIN_NAME_LENGTH: number = 3;
 
-interface OperatorDecisionOption {
-  kind: 'approve' | 'reject' | 'pending';
-  label: string;
-}
+/** F16: propostas que o operador acompanha pelo WhatsApp até o crédito liberado. */
+const OPERATOR_OPEN_STATUSES: readonly ProposalStatusEnum[] = [
+  ProposalStatusEnum.AWAITING_OPERATOR,
+  ProposalStatusEnum.REVIEW,
+  ProposalStatusEnum.PENDING_INFO,
+  ProposalStatusEnum.APPROVED,
+  ProposalStatusEnum.CONTRACT_SENT,
+];
 
-/** "1" ou "01": o menu mostra "1 - Aprovado", e operadores antigos digitam "01". */
-const OPERATOR_DECISIONS: Record<string, OperatorDecisionOption> = {
-  '1': { kind: 'approve', label: '1 - Aprovado' },
-  '2': { kind: 'reject', label: '2 - Negado' },
-  '3': { kind: 'pending', label: '3 - Pendente' },
+/** Etapas em que o banco ainda pode recusar (antes de aprovar). */
+const OPERATOR_REJECTABLE_STATUSES: readonly string[] = [
+  ProposalStatusEnum.AWAITING_OPERATOR,
+  ProposalStatusEnum.REVIEW,
+  ProposalStatusEnum.PENDING_INFO,
+];
+
+const OPERATOR_REJECT_KEY: string = '6';
+
+const OPERATOR_STATUS_LABELS: Record<string, string> = {
+  REVIEW: 'em análise',
+  PENDING_INFO: 'documentos pendentes',
+  APPROVED: 'aprovada',
+  CONTRACT_SENT: 'contrato enviado',
 };
+
+/** F16: só as etapas possíveis a partir da etapa atual. */
+function operatorStageOptions(status: string): OperatorStageOption[] {
+  const current: ProposalStatus = ProposalStatus.create(status);
+  const options: OperatorStageOption[] = OPERATOR_STAGES.filter(
+    (stage) => stage.status !== current.value && current.canTransitionTo(stage.status),
+  ).map((stage) => ({ key: stage.key, label: stage.label }));
+  if (OPERATOR_REJECTABLE_STATUSES.includes(current.value)) {
+    options.push({ key: OPERATOR_REJECT_KEY, label: 'Recusar' });
+  }
+  return options;
+}
 
 /** F17: motivos da recusa, na ordem do menu do operador. */
 const OPERATOR_REJECT_REASONS: readonly BankRejectionReason[] = [
@@ -233,7 +263,9 @@ export class BotFlowService {
           if (this.isCancelCommand(cleanText, session.currentStep)) {
             if (
               session.currentStep === 'OPERATOR_DECISION' ||
-              session.currentStep === 'OPERATOR_REJECT_REASON'
+              session.currentStep === 'OPERATOR_REJECT_REASON' ||
+              session.currentStep === 'OPERATOR_DOCUMENTS' ||
+              session.currentStep === 'OPERATOR_APPROVED_AMOUNT'
             ) {
               this.logger.log(
                 `Operator command "${cleanText}" during OPERATOR_DECISION, going back to menu`,
@@ -316,6 +348,10 @@ export class BotFlowService {
         return this.handleOperatorDecision(context);
       case 'OPERATOR_REJECT_REASON':
         return this.handleOperatorRejectReason(context);
+      case 'OPERATOR_DOCUMENTS':
+        return this.handleOperatorDocuments(context);
+      case 'OPERATOR_APPROVED_AMOUNT':
+        return this.handleOperatorApprovedAmount(context);
       default:
         this.logger.warn(`Unknown step ${String(step)}, resetting session`);
         context.session.reset();
@@ -1114,8 +1150,8 @@ export class BotFlowService {
 
     const proposal = await em.findOne(
       CreditProposal,
-      { id: proposalId, status: ProposalStatusEnum.AWAITING_OPERATOR },
-      { populate: ['client', 'product', 'supplier'] },
+      { id: proposalId, status: { $in: [...OPERATOR_OPEN_STATUSES] } },
+      { populate: ['client', 'product', 'productSubclass', 'supplier'] },
     );
 
     if (!proposal || (proposal.operator && proposal.operator.id !== operatorId)) {
@@ -1128,86 +1164,135 @@ export class BotFlowService {
 
     session.setTempData(TEMP.activeOperatorProposalId, proposalId);
     session.setCurrentStep('OPERATOR_DECISION');
-    this.reply(outbox, phone, operator_proposal_detail_message(this.buildOperatorDetail(proposal)));
+    this.reply(outbox, phone, this.operatorStageMenu(proposal));
+  }
+
+  private operatorStageMenu(proposal: CreditProposal): string {
+    return operator_stage_menu_message(
+      this.buildOperatorDetail(proposal),
+      operatorStageOptions(proposal.status),
+    );
   }
 
   private async handleOperatorDecision(context: FlowContext): Promise<void> {
-    const { em, session, phone, text, outbox } = context;
+    const { session, phone, text, outbox } = context;
     const operatorId: string | undefined = session.operatorId;
-
-    if (!operatorId) {
-      session.reset();
-      this.reply(outbox, phone, INVALID_SESSION_MESSAGE);
-      return;
-    }
-
     const proposalId: string | undefined = session.getTempDataKey<string>(
       TEMP.activeOperatorProposalId,
     );
-
-    if (!proposalId) {
+    if (!operatorId || !proposalId) {
       session.reset();
       this.reply(outbox, phone, INVALID_SESSION_MESSAGE);
-      return;
-    }
-
-    const option: OperatorDecisionOption | undefined = OPERATOR_DECISIONS[operatorChoice(text)];
-
-    if (!option) {
-      const current = await em.findOne(
-        CreditProposal,
-        { id: proposalId },
-        { populate: ['client', 'product', 'product.supplier', 'supplier'] },
-      );
-
-      if (current) {
-        this.reply(
-          outbox,
-          phone,
-          operator_proposal_detail_message(this.buildOperatorDetail(current)),
-        );
-      } else {
-        this.reply(outbox, phone, operator_invalid_proposal_index_message());
-      }
-      return;
-    }
-
-    if (option.kind === 'reject') {
-      // F17: a recusa leva motivo, e a proposta segue para o próximo banco.
-      session.setCurrentStep('OPERATOR_REJECT_REASON');
-      this.reply(outbox, phone, OPERATOR_REJECT_REASON_MESSAGE);
       return;
     }
 
     const proposal = await this.loadOperatorProposal(context, proposalId);
     if (!proposal) return;
 
-    proposal.operator = em.getReference(Operator, operatorId);
-    if (option.kind === 'approve') {
-      const step: BankStep = await this.banks.decide(em, proposal, {
-        decision: 'approve',
-        operatorId,
-        actor: `operador:${operatorId}`,
-      });
-      this.reply(outbox, phone, operator_decision_confirmed_message(option.label));
-      for (const message of step.messages) this.reply(outbox, message.phone, message.text);
-    } else {
-      proposal.status = ProposalStatus.create(proposal.status)
-        .transitionTo(ProposalStatusEnum.PENDING_INFO)
-        .toString();
-      proposal.updatedAt = new Date();
-      em.persist(
-        ProposalEvent.create({
-          proposal,
-          type: PROPOSAL_EVENT_TYPES.OPERATOR_DECISION,
-          payload: { operatorId, decision: option.label },
-        }),
-      );
-      this.reply(outbox, phone, operator_decision_confirmed_message(option.label));
+    const choice: string = operatorChoice(text);
+    const option: OperatorStageOption | undefined = operatorStageOptions(proposal.status).find(
+      (item) => item.key === choice,
+    );
+    if (!option) {
+      this.reply(outbox, phone, this.operatorStageMenu(proposal));
+      return;
     }
+
+    if (choice === OPERATOR_REJECT_KEY) {
+      // F17: a recusa leva motivo, e a proposta segue para o próximo banco.
+      session.setCurrentStep('OPERATOR_REJECT_REASON');
+      this.reply(outbox, phone, OPERATOR_REJECT_REASON_MESSAGE);
+      return;
+    }
+
+    const stage = OPERATOR_STAGES.find((item) => item.key === choice);
+    if (!stage) return;
+    if (stage.status === ProposalStatusEnum.PENDING_INFO) {
+      session.setCurrentStep('OPERATOR_DOCUMENTS');
+      this.reply(outbox, phone, OPERATOR_DOCUMENTS_MESSAGE);
+      return;
+    }
+    if (stage.status === ProposalStatusEnum.APPROVED) {
+      session.setCurrentStep('OPERATOR_APPROVED_AMOUNT');
+      this.reply(outbox, phone, OPERATOR_APPROVED_AMOUNT_MESSAGE);
+      return;
+    }
+    await this.applyOperatorStage(context, proposal, stage.status, stage.label, {});
+  }
+
+  /** F16: lista de documentos pendentes digitada pelo operador. */
+  private async handleOperatorDocuments(context: FlowContext): Promise<void> {
+    const { session, phone, text, outbox } = context;
+    const proposalId: string | undefined = session.getTempDataKey<string>(
+      TEMP.activeOperatorProposalId,
+    );
+    if (!session.operatorId || !proposalId) {
+      session.reset();
+      this.reply(outbox, phone, INVALID_SESSION_MESSAGE);
+      return;
+    }
+    const documents: string = text.trim();
+    if (documents.length < 3) {
+      this.reply(outbox, phone, OPERATOR_DOCUMENTS_MESSAGE);
+      return;
+    }
+    const proposal = await this.loadOperatorProposal(context, proposalId);
+    if (!proposal) return;
+    await this.applyOperatorStage(
+      context,
+      proposal,
+      ProposalStatusEnum.PENDING_INFO,
+      'Documentos pendentes',
+      { documents },
+    );
+  }
+
+  /** F16: valor aprovado digitado pelo operador. */
+  private async handleOperatorApprovedAmount(context: FlowContext): Promise<void> {
+    const { session, phone, text, outbox } = context;
+    const proposalId: string | undefined = session.getTempDataKey<string>(
+      TEMP.activeOperatorProposalId,
+    );
+    if (!session.operatorId || !proposalId) {
+      session.reset();
+      this.reply(outbox, phone, INVALID_SESSION_MESSAGE);
+      return;
+    }
+    const amount = parseMoneyInput(text);
+    if (!amount || Number(amount.toString()) <= 0) {
+      this.reply(outbox, phone, OPERATOR_INVALID_AMOUNT_MESSAGE);
+      return;
+    }
+    const proposal = await this.loadOperatorProposal(context, proposalId);
+    if (!proposal) return;
+    await this.applyOperatorStage(context, proposal, ProposalStatusEnum.APPROVED, 'Aprovada', {
+      approvedAmount: amount.toString(),
+    });
+  }
+
+  /** Registra a etapa, avisa parceiro e cliente e volta ao menu do operador. */
+  private async applyOperatorStage(
+    context: FlowContext,
+    proposal: CreditProposal,
+    target: ProposalStatusEnum,
+    label: string,
+    input: StageInput,
+  ): Promise<void> {
+    const { em, session, phone, outbox } = context;
+    const operatorId: string = session.operatorId as string;
+    proposal.operator = em.getReference(Operator, operatorId);
+    const step: BankStep = await this.banks.advance(em, proposal, target, {
+      ...input,
+      operatorId,
+      actor: `operador:${operatorId}`,
+    });
+    this.reply(outbox, phone, operator_stage_confirmed_message(label, step.messages.length > 0));
+    for (const message of step.messages) this.reply(outbox, message.phone, message.text);
 
     session.clearTempDataKey(TEMP.activeOperatorProposalId);
     session.setCurrentStep('OPERATOR_SELECT');
+    // Grava antes de montar o menu: a lista vem do banco e já deve refletir a etapa.
+    await em.flush();
     await this.sendOperatorMenu(context);
   }
 
@@ -1255,6 +1340,8 @@ export class BotFlowService {
 
     session.clearTempDataKey(TEMP.activeOperatorProposalId);
     session.setCurrentStep('OPERATOR_SELECT');
+    // Grava antes de montar o menu: a lista vem do banco e já deve refletir a etapa.
+    await em.flush();
     await this.sendOperatorMenu(context);
   }
 
@@ -1268,7 +1355,7 @@ export class BotFlowService {
       CreditProposal,
       {
         id: proposalId,
-        status: { $in: [ProposalStatusEnum.AWAITING_OPERATOR, ProposalStatusEnum.PENDING_INFO] },
+        status: { $in: [...OPERATOR_OPEN_STATUSES] },
       },
       { populate: [...BANK_ROUTING_POPULATE] },
     );
@@ -1307,8 +1394,14 @@ export class BotFlowService {
     const proposals: CreditProposal[] = await em.find(
       CreditProposal,
       {
-        status: ProposalStatusEnum.AWAITING_OPERATOR,
-        $or: [{ operator: operatorId }, { operator: null, supplier: operator.supplier.id }],
+        $or: [
+          { operator: operatorId, status: { $in: [...OPERATOR_OPEN_STATUSES] } },
+          {
+            operator: null,
+            supplier: operator.supplier.id,
+            status: ProposalStatusEnum.AWAITING_OPERATOR,
+          },
+        ],
       },
       { populate: ['client'], limit: 20, orderBy: { createdAt: 'ASC' } },
     );
@@ -1322,6 +1415,7 @@ export class BotFlowService {
       index: index + 1,
       clientName: proposal.client.name,
       value: toBrl(proposal.getRequestedAmount().toString()),
+      stage: OPERATOR_STATUS_LABELS[proposal.status],
     }));
 
     this.reply(outbox, phone, operator_menu_message(options));

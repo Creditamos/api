@@ -454,10 +454,15 @@ suite('operators (Postgres)', () => {
       areaCode: '21',
     });
 
-    expect(sent).toHaveLength(1);
-    expect(sent[0].phone).toBe('5521977776666');
-    expect(sent[0].text).toContain('Você recebeu a proposta #');
-    expect(sent[0].text).not.toContain('pré-aprovada');
+    // F16: o cliente recebe "autorizou"; o operador, o aviso da proposta.
+    const toOperator = sent.filter((m) => m.phone === '5521977776666');
+    expect(toOperator).toHaveLength(1);
+    expect(toOperator[0].text).toContain('Você recebeu a proposta #');
+    expect(toOperator[0].text).not.toContain('pré-aprovada');
+    const toClient = sent.filter((m) => m.phone === '5521955554444');
+    expect(toClient.map((m) => m.text)).toEqual([
+      expect.stringContaining('Recebemos sua autorização'),
+    ]);
   });
 
   it('F27: without any operator the proposal waits unassigned, and nobody is messaged', async () => {
@@ -478,6 +483,7 @@ suite('operators (Postgres)', () => {
       type: 'OPERATOR_ASSIGNED',
     });
     expect(assigned.payload).toMatchObject({ operatorId: null, reason: 'unassigned' });
-    expect(sent).toHaveLength(0);
+    // Nenhum operador avisado: só o cliente recebe "autorizou" (F16).
+    expect(sent.map((m) => m.phone)).toEqual(['5521955554444']);
   });
 });

@@ -227,6 +227,8 @@ export interface OperatorMenuOption {
   index: number;
   clientName: string;
   value: string;
+  /** F16: etapa atual, quando já saiu de "aguardando operador". */
+  stage?: string;
 }
 
 export function operator_authenticated_message(name: string): string {
@@ -244,7 +246,8 @@ export function operator_menu_message(options: OperatorMenuOption[]): string {
   }
 
   const lines: string[] = options.map(
-    (option) => `${option.index} - ${option.clientName} - ${option.value}`,
+    (option) =>
+      `${option.index} - ${option.clientName} - ${option.value}${option.stage ? ` (${option.stage})` : ''}`,
   );
 
   return (
@@ -258,24 +261,11 @@ export function operator_invalid_proposal_index_message(): string {
   return 'Número inválido. Digite um dos números listados acima (ou "0" para encerrar).';
 }
 
-export function operator_proposal_detail_message(detail: string): string {
-  return (
-    detail +
-    '\n\nDigite a sua decisão:\n' +
-    '```\n1 - Aprovado\n2 - Negado\n3 - Pendente\n```\n' +
-    'Ou digite "0" para voltar ao menu.'
-  );
-}
-
 export function operator_proposal_unavailable_message(): string {
   return (
     'Esta proposta não está mais disponível (pode ter sido decidida por outro operador). ' +
     'Confira o menu abaixo.'
   );
-}
-
-export function operator_decision_confirmed_message(decision: string): string {
-  return `Decisão registrada: ${decision}.`;
 }
 
 /** F17: motivo da recusa do banco (a lista curta da F17). */
@@ -320,28 +310,135 @@ export function operator_new_proposal_message(input: {
   );
 }
 
-export function proposal_client_approved_message(clientName: string, value: string): string {
-  return (
-    `Olá, ${clientName}! Boa notícia: a sua solicitação de crédito no valor de ${value} ` +
-    'foi aprovada. Em breve a equipe da Creditamos entra em contato para finalizar a contratação.'
-  );
+// ── F16: avisos de cada etapa da análise ─────────────────────────────────────
+// Nunca mostram o nome do banco (F01) nem o motivo de uma recusa (D10).
+
+export type ProposalStage =
+  | 'CLIENT_AUTHORIZED'
+  | 'CLIENT_DECLINED'
+  | 'IN_REVIEW'
+  | 'PENDING_DOCUMENTS'
+  | 'APPROVED'
+  | 'CONTRACT_SENT'
+  | 'CREDIT_RELEASED'
+  | 'NOT_APPROVED'
+  | 'CANCELLED';
+
+export interface StageMessageVars {
+  /** Primeiro nome do cliente (PF) ou do sócio (PJ). */
+  cliente: string;
+  /** Primeiro nome do parceiro que indicou. */
+  parceiro: string;
+  /** Ex.: #0006. */
+  codigo: string;
+  /** Linha de produto: CDC, Refinanciamento… */
+  produto: string;
+  valor: string;
+  valorAprovado: string;
+  documentos: string;
 }
 
-export function proposal_client_rejected_message(clientName: string, value: string): string {
-  return (
-    `Olá, ${clientName}. A sua solicitação de crédito no valor de ${value} não foi aprovada ` +
-    'nesta etapa. Você pode tentar novamente em uma nova oportunidade com um dos nossos parceiros.'
-  );
+type StageText = (v: StageMessageVars) => string;
+
+export const STAGE_MESSAGES: Record<ProposalStage, { partner: StageText; client: StageText }> = {
+  CLIENT_AUTHORIZED: {
+    partner: (v) =>
+      `Olá, ${v.parceiro}! O cliente ${v.cliente} autorizou a indicação ${v.codigo} (${v.produto}, ${v.valor}). ` +
+      'A proposta já está em análise, e vamos te avisar por aqui a cada etapa.',
+    client: (v) =>
+      `Olá, ${v.cliente}! Recebemos sua autorização para a solicitação ${v.codigo} (${v.produto}, ${v.valor}). ` +
+      'Agora vamos buscar a melhor condição para você e avisaremos por aqui a cada etapa.',
+  },
+  CLIENT_DECLINED: {
+    partner: (v) =>
+      `Olá, ${v.parceiro}. O cliente ${v.cliente} não autorizou a indicação ${v.codigo}, e ela foi encerrada. ` +
+      'Se for engano, fale com a gente por aqui.',
+    client: (v) =>
+      `Tudo certo, ${v.cliente}. A solicitação ${v.codigo} foi cancelada, e nenhum dado seu será consultado.`,
+  },
+  IN_REVIEW: {
+    partner: (v) =>
+      `${v.parceiro}, a indicação ${v.codigo} do cliente ${v.cliente} está em análise.`,
+    client: (v) =>
+      `${v.cliente}, sua solicitação ${v.codigo} está em análise. ` +
+      'Um especialista da Creditamos pode entrar em contato com você nos próximos dias.',
+  },
+  PENDING_DOCUMENTS: {
+    partner: (v) =>
+      `${v.parceiro}, a indicação ${v.codigo} do cliente ${v.cliente} está aguardando estes documentos: ` +
+      `${v.documentos}. Se puder, ajude o cliente a enviar.`,
+    client: (v) =>
+      `${v.cliente}, para continuar sua solicitação ${v.codigo}, precisamos destes documentos: ${v.documentos}. ` +
+      'O especialista que cuida da sua solicitação vai te orientar sobre o envio.',
+  },
+  APPROVED: {
+    partner: (v) =>
+      `Boa notícia, ${v.parceiro}! A indicação ${v.codigo} do cliente ${v.cliente} foi aprovada no valor de ${v.valorAprovado}.`,
+    client: (v) =>
+      `Boa notícia, ${v.cliente}! Sua solicitação ${v.codigo} foi aprovada no valor de ${v.valorAprovado}. ` +
+      'O especialista vai falar com você sobre os próximos passos do contrato.',
+  },
+  CONTRACT_SENT: {
+    partner: (v) =>
+      `${v.parceiro}, o contrato da indicação ${v.codigo} (${v.cliente}) foi enviado para assinatura.`,
+    client: (v) =>
+      `${v.cliente}, o contrato da sua solicitação ${v.codigo} foi enviado. ` +
+      'Siga as orientações do especialista para conferir e assinar.',
+  },
+  CREDIT_RELEASED: {
+    partner: (v) =>
+      `${v.parceiro}, o crédito da indicação ${v.codigo} (${v.cliente}) foi liberado. Obrigado pela indicação!`,
+    client: (v) =>
+      `${v.cliente}, o crédito da sua solicitação ${v.codigo} foi liberado! Obrigado por confiar na Creditamos.`,
+  },
+  NOT_APPROVED: {
+    partner: (v) =>
+      `${v.parceiro}, infelizmente a indicação ${v.codigo} do cliente ${v.cliente} não foi aprovada desta vez.`,
+    client: (v) =>
+      `${v.cliente}, infelizmente não conseguimos aprovar sua solicitação ${v.codigo} neste momento. ` +
+      'Se sua situação mudar, fale com o parceiro que te indicou para tentarmos de novo.',
+  },
+  CANCELLED: {
+    partner: (v) => `${v.parceiro}, a indicação ${v.codigo} do cliente ${v.cliente} foi cancelada.`,
+    client: (v) =>
+      `${v.cliente}, sua solicitação ${v.codigo} foi cancelada. ` +
+      'Se tiver dúvidas, fale com o parceiro que te indicou.',
+  },
+};
+
+// ── F16: menu de etapas do operador ──────────────────────────────────────────
+
+export interface OperatorStageOption {
+  key: string;
+  label: string;
 }
 
-export function proposal_partner_outcome_message(
-  partnerName: string,
-  clientName: string,
-  value: string,
-  decisionLabel: string,
+export function operator_stage_menu_message(
+  detail: string,
+  options: OperatorStageOption[],
 ): string {
+  const lines: string = options.map((option) => `${option.key} - ${option.label}`).join('\n');
   return (
-    `Olá, ${partnerName}! O resultado da sua solicitação para ${clientName} no valor de ` +
-    `${value} é: ${decisionLabel}.`
+    `${detail}\n\nRegistre a etapa:\n` +
+    '```\n' +
+    lines +
+    '\n```\n' +
+    'Ou digite "0" para voltar ao menu.'
   );
+}
+
+export const OPERATOR_DOCUMENTS_MESSAGE: string =
+  'Quais documentos estão pendentes? Digite a lista em uma mensagem (ex.: comprovante de renda, CNH).\n' +
+  'Ou digite "0" para voltar ao menu.';
+
+export const OPERATOR_APPROVED_AMOUNT_MESSAGE: string =
+  'Qual o valor aprovado? Digite só o valor (ex.: 45.000,00).\nOu digite "0" para voltar ao menu.';
+
+export const OPERATOR_INVALID_AMOUNT_MESSAGE: string =
+  'Valor inválido. Digite o valor aprovado, ex.: 45.000,00. Ou "0" para voltar ao menu.';
+
+export function operator_stage_confirmed_message(label: string, notified: boolean): string {
+  return notified
+    ? `Etapa registrada: ${label}. Os avisos foram enviados por aqui.`
+    : `Etapa registrada: ${label}.`;
 }

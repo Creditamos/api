@@ -132,6 +132,7 @@ export class ProposalsController {
       decision: body.decision,
       reason: body.reason,
       note: body.note,
+      approvedAmount: body.approved_amount,
       actor: actorOf(request),
     });
     return { outcome };
@@ -175,6 +176,7 @@ export class ProposalsController {
       id,
       updateStatusDto.status,
       actorOf(request),
+      { approvedAmount: updateStatusDto.approved_amount, documents: updateStatusDto.documents },
     );
     if (!proposal) {
       throw new HttpException('Proposal not found', HttpStatus.NOT_FOUND);

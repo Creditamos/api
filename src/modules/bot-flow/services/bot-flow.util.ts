@@ -284,3 +284,16 @@ export function parseBirthDate(input: string, today: Date = new Date()): BirthDa
   const pad = (value: number): string => String(value).padStart(2, '0');
   return { ok: true, value: `${year}-${pad(month)}-${pad(day)}` };
 }
+
+/**
+ * F28: nome provisório da empresa quando a Receita não respondeu. O operador
+ * confirma a razão social depois.
+ */
+export function pendingCompanyName(cnpj: string): string {
+  const digits: string = cnpj.replace(/\D/g, '');
+  const formatted: string =
+    digits.length === 14
+      ? digits.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')
+      : digits;
+  return `Razão social a confirmar (CNPJ ${formatted})`;
+}

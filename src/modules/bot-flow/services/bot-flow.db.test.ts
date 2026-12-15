@@ -25,6 +25,7 @@ import { Supplier } from '../../suppliers/supplier.entity';
 import type { WhatsappProvider } from '../../whatsapp/providers/whatsapp.provider';
 import { BotSession } from '../entities/bot-session.entity';
 import { BotFlowService } from './bot-flow.service';
+import type { CnpjLookupResult, CnpjLookupService } from './cnpj-lookup.service';
 
 const DB: string | undefined = process.env.BOT_FLOW_TEST_DB;
 const suite = DB ? describe : describe.skip;
@@ -64,6 +65,8 @@ export interface Harness {
   bot: BotFlowService;
   phones: string[];
   documents: string[];
+  /** Resposta da Receita falsa por CNPJ (padrão: fora do ar). */
+  receita: Map<string, CnpjLookupResult>;
 }
 
 export const harness = {} as Harness;
@@ -84,7 +87,12 @@ suite('bot flow (Postgres)', () => {
         harness.sent.push({ phone, text });
       },
     } as unknown as WhatsappProvider;
-    harness.bot = new BotFlowService(harness.orm.em.fork(), whatsapp);
+    harness.receita = new Map();
+    const cnpjLookup = {
+      lookup: async (cnpj: string): Promise<CnpjLookupResult> =>
+        harness.receita.get(cnpj) ?? { status: 'unavailable' },
+    } as unknown as CnpjLookupService;
+    harness.bot = new BotFlowService(harness.orm.em.fork(), whatsapp, cnpjLookup);
   });
 
   beforeEach(() => {
@@ -358,6 +366,120 @@ suite('bot flow (Postgres)', () => {
           [clientCpf],
         );
       expect(rows[0]?.birth_date).toBe('1980-03-05');
+    });
+  });
+
+  describe('F28: corporate track', () => {
+    /** CNPJ válido a partir de 12 dígitos. */
+    function cnpj(base: string): string {
+      const digits: number[] = base.split('').map(Number);
+      for (const weights of [
+        [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2],
+        [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2],
+      ]) {
+        const sum: number = weights.reduce((acc, w, i) => acc + w * digits[i], 0);
+        const rest: number = sum % 11;
+        digits.push(rest < 2 ? 0 : 11 - rest);
+      }
+      return digits.join('');
+    }
+
+    async function toCnpjStep(phone: string): Promise<void> {
+      await createPartner('Parceira PJ', phone);
+      await startIndication(phone);
+      await say(phone, '1'); // CDC
+      const replies: string[] = await say(phone, '2'); // Pessoa Jurídica
+      expect(replies[0]).toBe('Digite o CNPJ da empresa.');
+    }
+
+    async function finishCorporate(phone: string, clientPhone: string): Promise<void> {
+      expect((await say(phone, 'João Sócio da Silva'))[0]).toBe(
+        'Digite o CPF do sócio ou administrador.',
+      );
+      expect((await say(phone, cpf(`5${unique().slice(-7)}5`)))[0]).toBe(
+        'Digite a data de nascimento do sócio ou administrador (dd/mm/aaaa).',
+      );
+      expect((await say(phone, '99/99/1990'))[0]).toContain('Data inválida');
+      expect((await say(phone, '10/10/1975'))[0]).toContain('sócio ou administrador, com DDD');
+      await say(phone, clientPhone);
+      await say(phone, 'socio@example.com');
+      await say(phone, '1');
+      await say(phone, 'BRA2E19');
+      await say(phone, '200000');
+      expect((await say(phone, '50000'))[0]).toContain('Obrigado pela indicação');
+    }
+
+    async function savedCompany(
+      document: string,
+    ): Promise<{ name: string; birth: string } | undefined> {
+      const rows: { name: string; birth: string }[] = await harness.orm.em
+        .getConnection()
+        .execute(
+          "SELECT c.name, to_char(p.responsible_birth_date, 'YYYY-MM-DD') AS birth FROM clients c JOIN credit_proposals p ON p.client_id = c.id WHERE c.document_number = ?",
+          [document],
+        );
+      return rows[0];
+    }
+
+    it('shows the company name from the CNPJ and asks the partner to confirm', async () => {
+      const phone: string = newPhone();
+      const document: string = cnpj(`4${unique()}0001`);
+      harness.documents.push(document);
+      harness.receita.set(document, { status: 'found', name: 'TRANSPORTES TESTE LTDA' });
+      await toCnpjStep(phone);
+
+      const confirm: string[] = await say(phone, document);
+      expect(confirm[0]).toContain('É a empresa *TRANSPORTES TESTE LTDA*?');
+      expect(confirm[0]).not.toContain('Razão Social');
+
+      expect((await say(phone, 'talvez'))[0]).toContain('Digite 1 se for essa empresa');
+      expect((await say(phone, '1'))[0]).toContain('sócio ou administrador');
+
+      await finishCorporate(phone, newPhone());
+      expect(await savedCompany(document)).toEqual({
+        name: 'TRANSPORTES TESTE LTDA',
+        birth: '1975-10-10',
+      });
+    });
+
+    it('asks the CNPJ again when the partner says it is not the company', async () => {
+      const phone: string = newPhone();
+      const document: string = cnpj(`3${unique()}0001`);
+      harness.receita.set(document, { status: 'found', name: 'OUTRA EMPRESA LTDA' });
+      await toCnpjStep(phone);
+      await say(phone, document);
+
+      const replies: string[] = await say(phone, '2');
+
+      expect(replies[0]).toBe('Tudo bem. Digite o CNPJ da empresa.');
+      expect(await step(phone)).toBe('AWAITING_CLIENT_CNPJ');
+    });
+
+    it('asks again when the CNPJ does not exist at Receita', async () => {
+      const phone: string = newPhone();
+      const document: string = cnpj(`2${unique()}0001`);
+      harness.receita.set(document, { status: 'not-found' });
+      await toCnpjStep(phone);
+
+      const replies: string[] = await say(phone, document);
+
+      expect(replies[0]).toContain('Não encontramos esse CNPJ na Receita Federal');
+      expect(await step(phone)).toBe('AWAITING_CLIENT_CNPJ');
+    });
+
+    it('goes on without the name when Receita is down, leaving it to the operator', async () => {
+      const phone: string = newPhone();
+      const document: string = cnpj(`1${unique()}0001`);
+      harness.documents.push(document);
+      await toCnpjStep(phone);
+
+      const replies: string[] = await say(phone, document);
+      expect(replies[0]).toContain('Não consegui consultar a Receita Federal agora');
+      expect(replies[0]).toContain('sócio ou administrador');
+
+      await finishCorporate(phone, newPhone());
+      const saved = await savedCompany(document);
+      expect(saved?.name).toStartWith('Razão social a confirmar (CNPJ ');
     });
   });
 });

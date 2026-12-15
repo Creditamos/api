@@ -36,7 +36,12 @@ import {
   BIRTH_DATE_UNDERAGE_MESSAGE,
   birth_date_prompt,
   CLIENT_CNPJ_PROMPT,
+  CNPJ_LOOKUP_UNAVAILABLE_MESSAGE,
+  CNPJ_NOT_FOUND_MESSAGE,
+  COMPANY_CONFIRMATION_INVALID_MESSAGE,
+  company_confirmation_message,
   confirmation_message,
+  cpf_prompt,
   DOWN_PAYMENT_INVALID_MESSAGE,
   DOWN_PAYMENT_PROMPT,
   INDICATION_CANCELLED_MESSAGE,
@@ -63,13 +68,11 @@ import {
   product_menu_invalid_message,
   product_menu_message,
   proposal_created_message,
-  RESPONSIBLE_CPF_PROMPT,
-  RESPONSIBLE_EMAIL_PROMPT,
   RESPONSIBLE_NAME_PROMPT,
-  RESPONSIBLE_PHONE_PROMPT,
+  responsible_email_prompt,
+  responsible_phone_prompt,
   TERM_ACCEPTANCE_INVALID_MESSAGE,
   TERM_ACCEPTANCE_PROMPT,
-  TRADE_NAME_PROMPT,
 } from '../messages/bot-messages';
 import {
   type BirthDateResult,
@@ -82,9 +85,11 @@ import {
   parseMoneyInput,
   parsePersonType,
   parsePlate,
+  pendingCompanyName,
   pickProductLine,
   toBrl,
 } from './bot-flow.util';
+import { type CnpjLookupResult, CnpjLookupService } from './cnpj-lookup.service';
 import { buildProposalOutcomeNotifications } from './proposal-outcome.notifier';
 
 const SESSION_TTL_MS: number = 30 * 60 * 1000;
@@ -160,6 +165,7 @@ export class BotFlowService {
   public constructor(
     private readonly em: EntityManager,
     private readonly whatsappProvider: WhatsappProvider,
+    private readonly cnpjLookup: CnpjLookupService,
   ) {}
 
   public async handleMessage(phone: string, text: string): Promise<void> {
@@ -243,6 +249,8 @@ export class BotFlowService {
         return this.handleTradeName(context);
       case 'AWAITING_CLIENT_CNPJ':
         return this.handleClientCnpj(context);
+      case 'AWAITING_COMPANY_CONFIRMATION':
+        return this.handleCompanyConfirmation(context);
       case 'AWAITING_RESPONSIBLE_NAME':
         return this.handleResponsibleName(context);
       case 'AWAITING_RESPONSIBLE_CPF':
@@ -451,8 +459,9 @@ export class BotFlowService {
       return;
     }
 
-    session.setCurrentStep('AWAITING_TRADE_NAME');
-    this.reply(outbox, phone, TRADE_NAME_PROMPT);
+    // F28: a razão social não é perguntada, vem do CNPJ.
+    session.setCurrentStep('AWAITING_CLIENT_CNPJ');
+    this.reply(outbox, phone, CLIENT_CNPJ_PROMPT);
   }
 
   private async handleName(context: FlowContext): Promise<void> {
@@ -466,23 +475,16 @@ export class BotFlowService {
 
     session.setTempData('clientName', name);
     session.setCurrentStep('AWAITING_RESPONSIBLE_CPF');
-    this.reply(outbox, phone, RESPONSIBLE_CPF_PROMPT);
+    this.reply(outbox, phone, cpf_prompt(false));
   }
 
+  /** Sessões antigas paradas na razão social seguem pelo CNPJ (F28). */
   private async handleTradeName(context: FlowContext): Promise<void> {
-    const { session, phone, text, outbox } = context;
-    const name: string = text.trim();
-
-    if (name.length < MIN_NAME_LENGTH) {
-      this.reply(outbox, phone, TRADE_NAME_PROMPT);
-      return;
-    }
-
-    session.setTempData('clientName', name);
-    session.setCurrentStep('AWAITING_CLIENT_CNPJ');
-    this.reply(outbox, phone, CLIENT_CNPJ_PROMPT);
+    context.session.setCurrentStep('AWAITING_CLIENT_CNPJ');
+    this.reply(context.outbox, context.phone, CLIENT_CNPJ_PROMPT);
   }
 
+  /** F28: CNPJ consultado na Receita; a razão social vem de lá e o parceiro confirma. */
   private async handleClientCnpj(context: FlowContext): Promise<void> {
     const { session, phone, text, outbox } = context;
 
@@ -499,9 +501,46 @@ export class BotFlowService {
       return;
     }
 
-    session.setTempData('clientDocument', document.value);
-    session.setCurrentStep('AWAITING_RESPONSIBLE_NAME');
-    this.reply(outbox, phone, RESPONSIBLE_NAME_PROMPT);
+    const result: CnpjLookupResult = await this.cnpjLookup.lookup(document.value);
+
+    if (result.status === 'not-found') {
+      this.reply(outbox, phone, CNPJ_NOT_FOUND_MESSAGE);
+      return;
+    }
+
+    session.setTempData(TEMP.clientDocument, document.value);
+
+    if (result.status === 'unavailable') {
+      session.clearTempDataKey(TEMP.clientName);
+      session.setCurrentStep('AWAITING_RESPONSIBLE_NAME');
+      this.reply(outbox, phone, `${CNPJ_LOOKUP_UNAVAILABLE_MESSAGE}\n\n${RESPONSIBLE_NAME_PROMPT}`);
+      return;
+    }
+
+    session.setTempData(TEMP.clientName, result.name);
+    session.setCurrentStep('AWAITING_COMPANY_CONFIRMATION');
+    this.reply(outbox, phone, company_confirmation_message(result.name));
+  }
+
+  private async handleCompanyConfirmation(context: FlowContext): Promise<void> {
+    const { session, phone, text, outbox } = context;
+    const answer: string = text.trim().toLowerCase();
+
+    if (answer === '1' || answer === 'sim' || answer === 's') {
+      session.setCurrentStep('AWAITING_RESPONSIBLE_NAME');
+      this.reply(outbox, phone, RESPONSIBLE_NAME_PROMPT);
+      return;
+    }
+
+    if (answer === '2' || answer === 'nao' || answer === 'não' || answer === 'n') {
+      session.clearTempDataKey(TEMP.clientName);
+      session.clearTempDataKey(TEMP.clientDocument);
+      session.setCurrentStep('AWAITING_CLIENT_CNPJ');
+      this.reply(outbox, phone, `Tudo bem. ${CLIENT_CNPJ_PROMPT}`);
+      return;
+    }
+
+    this.reply(outbox, phone, COMPANY_CONFIRMATION_INVALID_MESSAGE);
   }
 
   private async handleResponsibleName(context: FlowContext): Promise<void> {
@@ -515,7 +554,7 @@ export class BotFlowService {
 
     session.setTempData('responsibleName', name);
     session.setCurrentStep('AWAITING_RESPONSIBLE_CPF');
-    this.reply(outbox, phone, RESPONSIBLE_CPF_PROMPT);
+    this.reply(outbox, phone, cpf_prompt(true));
   }
 
   private async handleResponsibleCpf(context: FlowContext): Promise<void> {
@@ -555,7 +594,7 @@ export class BotFlowService {
 
     session.setTempData(TEMP.birthDate, result.value);
     session.setCurrentStep('AWAITING_RESPONSIBLE_PHONE');
-    this.reply(outbox, phone, RESPONSIBLE_PHONE_PROMPT);
+    this.reply(outbox, phone, responsible_phone_prompt(this.isCorporateIndication(session)));
   }
 
   private isCorporateIndication(session: BotSession): boolean {
@@ -569,13 +608,13 @@ export class BotFlowService {
     try {
       responsiblePhone = Phone.create(text);
     } catch {
-      this.reply(outbox, phone, RESPONSIBLE_PHONE_PROMPT);
+      this.reply(outbox, phone, responsible_phone_prompt(this.isCorporateIndication(session)));
       return;
     }
 
     session.setTempData('responsiblePhone', responsiblePhone.value);
     session.setCurrentStep('AWAITING_RESPONSIBLE_EMAIL');
-    this.reply(outbox, phone, RESPONSIBLE_EMAIL_PROMPT);
+    this.reply(outbox, phone, responsible_email_prompt(this.isCorporateIndication(session)));
   }
 
   private async handleResponsibleEmail(context: FlowContext): Promise<void> {
@@ -585,7 +624,7 @@ export class BotFlowService {
     try {
       email = Email.create(text);
     } catch {
-      this.reply(outbox, phone, RESPONSIBLE_EMAIL_PROMPT);
+      this.reply(outbox, phone, responsible_email_prompt(this.isCorporateIndication(session)));
       return;
     }
 
@@ -710,7 +749,7 @@ export class BotFlowService {
     const productType: ProductType | undefined = session.getTempDataKey<ProductType>(
       TEMP.productType,
     );
-    const clientName: string | undefined = session.getTempDataKey<string>(TEMP.clientName);
+    const storedClientName: string | undefined = session.getTempDataKey<string>(TEMP.clientName);
     const responsibleName: string | undefined = session.getTempDataKey<string>(
       TEMP.responsibleName,
     );
@@ -728,6 +767,12 @@ export class BotFlowService {
     const downPayment: string | undefined = session.getTempDataKey<string>(TEMP.downPayment);
 
     const partnerDocument: string | undefined = session.documentNumber;
+
+    const clientName: string | undefined =
+      storedClientName ??
+      (personType === 'CORPORATE' && session.getTempDataKey<string>(TEMP.clientDocument)
+        ? pendingCompanyName(session.getTempDataKey<string>(TEMP.clientDocument) ?? '')
+        : undefined);
 
     if (
       !personType ||
@@ -827,6 +872,7 @@ export class BotFlowService {
       responsibleCpf,
       responsiblePhone,
       responsibleEmail,
+      responsibleBirthDate: personType === 'CORPORATE' ? birthDate : undefined,
       acceptanceToken,
       partnerAcceptedAt: new Date(),
     });

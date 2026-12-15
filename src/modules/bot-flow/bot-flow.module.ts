@@ -9,6 +9,7 @@ import { ConsultationLog } from '../whatsapp/entities/consultation-log.entity';
 import { WhatsappProvider } from '../whatsapp/providers/whatsapp.provider';
 import { BotSession } from './entities/bot-session.entity';
 import { BotFlowService } from './services/bot-flow.service';
+import { CnpjLookupService } from './services/cnpj-lookup.service';
 
 /**
  * Isolated state-machine module for the WhatsApp conversational flow.
@@ -31,7 +32,12 @@ import { BotFlowService } from './services/bot-flow.service';
       ConsultationLog,
     ]),
   ],
-  providers: [BotFlowService, WhatsappProvider],
+  providers: [
+    BotFlowService,
+    WhatsappProvider,
+    // Fábrica: o construtor tem parâmetros opcionais (fetch e URL) só para os testes.
+    { provide: CnpjLookupService, useFactory: () => new CnpjLookupService() },
+  ],
   exports: [BotFlowService, WhatsappProvider],
 })
 export class BotFlowModule {}

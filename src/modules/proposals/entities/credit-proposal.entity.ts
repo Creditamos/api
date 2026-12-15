@@ -31,6 +31,7 @@ interface CreditProposalProps {
   downPayment?: Money;
   responsibleName?: string;
   responsibleCpf?: string;
+  responsibleBirthDate?: string;
   responsiblePhone?: string;
   responsibleEmail?: string;
   acceptanceToken?: string;
@@ -95,6 +96,10 @@ export class CreditProposal {
   @Property({ type: 'string', length: 11, nullable: true })
   public responsibleCpf?: string;
 
+  /** F28: data de nascimento (AAAA-MM-DD) do sócio ou administrador, na indicação de PJ. */
+  @Property({ type: 'date', nullable: true })
+  public responsibleBirthDate?: string;
+
   @Property({ type: 'string', length: 20, nullable: true })
   public responsiblePhone?: string;
 
@@ -142,6 +147,7 @@ export class CreditProposal {
     proposal.downPayment = props.downPayment?.toString();
     proposal.responsibleName = props.responsibleName;
     proposal.responsibleCpf = props.responsibleCpf;
+    proposal.responsibleBirthDate = props.responsibleBirthDate;
     proposal.responsiblePhone = props.responsiblePhone;
     proposal.responsibleEmail = props.responsibleEmail;
     proposal.acceptanceToken = props.acceptanceToken;

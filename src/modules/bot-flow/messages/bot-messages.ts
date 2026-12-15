@@ -72,15 +72,33 @@ export const PERSON_TYPE_PROMPT: string =
   'Agora me diga o tipo do cliente que vamos atender:\n' +
   '```\n1 - Pessoa Física\n2 - Pessoa Jurídica\n```\n';
 
-export const NAME_PROMPT: string = 'Perfeito. Agora Digite o Nome Completo do Cliente';
+export const NAME_PROMPT: string = 'Perfeito. Agora digite o nome completo do cliente.';
 
-export const TRADE_NAME_PROMPT: string = 'Perfeito. Agora Digite a Razão Social';
+export const CLIENT_CNPJ_PROMPT: string = 'Digite o CNPJ da empresa.';
 
-export const CLIENT_CNPJ_PROMPT: string = 'Ok, Agora Digite o CNPJ.';
+export const CNPJ_NOT_FOUND_MESSAGE: string =
+  'Não encontramos esse CNPJ na Receita Federal. Confira e digite de novo, ou "0" para cancelar.';
 
-export const RESPONSIBLE_NAME_PROMPT: string = 'Perfeito. Agora Digite o Nome Completo do Cliente';
+export const CNPJ_LOOKUP_UNAVAILABLE_MESSAGE: string =
+  'Não consegui consultar a Receita Federal agora. Vamos seguir, e a razão social é confirmada ' +
+  'depois pela nossa equipe.';
 
-export const RESPONSIBLE_CPF_PROMPT: string = 'Digite o CPF do Cliente';
+/** F28: a razão social vem da Receita e o parceiro confirma. */
+export function company_confirmation_message(name: string): string {
+  return `É a empresa *${name}*?\n\`\`\`\n1 - Sim\n2 - Não\n\`\`\`\n`;
+}
+
+export const COMPANY_CONFIRMATION_INVALID_MESSAGE: string =
+  'Não entendi. Digite 1 se for essa empresa ou 2 para digitar outro CNPJ.';
+
+export const RESPONSIBLE_NAME_PROMPT: string =
+  'Agora digite o nome completo do sócio ou administrador da empresa. ' +
+  'Precisa ser quem responde pela empresa.';
+
+/** CPF do cliente (PF) ou do sócio ou administrador (PJ, F28). */
+export function cpf_prompt(corporate: boolean): string {
+  return corporate ? 'Digite o CPF do sócio ou administrador.' : 'Digite o CPF do cliente.';
+}
 
 /** F12/F28: data de nascimento do cliente (PF) ou do sócio ou administrador (PJ). */
 export function birth_date_prompt(corporate: boolean): string {
@@ -95,9 +113,16 @@ export const BIRTH_DATE_INVALID_MESSAGE: string =
 export const BIRTH_DATE_UNDERAGE_MESSAGE: string =
   'A pessoa precisa ter 18 anos ou mais. Confira a data e digite de novo (dd/mm/aaaa).';
 
-export const RESPONSIBLE_PHONE_PROMPT: string = 'Digite o telefone (whatsapp) do cliente, com DDD.';
+/** Telefone para onde vai o link de autorização: do cliente (PF) ou do sócio (PJ, F28). */
+export function responsible_phone_prompt(corporate: boolean): string {
+  return corporate
+    ? 'Digite o telefone (WhatsApp) do sócio ou administrador, com DDD. É para onde vai o link de autorização.'
+    : 'Digite o telefone (WhatsApp) do cliente, com DDD. É para onde vai o link de autorização.';
+}
 
-export const RESPONSIBLE_EMAIL_PROMPT: string = 'Digite o email do cliente.';
+export function responsible_email_prompt(corporate: boolean): string {
+  return corporate ? 'Digite o e-mail do sócio ou administrador.' : 'Digite o e-mail do cliente.';
+}
 
 export const ASSET_TYPE_PROMPT: string =
   'Qual o tipo do bem?\n' +

@@ -16,7 +16,7 @@ import { Scope } from '../../../common/decorators/scope.decorator';
 // P43: import de valor — com `import type` o ValidationPipe descarta todos os campos.
 import { CreateOperatorDto, UpdateOperatorDto } from '../dto/operator.dto';
 import type { OperatorResponse } from '../dto/operator-response.dto';
-import { OperatorsService } from '../services/operators.service';
+import { OperatorsService, type SupplierCoverage } from '../services/operators.service';
 
 @AdminAuth()
 @Controller('operators')
@@ -25,9 +25,19 @@ export class OperatorsController {
 
   @Get()
   @Scope('operators:read', 'proposals:read')
-  public findAll(@Query('active') active?: string): Promise<OperatorResponse[]> {
+  public findAll(
+    @Query('active') active?: string,
+    @Query('product_id', new ParseUUIDPipe({ optional: true })) productId?: string,
+  ): Promise<OperatorResponse[]> {
     const parsed: boolean | undefined = active === undefined ? undefined : active === 'true';
-    return this.operatorsService.findAll(parsed);
+    return this.operatorsService.findAll({ active: parsed, productId });
+  }
+
+  /** F06: DDDs sem operador por banco e produto, e bancos sem operador padrão. */
+  @Get('coverage')
+  @Scope('operators:read')
+  public coverage(): Promise<SupplierCoverage[]> {
+    return this.operatorsService.coverage();
   }
 
   @Get(':id')

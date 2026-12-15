@@ -7,6 +7,18 @@ export interface OperatorSupplierRef {
   name: string;
 }
 
+export interface OperatorProductRef {
+  id: string;
+  code: string;
+  name: string;
+}
+
+/** F05 e F06: produtos e DDDs do operador. */
+export interface OperatorLinks {
+  products: OperatorProductRef[];
+  areaCodes: string[];
+}
+
 export interface OperatorResponse {
   id: string;
   supplier: OperatorSupplierRef | null;
@@ -19,6 +31,9 @@ export interface OperatorResponse {
   email: string | null;
   region: string | null;
   isActive: boolean;
+  isDefault: boolean;
+  products: OperatorProductRef[];
+  areaCodes: string[];
   createdAt: string;
 }
 
@@ -29,7 +44,10 @@ export function toOperatorSupplierRef(
   return { id: supplier.id, code: supplier.code, name: supplier.name };
 }
 
-export function toOperatorResponse(operator: Operator): OperatorResponse {
+export function toOperatorResponse(
+  operator: Operator,
+  links: OperatorLinks = { products: [], areaCodes: [] },
+): OperatorResponse {
   return {
     id: operator.id,
     supplier: toOperatorSupplierRef(operator.supplier),
@@ -42,10 +60,16 @@ export function toOperatorResponse(operator: Operator): OperatorResponse {
     email: operator.email ?? null,
     region: operator.region ?? null,
     isActive: operator.isActive,
+    isDefault: operator.isDefault,
+    products: links.products,
+    areaCodes: links.areaCodes,
     createdAt: operator.createdAt.toISOString(),
   };
 }
 
-export function toOperatorResponseList(operators: Operator[]): OperatorResponse[] {
-  return operators.map(toOperatorResponse);
+export function toOperatorResponseList(
+  operators: Operator[],
+  links: Map<string, OperatorLinks> = new Map(),
+): OperatorResponse[] {
+  return operators.map((operator) => toOperatorResponse(operator, links.get(operator.id)));
 }

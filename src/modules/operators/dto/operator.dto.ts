@@ -1,8 +1,12 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  ArrayMaxSize,
+  ArrayUnique,
+  IsArray,
   IsBoolean,
   IsDateString,
   IsEmail,
+  IsIn,
   IsOptional,
   IsString,
   IsUUID,
@@ -11,6 +15,7 @@ import {
   MaxLength,
   MinLength,
 } from 'class-validator';
+import { ALL_AREA_CODES } from '../../../common/utils/area-codes';
 
 export class CreateOperatorDto {
   @ApiProperty({ format: 'uuid' })
@@ -62,6 +67,30 @@ export class CreateOperatorDto {
   @IsString()
   @MaxLength(80)
   public region?: string;
+
+  /** F05: produtos do banco do operador que ele atende. */
+  @ApiPropertyOptional({ type: [String], format: 'uuid' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  @ArrayUnique()
+  @IsUUID('all', { each: true })
+  public product_ids?: string[];
+
+  /** F06: DDDs que o operador atende. */
+  @ApiPropertyOptional({ type: [String], example: ['11', '19'] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(ALL_AREA_CODES.length)
+  @ArrayUnique()
+  @IsIn(ALL_AREA_CODES, { each: true, message: 'DDD inexistente' })
+  public area_codes?: string[];
+
+  /** D01: operador padrão do banco (só um por banco). */
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  public is_default?: boolean;
 }
 
 export class UpdateOperatorDto {
@@ -121,4 +150,27 @@ export class UpdateOperatorDto {
   @IsOptional()
   @IsBoolean()
   public is_active?: boolean;
+  /** F05: produtos do banco do operador que ele atende. */
+  @ApiPropertyOptional({ type: [String], format: 'uuid' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  @ArrayUnique()
+  @IsUUID('all', { each: true })
+  public product_ids?: string[];
+
+  /** F06: DDDs que o operador atende. */
+  @ApiPropertyOptional({ type: [String], example: ['11', '19'] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(ALL_AREA_CODES.length)
+  @ArrayUnique()
+  @IsIn(ALL_AREA_CODES, { each: true, message: 'DDD inexistente' })
+  public area_codes?: string[];
+
+  /** D01: operador padrão do banco (só um por banco). */
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  public is_default?: boolean;
 }

@@ -50,6 +50,14 @@ export class Operator {
   @Property({ type: 'boolean', default: true })
   public isActive: boolean = true;
 
+  /** D01: recebe as propostas dos DDDs que nenhum operador do banco atende. */
+  @Property({ type: 'boolean', default: false })
+  public isDefault: boolean = false;
+
+  /** F07 (D02): última vez que recebeu uma proposta, para o rodízio no empate. */
+  @Property({ type: 'timestamptz', nullable: true })
+  public lastAssignedAt?: Date;
+
   @Property({ type: 'timestamptz', defaultRaw: 'CURRENT_TIMESTAMP' })
   public createdAt: Date = new Date();
 

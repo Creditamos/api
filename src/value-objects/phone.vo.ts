@@ -85,6 +85,22 @@ export class Phone {
     return digits.replace(/^0+/, '');
   }
 
+  /**
+   * DDD + os últimos 8 dígitos de um número nacional (10 ou 11 dígitos), para
+   * comparar o celular com e sem o 9 da frente. Outros tamanhos: `null`.
+   */
+  public static lineKey(input: string): string | null {
+    const canonical: string = Phone.canonical(input);
+    if (canonical.length === 11 && canonical[2] !== '9') return null;
+    if (canonical.length !== 10 && canonical.length !== 11) return null;
+    return canonical.slice(0, 2) + canonical.slice(-8);
+  }
+
+  /** Os últimos 8 dígitos, para buscar no banco candidatos ao mesmo número. */
+  public static lastEight(input: string): string {
+    return Phone.canonical(input).slice(-8);
+  }
+
   public static matches(a: string | undefined | null, b: string | undefined | null): boolean {
     if (!a || !b) {
       return false;
@@ -98,6 +114,12 @@ export class Phone {
     }
 
     if (canonicalA === canonicalB) {
+      return true;
+    }
+
+    // O WhatsApp às vezes entrega o celular sem o 9 da frente (F11).
+    const lineA: string | null = Phone.lineKey(canonicalA);
+    if (lineA !== null && lineA === Phone.lineKey(canonicalB)) {
       return true;
     }
 

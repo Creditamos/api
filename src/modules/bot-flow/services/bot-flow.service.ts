@@ -33,11 +33,9 @@ import {
   aceite_message,
   CLIENT_CNPJ_PROMPT,
   confirmation_message,
-  DOCUMENT_NOT_FOUND_MESSAGE,
   DOWN_PAYMENT_INVALID_MESSAGE,
   DOWN_PAYMENT_PROMPT,
-  INVALID_DOCUMENT_MESSAGE,
-  INVALID_LINK_MESSAGE,
+  INDICATION_CANCELLED_MESSAGE,
   INVALID_NUMBER_MESSAGE,
   INVALID_SESSION_MESSAGE,
   indication_already_registered_message,
@@ -45,7 +43,6 @@ import {
   LICENSE_PLATE_INVALID_MESSAGE,
   LICENSE_PLATE_PROMPT,
   NAME_PROMPT,
-  NOT_A_PARTNER_MESSAGE,
   type OperatorMenuOption,
   operator_authenticated_message,
   operator_decision_confirmed_message,
@@ -53,10 +50,10 @@ import {
   operator_menu_message,
   operator_proposal_detail_message,
   operator_proposal_unavailable_message,
-  PARTNER_NOT_FOUND_MESSAGE,
   PERSON_TYPE_PROMPT,
+  PHONE_NOT_REGISTERED_MESSAGE,
   PRODUCT_TYPE_PROMPT,
-  partner_authenticated_message,
+  partner_greeting_message,
   person_type_invalid_message,
   product_type_invalid_message,
   proposal_created_message,
@@ -67,7 +64,6 @@ import {
   TERM_ACCEPTANCE_INVALID_MESSAGE,
   TERM_ACCEPTANCE_PROMPT,
   TRADE_NAME_PROMPT,
-  WELCOME_MESSAGE,
 } from '../messages/bot-messages';
 import {
   isSkipPlate,
@@ -133,8 +129,8 @@ interface FlowContext {
 /**
  * State-machine driven conversation flow.
  *
- * O canal WhatsApp é exclusivo para Parceiros Autorizados. O parceiro se
- * vincula por email, CPF ou CNPJ e, em seguida, preenche um formulário
+ * O canal WhatsApp é exclusivo para Parceiros Autorizados. O parceiro é
+ * reconhecido pelo telefone de onde manda a mensagem (F11) e, em seguida, preenche um formulário
  * completo da solicitação de crédito: produto, tipo de cliente (PF/PJ), nome/razão
  * social, responsável (CPF, telefone e email), tipo do bem, placa,
  * valor total e valor da entrada. Ao confirmar, o fluxo cria o lead
@@ -192,7 +188,7 @@ export class BotFlowService {
             }
 
             session.reset();
-            this.reply(outbox, canonicalPhone, WELCOME_MESSAGE);
+            this.reply(outbox, canonicalPhone, INDICATION_CANCELLED_MESSAGE);
             return;
           }
 
@@ -221,9 +217,8 @@ export class BotFlowService {
 
     switch (step) {
       case 'IDLE':
-        return this.handleIdle(context);
       case 'AWAITING_LINK':
-        return this.handleLinkInput(context);
+        return this.handleGreeting(context);
       case 'AWAITING_TERM_ACCEPTANCE':
         return this.handleTermAcceptance(context);
       case 'AWAITING_PRODUCT':
@@ -261,79 +256,30 @@ export class BotFlowService {
       default:
         this.logger.warn(`Unknown step ${String(step)}, resetting session`);
         context.session.reset();
-        this.reply(context.outbox, context.phone, WELCOME_MESSAGE);
+        return this.handleGreeting(context);
         return;
     }
   }
 
-  private async handleIdle(context: FlowContext): Promise<void> {
-    const { session, phone, outbox } = context;
-    session.setCurrentStep('AWAITING_LINK');
-    this.reply(outbox, phone, WELCOME_MESSAGE);
-  }
+  /**
+   * F11: o parceiro manda qualquer mensagem e é reconhecido pelo telefone de
+   * onde ela veio, sem digitar e-mail ou documento. O operador regional entra
+   * do mesmo jeito, pelo telefone do cadastro dele.
+   */
+  private async handleGreeting(context: FlowContext): Promise<void> {
+    const { em, session, phone, outbox } = context;
 
-  private async handleLinkInput(context: FlowContext): Promise<void> {
-    const { em, session, phone, text, outbox } = context;
-
-    let client: Client | null = null;
-    let operator: Operator | null = null;
-
-    if (text.includes('@')) {
-      let email: Email;
-      try {
-        email = Email.create(text);
-      } catch {
-        await this.logConsultation(em, phone, undefined, 'INVALID');
-        this.reply(outbox, phone, INVALID_LINK_MESSAGE);
-        return;
-      }
-
-      client = await em.findOne(
-        Client,
-        { email: email.value, isActive: true },
-        { populate: ['headquarters', 'class', 'subclass'] },
-      );
-
-      if (!client) {
-        operator = await em.findOne(Operator, {
-          email: email.value,
-          isActive: true,
-        });
-      }
-    } else {
-      let document: Document;
-      try {
-        document = Document.create(text);
-      } catch {
-        await this.logConsultation(em, phone, undefined, 'INVALID');
-        this.reply(outbox, phone, INVALID_DOCUMENT_MESSAGE);
-        return;
-      }
-
-      operator = document.isCpf()
-        ? await em.findOne(Operator, {
-            cpf: document.value,
-            isActive: true,
-          })
-        : null;
-
-      if (!operator) {
-        client = await em.findOne(
-          Client,
-          { documentNumber: document.value, isActive: true },
-          { populate: ['headquarters', 'class', 'subclass'] },
-        );
-      }
+    const partner: Client | null = await this.findPartnerByPhone(em, phone);
+    if (partner) {
+      await this.logConsultation(em, phone, partner.documentNumber, 'GRANTED');
+      session.setDocumentNumber(partner.documentNumber);
+      this.reply(outbox, phone, partner_greeting_message(partner.name, partner.personType));
+      await this.startPartnerTerm(context, partner);
+      return;
     }
 
+    const operator: Operator | null = await this.findOperatorByPhone(em, phone);
     if (operator) {
-      if (!operator.phone || !Phone.matches(phone, operator.phone)) {
-        this.logger.warn(`Ownership mismatch for operator ${operator.cpf}`);
-        await this.logConsultation(em, phone, operator.cpf, 'DENIED');
-        this.reply(outbox, phone, DOCUMENT_NOT_FOUND_MESSAGE);
-        return;
-      }
-
       await this.logConsultation(em, phone, operator.cpf, 'GRANTED');
       session.setOperatorId(operator.id);
       session.setDocumentNumber(operator.cpf);
@@ -343,34 +289,57 @@ export class BotFlowService {
       return;
     }
 
-    if (!client) {
-      await this.logConsultation(em, phone, undefined, 'NOT_FOUND');
-      this.reply(outbox, phone, PARTNER_NOT_FOUND_MESSAGE);
-      return;
-    }
+    await this.logConsultation(em, phone, undefined, 'NOT_FOUND');
+    session.reset();
+    this.reply(outbox, phone, PHONE_NOT_REGISTERED_MESSAGE);
+  }
 
-    if (!Phone.matches(phone, client.phone)) {
-      this.logger.warn(`Ownership mismatch for link ${client.documentNumber}`);
-      await this.logConsultation(em, phone, client.documentNumber, 'DENIED');
-      this.reply(outbox, phone, DOCUMENT_NOT_FOUND_MESSAGE);
-      return;
-    }
+  /** Começo da indicação, logo depois da saudação: o termo do parceiro. */
+  private async startPartnerTerm(context: FlowContext, _partner: Client): Promise<void> {
+    context.session.setCurrentStep('AWAITING_TERM_ACCEPTANCE');
+    this.reply(context.outbox, context.phone, TERM_ACCEPTANCE_PROMPT);
+  }
 
-    if (!this.isPartner(client)) {
-      await this.logConsultation(em, phone, client.documentNumber, 'GRANTED');
-      this.reply(outbox, phone, NOT_A_PARTNER_MESSAGE);
-      return;
-    }
-
-    await this.logConsultation(em, phone, client.documentNumber, 'GRANTED');
-
-    session.setDocumentNumber(client.documentNumber);
-    session.setCurrentStep('AWAITING_TERM_ACCEPTANCE');
-    this.reply(
-      outbox,
-      phone,
-      partner_authenticated_message(client.name) + '\n\n' + TERM_ACCEPTANCE_PROMPT,
+  /**
+   * Parceiro ativo com este telefone. A busca usa os últimos 8 dígitos e a
+   * comparação final aceita o celular com e sem o 9 (Phone.matches).
+   */
+  private async findPartnerByPhone(em: EntityManager, phone: string): Promise<Client | null> {
+    const ids: string[] = await this.idsByPhone(em, 'clients', phone);
+    if (ids.length === 0) return null;
+    const candidates: Client[] = await em.find(
+      Client,
+      { id: { $in: ids }, isActive: true },
+      { populate: ['class', 'subclass'], orderBy: { createdAt: 'ASC' } },
     );
+    return (
+      candidates.find(
+        (client: Client) => this.isPartner(client) && Phone.matches(phone, client.phone),
+      ) ?? null
+    );
+  }
+
+  private async findOperatorByPhone(em: EntityManager, phone: string): Promise<Operator | null> {
+    const ids: string[] = await this.idsByPhone(em, 'operators', phone);
+    if (ids.length === 0) return null;
+    const candidates: Operator[] = await em.find(Operator, { id: { $in: ids }, isActive: true });
+    return candidates.find((operator: Operator) => Phone.matches(phone, operator.phone)) ?? null;
+  }
+
+  private async idsByPhone(
+    em: EntityManager,
+    table: 'clients' | 'operators',
+    phone: string,
+  ): Promise<string[]> {
+    const lastEight: string = Phone.lastEight(phone);
+    if (lastEight.length < 8) return [];
+    const rows: { id: string }[] = await em
+      .getConnection()
+      .execute(
+        `SELECT id FROM ${table} WHERE right(regexp_replace(coalesce(phone, ''), '\\D', '', 'g'), 8) = ?`,
+        [lastEight],
+      );
+    return rows.map((row) => row.id);
   }
 
   private async handleTermAcceptance(context: FlowContext): Promise<void> {

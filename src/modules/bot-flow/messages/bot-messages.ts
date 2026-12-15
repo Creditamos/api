@@ -1,37 +1,41 @@
 export const PRIVACY_POLICY_URL: string =
   process.env.PRIVACY_POLICY_URL ?? 'https://creditamos.com.br/privacidade';
 
-export const WELCOME_MESSAGE: string =
-  'Olá! Este é o canal exclusivo da Creditamos para Parceiros Autorizados.\n\n' +
-  'Para começar a registrar uma solicitação de crédito para um cliente, ' +
-  'digite seu email, CPF ou CNPJ para vincular seu atendimento ao seu cadastro interno. ' +
-  `Ao continuar, você concorda com o uso dos seus dados conforme nossa política de privacidade: ${PRIVACY_POLICY_URL}`;
+export const PHONE_NOT_REGISTERED_MESSAGE: string =
+  'Olá! Não encontramos este número no cadastro de parceiros da Creditamos.\n\n' +
+  'Chame a gente pelo WhatsApp que está no seu cadastro de parceiro. Se ainda não é parceiro, ' +
+  'fale com nosso time em creditamos.com.br.';
 
-export const INVALID_LINK_MESSAGE: string =
-  'Não consegui identificar o email, CPF ou CNPJ enviado. Confira e tente novamente, ' +
-  'ou digite "0" para recomeçar.';
+export const INDICATION_CANCELLED_MESSAGE: string =
+  'Indicação cancelada. Quando quiser começar outra, é só mandar um oi.';
 
-export const INVALID_DOCUMENT_MESSAGE: string =
-  'O documento enviado é inválido. Envie um email, CPF ou CNPJ válido, ou digite 0 para recomeçar.';
+/** Bom dia, boa tarde ou boa noite pela hora de Brasília. */
+export function greetingForHour(date: Date = new Date()): string {
+  const hour: number = Number(
+    new Intl.DateTimeFormat('pt-BR', {
+      hour: 'numeric',
+      hourCycle: 'h23',
+      timeZone: 'America/Sao_Paulo',
+    }).format(date),
+  );
+  if (hour >= 5 && hour < 12) return 'Bom dia';
+  if (hour >= 12 && hour < 18) return 'Boa tarde';
+  return 'Boa noite';
+}
 
-export const DOCUMENT_NOT_FOUND_MESSAGE: string =
-  'Não encontramos nenhum cadastro para o email, CPF ou CNPJ enviado nesta linha. ' +
-  'Confira o número (deve ser o email ou documento vinculado ao seu cadastro de parceiro) ' +
-  'e tente novamente, ou digite "0" para recomeçar.';
-
-export const PARTNER_NOT_FOUND_MESSAGE: string =
-  'Não encontramos seu cadastro como Parceiro Autorizado para o email, CPF ou CNPJ enviado. ' +
-  'Fale com nosso time em creditamos.com.br/parceiros para se tornar um parceiro, ' +
-  'ou digite "0" para recomeçar.';
-
-export const NOT_A_PARTNER_MESSAGE: string =
-  'O documento informado pertence a um cadastro que não é Parceiro Autorizado. ' +
-  'Este canal é exclusivo para parceiros. Fale com nosso time em creditamos.com.br/parceiros ' +
-  'para se tornar um parceiro.';
+/** F11: "Bom dia, Leonardo, tudo bem?" (pessoa física pelo primeiro nome). */
+export function partner_greeting_message(
+  name: string,
+  personType: string,
+  date: Date = new Date(),
+): string {
+  const display: string =
+    personType === 'INDIVIDUAL' ? (name.trim().split(/\s+/)[0] ?? name) : name.trim();
+  return `${greetingForHour(date)}, ${display}, tudo bem?`;
+}
 
 export const INVALID_SESSION_MESSAGE: string =
-  'Sua sessão expirou ou está inválida. Envie seu email, CPF ou CNPJ para se identificar como ' +
-  'Parceiro Autorizado.';
+  'Sua sessão expirou. Para começar de novo, é só mandar um oi.';
 
 export const RATE_LIMIT_MESSAGE: string =
   'Você enviou muitas mensagens em pouco tempo. Tente novamente em um minuto.';
@@ -86,13 +90,6 @@ export const DOWN_PAYMENT_INVALID_MESSAGE: string =
 
 export const INVALID_NUMBER_MESSAGE: string =
   'Não consegui entender o valor. Digite apenas números. Ex.: 250000,00';
-
-export function partner_authenticated_message(name: string): string {
-  return (
-    `Olá, ${name}! Você está autenticado como Parceiro Autorizado.\n\n` +
-    'Vamos registrar a solicitação de crédito do seu cliente.'
-  );
-}
 
 export function product_type_invalid_message(): string {
   return 'Não entendi. Digite 1 para CDC: Financiamento ou 2 para CDC: Refinanciamento, ou "0" para recomeçar.';

@@ -78,3 +78,24 @@ describe('Phone.create', () => {
     expect(() => Phone.create('55119988877669')).toThrow(InvalidPhoneException);
   });
 });
+
+describe('Phone.matches without the leading 9 (F11)', () => {
+  it('matches a mobile with and without the 9', () => {
+    expect(Phone.matches('551198887766', '5511998887766')).toBe(true);
+    expect(Phone.matches('(11) 9888-7766', '11998887766')).toBe(true);
+  });
+
+  it('does not match a different DDD', () => {
+    expect(Phone.matches('552198887766', '5511998887766')).toBe(false);
+  });
+
+  it('does not match a different number', () => {
+    expect(Phone.matches('551198887765', '5511998887766')).toBe(false);
+  });
+
+  it('gives the same line key with and without the 9', () => {
+    expect(Phone.lineKey('5511998887766')).toBe('1198887766');
+    expect(Phone.lineKey('551198887766')).toBe('1198887766');
+    expect(Phone.lineKey('123')).toBeNull();
+  });
+});

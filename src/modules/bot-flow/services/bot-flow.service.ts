@@ -32,6 +32,9 @@ import {
   AMOUNT_PROMPT,
   ASSET_TYPE_PROMPT,
   aceite_message,
+  BIRTH_DATE_INVALID_MESSAGE,
+  BIRTH_DATE_UNDERAGE_MESSAGE,
+  birth_date_prompt,
   CLIENT_CNPJ_PROMPT,
   confirmation_message,
   DOWN_PAYMENT_INVALID_MESSAGE,
@@ -69,11 +72,13 @@ import {
   TRADE_NAME_PROMPT,
 } from '../messages/bot-messages';
 import {
+  type BirthDateResult,
   type BotProductLine,
   botLinesFor,
   isSkipPlate,
   type ProductType,
   parseAssetType,
+  parseBirthDate,
   parseMoneyInput,
   parsePersonType,
   parsePlate,
@@ -108,6 +113,7 @@ const TEMP = {
   clientDocument: 'clientDocument',
   responsibleName: 'responsibleName',
   responsibleCpf: 'responsibleCpf',
+  birthDate: 'birthDate',
   responsiblePhone: 'responsiblePhone',
   responsibleEmail: 'responsibleEmail',
   assetType: 'assetType',
@@ -241,6 +247,8 @@ export class BotFlowService {
         return this.handleResponsibleName(context);
       case 'AWAITING_RESPONSIBLE_CPF':
         return this.handleResponsibleCpf(context);
+      case 'AWAITING_BIRTH_DATE':
+        return this.handleBirthDate(context);
       case 'AWAITING_RESPONSIBLE_PHONE':
         return this.handleResponsiblePhone(context);
       case 'AWAITING_RESPONSIBLE_EMAIL':
@@ -527,8 +535,31 @@ export class BotFlowService {
     }
 
     session.setTempData('responsibleCpf', document.value);
+    session.setCurrentStep('AWAITING_BIRTH_DATE');
+    this.reply(outbox, phone, birth_date_prompt(this.isCorporateIndication(session)));
+  }
+
+  /** F12/F28: data real e de maior de idade; obriga o parceiro a conhecer o indicado. */
+  private async handleBirthDate(context: FlowContext): Promise<void> {
+    const { session, phone, text, outbox } = context;
+
+    const result: BirthDateResult = parseBirthDate(text);
+    if (!result.ok) {
+      this.reply(
+        outbox,
+        phone,
+        result.reason === 'underage' ? BIRTH_DATE_UNDERAGE_MESSAGE : BIRTH_DATE_INVALID_MESSAGE,
+      );
+      return;
+    }
+
+    session.setTempData(TEMP.birthDate, result.value);
     session.setCurrentStep('AWAITING_RESPONSIBLE_PHONE');
     this.reply(outbox, phone, RESPONSIBLE_PHONE_PROMPT);
+  }
+
+  private isCorporateIndication(session: BotSession): boolean {
+    return session.getTempDataKey<ClientPersonType>(TEMP.personType) === 'CORPORATE';
   }
 
   private async handleResponsiblePhone(context: FlowContext): Promise<void> {
@@ -690,6 +721,7 @@ export class BotFlowService {
     const responsibleEmail: string | undefined = session.getTempDataKey<string>(
       TEMP.responsibleEmail,
     );
+    const birthDate: string | undefined = session.getTempDataKey<string>(TEMP.birthDate);
     const assetType: string | undefined = session.getTempDataKey<string>(TEMP.assetType);
     const licensePlate: string | undefined = session.getTempDataKey<string>(TEMP.licensePlate);
     const amount: string | undefined = session.getTempDataKey<string>(TEMP.amount);
@@ -771,6 +803,7 @@ export class BotFlowService {
       name: clientName,
       phone: responsiblePhone,
       email: responsibleEmail,
+      birthDate: personType === 'INDIVIDUAL' ? birthDate : undefined,
     });
     indicatedClient.masterAgent = partner;
 

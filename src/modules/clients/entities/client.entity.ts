@@ -21,6 +21,7 @@ interface ClientProps {
   subgroup?: ClientSubgroup;
   phone?: string;
   email?: string;
+  birthDate?: string;
   bankCode?: string;
   agency?: string;
   account?: string;
@@ -84,6 +85,10 @@ export class Client {
   @Property({ type: 'string', length: 255, nullable: true })
   public email?: string;
 
+  /** F12: data de nascimento (AAAA-MM-DD), pedida pelo bot na indicação. */
+  @Property({ type: 'date', nullable: true })
+  public birthDate?: string;
+
   @Property({ type: 'string', length: 10, nullable: true })
   public bankCode?: string;
 
@@ -133,6 +138,7 @@ export class Client {
     client.subgroup = props.subgroup;
     client.phone = props.phone;
     client.email = props.email;
+    client.birthDate = props.birthDate;
     client.bankCode = props.bankCode;
     client.agency = props.agency;
     client.account = props.account;

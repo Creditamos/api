@@ -82,6 +82,19 @@ export const RESPONSIBLE_NAME_PROMPT: string = 'Perfeito. Agora Digite o Nome Co
 
 export const RESPONSIBLE_CPF_PROMPT: string = 'Digite o CPF do Cliente';
 
+/** F12/F28: data de nascimento do cliente (PF) ou do sócio ou administrador (PJ). */
+export function birth_date_prompt(corporate: boolean): string {
+  return corporate
+    ? 'Digite a data de nascimento do sócio ou administrador (dd/mm/aaaa).'
+    : 'Digite a data de nascimento do cliente (dd/mm/aaaa).';
+}
+
+export const BIRTH_DATE_INVALID_MESSAGE: string =
+  'Data inválida. Digite a data de nascimento no formato dd/mm/aaaa, ex.: 05/03/1980.';
+
+export const BIRTH_DATE_UNDERAGE_MESSAGE: string =
+  'A pessoa precisa ter 18 anos ou mais. Confira a data e digite de novo (dd/mm/aaaa).';
+
 export const RESPONSIBLE_PHONE_PROMPT: string = 'Digite o telefone (whatsapp) do cliente, com DDD.';
 
 export const RESPONSIBLE_EMAIL_PROMPT: string = 'Digite o email do cliente.';

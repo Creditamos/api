@@ -242,3 +242,45 @@ export function pickProductLine(
   const byName: ProductType | null = parseProductType(trimmed);
   return byName && options.includes(byName) ? byName : null;
 }
+
+export type BirthDateResult =
+  | { ok: true; value: string }
+  | { ok: false; reason: 'invalid' | 'underage' };
+
+const MIN_AGE: number = 18;
+const MAX_AGE: number = 120;
+
+/**
+ * F12/F28: data de nascimento digitada no WhatsApp (dd/mm/aaaa, com /, - ou .,
+ * ou só os 8 dígitos). Precisa ser uma data real e de quem tem 18 anos ou mais.
+ * Devolve AAAA-MM-DD.
+ */
+export function parseBirthDate(input: string, today: Date = new Date()): BirthDateResult {
+  const match: RegExpExecArray | null =
+    /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(input.trim()) ??
+    /^(\d{2})(\d{2})(\d{4})$/.exec(input.trim());
+  if (!match) return { ok: false, reason: 'invalid' };
+
+  const day: number = Number(match[1]);
+  const month: number = Number(match[2]);
+  const year: number = Number(match[3]);
+  const date: Date = new Date(Date.UTC(year, month - 1, day));
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    return { ok: false, reason: 'invalid' };
+  }
+
+  const nowYear: number = today.getUTCFullYear();
+  const birthdayPassed: boolean =
+    today.getUTCMonth() > month - 1 ||
+    (today.getUTCMonth() === month - 1 && today.getUTCDate() >= day);
+  const age: number = nowYear - year - (birthdayPassed ? 0 : 1);
+  if (age < 0 || age > MAX_AGE) return { ok: false, reason: 'invalid' };
+  if (age < MIN_AGE) return { ok: false, reason: 'underage' };
+
+  const pad = (value: number): string => String(value).padStart(2, '0');
+  return { ok: true, value: `${year}-${pad(month)}-${pad(day)}` };
+}

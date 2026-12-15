@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'bun:test';
-import { botLinesFor, parseAssetType, parseProductType, pickProductLine } from './bot-flow.util';
+import {
+  botLinesFor,
+  parseAssetType,
+  parseBirthDate,
+  parseProductType,
+  pickProductLine,
+} from './bot-flow.util';
 
 describe('parseProductType', () => {
   it('accepts digits 1 and 2 with or without leading zero', () => {
@@ -90,5 +96,29 @@ describe('pickProductLine (F23)', () => {
 
   it('keeps the bot order and drops lines it cannot handle', () => {
     expect(botLinesFor(['1.7', '1.3', '1.1']).map((line) => line.code)).toEqual(['1.1', '1.7']);
+  });
+});
+
+describe('parseBirthDate (F12)', () => {
+  const today = new Date(Date.UTC(2026, 11, 15));
+
+  it('accepts dd/mm/aaaa, other separators and only digits', () => {
+    expect(parseBirthDate('05/03/1980', today)).toEqual({ ok: true, value: '1980-03-05' });
+    expect(parseBirthDate('5-3-1980', today)).toEqual({ ok: true, value: '1980-03-05' });
+    expect(parseBirthDate('05.03.1980', today)).toEqual({ ok: true, value: '1980-03-05' });
+    expect(parseBirthDate('05031980', today)).toEqual({ ok: true, value: '1980-03-05' });
+  });
+
+  it('refuses dates that do not exist', () => {
+    expect(parseBirthDate('31/02/1980', today)).toEqual({ ok: false, reason: 'invalid' });
+    expect(parseBirthDate('29/02/1981', today)).toEqual({ ok: false, reason: 'invalid' });
+    expect(parseBirthDate('ontem', today)).toEqual({ ok: false, reason: 'invalid' });
+    expect(parseBirthDate('01/01/1800', today)).toEqual({ ok: false, reason: 'invalid' });
+    expect(parseBirthDate('01/01/2030', today)).toEqual({ ok: false, reason: 'invalid' });
+  });
+
+  it('refuses anyone under 18, counting the birthday', () => {
+    expect(parseBirthDate('15/12/2008', today)).toEqual({ ok: true, value: '2008-12-15' });
+    expect(parseBirthDate('16/12/2008', today)).toEqual({ ok: false, reason: 'underage' });
   });
 });

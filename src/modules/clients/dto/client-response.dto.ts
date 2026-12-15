@@ -64,6 +64,8 @@ export interface ClientResponse {
   name: string;
   phone: string | null;
   email: string | null;
+  /** F12: data de nascimento (AAAA-MM-DD), quando o bot pediu. */
+  birthDate: string | null;
   bankCode: string | null;
   agency: string | null;
   account: string | null;
@@ -119,6 +121,7 @@ export function toClientResponse(client: Client): ClientResponse {
     name: client.name,
     phone: client.phone ?? null,
     email: client.email ?? null,
+    birthDate: client.birthDate ?? null,
     bankCode: client.bankCode ?? null,
     agency: client.agency ?? null,
     account: client.account ?? null,

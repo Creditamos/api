@@ -14,6 +14,7 @@ import 'reflect-metadata';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test';
 import { MikroORM } from '@mikro-orm/postgresql';
 import mikroOrmConfig from '../../../mikro-orm.config';
+import { Phone } from '../../../value-objects/phone.vo';
 import { Client } from '../../clients/entities/client.entity';
 import { ClientClass } from '../../clients/entities/client-class.entity';
 import { ClientProductLine } from '../../clients/entities/client-product-line.entity';
@@ -314,6 +315,49 @@ suite('bot flow (Postgres)', () => {
       const replies: string[] = await startIndication(phone);
 
       expect(replies.at(-1)).toContain('não está habilitado');
+    });
+  });
+
+  describe('F12: individual track with the birth date', () => {
+    it('asks the birth date after the CPF and saves it on the client', async () => {
+      const phone: string = newPhone();
+      const clientPhone: string = newPhone();
+      await createPartner('Leonardo Parceiro', phone);
+      const clientCpf: string = cpf(`6${unique().slice(-7)}4`);
+      harness.documents.push(clientCpf);
+
+      await startIndication(phone);
+      await say(phone, '1'); // CDC
+      await say(phone, '1'); // Pessoa Física
+      await say(phone, 'Maria Indicada Souza');
+      const afterCpf: string[] = await say(phone, clientCpf);
+      expect(afterCpf[0]).toBe('Digite a data de nascimento do cliente (dd/mm/aaaa).');
+
+      expect((await say(phone, '31/02/1980'))[0]).toContain('Data inválida');
+      expect((await say(phone, '01/01/2015'))[0]).toContain('18 anos ou mais');
+      expect(await step(phone)).toBe('AWAITING_BIRTH_DATE');
+
+      const afterDate: string[] = await say(phone, '05/03/1980');
+      expect(afterDate[0]).toContain('telefone');
+
+      await say(phone, clientPhone);
+      await say(phone, 'maria@example.com');
+      await say(phone, '1'); // caminhão
+      await say(phone, 'BRA2E19');
+      await say(phone, '150000');
+      const done: string[] = await say(phone, '30000');
+
+      expect(done[0]).toContain('Obrigado pela indicação');
+      const link = harness.sent.find((message) => Phone.matches(message.phone, clientPhone));
+      expect(link?.text).toContain('Leonardo Parceiro, seu parceiro aqui da Creditamos');
+
+      const rows: { birth_date: string }[] = await harness.orm.em
+        .getConnection()
+        .execute(
+          "SELECT to_char(birth_date, 'YYYY-MM-DD') AS birth_date FROM clients WHERE document_number = ?",
+          [clientCpf],
+        );
+      expect(rows[0]?.birth_date).toBe('1980-03-05');
     });
   });
 });

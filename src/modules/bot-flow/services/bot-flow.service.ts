@@ -803,7 +803,13 @@ export class BotFlowService {
     this.reply(
       outbox,
       responsiblePhone,
-      aceite_message(clientName, toBrl(requestedAmount.toString()), acceptanceUrl(acceptanceToken)),
+      aceite_message({
+        clientName,
+        partnerName: partner.name,
+        productName: product?.name,
+        value: toBrl(requestedAmount.toString()),
+        url: acceptanceUrl(acceptanceToken),
+      }),
     );
   }
 

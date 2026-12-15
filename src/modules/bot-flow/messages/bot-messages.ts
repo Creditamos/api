@@ -112,9 +112,32 @@ export function proposal_created_message(_clientName: string, _value: string): s
   return 'Obrigado pela indicação, em breve retornaremos.';
 }
 
-export function aceite_message(clientName: string, value: string, url: string): string {
-  const formattedValue = value.trim().startsWith('R$') ? value.trim() : `R$ ${value.trim()}`;
-  return `Olá ${clientName}, um parceiro autorizado da creditamos/360 Resolve, solicitou um crédito no valor de ${formattedValue} favor autorizar a pesquisa no link abaixo:\n\n${url}`;
+export interface AceiteMessageInput {
+  clientName: string;
+  /** Nome do parceiro que indicou; sem ele, a mensagem fala de "um parceiro da Creditamos". */
+  partnerName?: string | null;
+  productName?: string | null;
+  value: string;
+  url: string;
+}
+
+/**
+ * Link do aceite para o cliente (F25). Leva o nome do parceiro, o produto e o
+ * valor, e nunca o banco (F01): a autorização vale para pesquisar em vários bancos.
+ */
+export function aceite_message(input: AceiteMessageInput): string {
+  const value: string = input.value.trim();
+  const formattedValue: string = value.startsWith('R$') ? value : `R$ ${value}`;
+  const partner: string = input.partnerName?.trim()
+    ? `${input.partnerName.trim()}, seu parceiro aqui da Creditamos,`
+    : 'Um parceiro da Creditamos';
+  const product: string = input.productName?.trim() ? ` de ${input.productName.trim()}` : '';
+  return (
+    `Olá, ${input.clientName}! ${partner} fez uma indicação para você obter um crédito` +
+    `${product} no valor de ${formattedValue}.\n\n` +
+    'Para seguir, confira os dados e autorize a pesquisa no link abaixo:\n\n' +
+    input.url
+  );
 }
 
 export function indication_already_registered_message(document: string): string {

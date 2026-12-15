@@ -274,11 +274,12 @@ export class ProposalsService {
     if (data.responsible_phone && proposal.acceptanceToken) {
       await this.whatsappProvider.sendMessage(
         data.responsible_phone,
-        aceite_message(
-          data.responsible_name ?? 'Cliente',
-          toBrl(data.requested_amount.toString()),
-          acceptanceUrl(proposal.acceptanceToken),
-        ),
+        aceite_message({
+          clientName: data.responsible_name ?? 'Cliente',
+          productName: proposal.product?.name,
+          value: toBrl(data.requested_amount.toString()),
+          url: acceptanceUrl(proposal.acceptanceToken),
+        }),
       );
     }
 

@@ -63,6 +63,7 @@ const PROPOSAL_DETAIL_POPULATE = [
   'client',
   'client.masterAgent',
   'product',
+  'productSubclass',
   'supplier',
   'operator',
   'partner',
@@ -112,7 +113,7 @@ export class ProposalsService {
     const statuses = parseStatusFilter(options.status);
     // Mais nova primeiro: o Painel usa esta ordem em "Propostas recentes" (P19).
     return this.repo.find(statuses ? { status: { $in: statuses } } : {}, {
-      populate: ['client', 'product', 'supplier', 'operator'],
+      populate: ['client', 'product', 'productSubclass', 'supplier', 'operator'],
       orderBy: { createdAt: 'DESC' },
       limit: options.limit,
     });
@@ -156,7 +157,10 @@ export class ProposalsService {
   }
 
   public async findByStatus(status: string): Promise<CreditProposal[]> {
-    return this.repo.find({ status }, { populate: ['client', 'product', 'supplier', 'operator'] });
+    return this.repo.find(
+      { status },
+      { populate: ['client', 'product', 'productSubclass', 'supplier', 'operator'] },
+    );
   }
 
   public async findOne(id: string): Promise<(CreditProposal & { events: ProposalEvent[] }) | null> {
@@ -385,7 +389,11 @@ export class ProposalsService {
     return proposal;
   }
 
-  public async updateStatus(id: string, status: string): Promise<CreditProposal | null> {
+  public async updateStatus(
+    id: string,
+    status: string,
+    actor?: string,
+  ): Promise<CreditProposal | null> {
     const proposal = await this.repo.findOne(
       { id },
       { populate: ['client', 'client.masterAgent'] },
@@ -395,6 +403,12 @@ export class ProposalsService {
     const next: ProposalStatus = current.transitionTo(ProposalStatus.create(status).value);
     proposal.status = next.toString();
     proposal.updatedAt = new Date();
+    // F17: encerrada pelo status, a tentativa com o banco da vez também fecha.
+    if (next.toString() === 'APPROVED') {
+      await this.assignment.closePending(this.em, proposal, 'APPROVED', actor);
+    } else if (next.toString() === 'REJECTED' || next.toString() === 'CANCELLED') {
+      await this.assignment.closePending(this.em, proposal, 'CLOSED', actor);
+    }
     await this.em.persist(proposal).flush();
 
     // F27: devolvida para "Enviada", a proposta segue direto para o operador.

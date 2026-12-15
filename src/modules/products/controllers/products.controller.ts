@@ -18,7 +18,9 @@ import { Scope } from '../../../common/decorators/scope.decorator';
 import {
   CreateProductDto,
   type ProductClassResponse,
+  type ProductLineOrderResponse,
   type ProductResponse,
+  UpdateLineOrderDto,
   UpdateProductDto,
 } from '../dto/product.dto';
 import { ProductsService } from '../services/products.service';
@@ -39,6 +41,22 @@ export class ProductsController {
   @Scope('products:read', 'proposals:read')
   public getClasses(): Promise<ProductClassResponse[]> {
     return this.productsService.getClasses();
+  }
+
+  /** F17: ordem de preferência dos bancos por linha de produto. */
+  @Get('line-order')
+  @Scope('products:read', 'proposals:read')
+  public lineOrder(): Promise<ProductLineOrderResponse[]> {
+    return this.productsService.lineOrder();
+  }
+
+  @Put('line-order/:subclassId')
+  @Scope('products:update')
+  public updateLineOrder(
+    @Param('subclassId', ParseUUIDPipe) subclassId: string,
+    @Body() body: UpdateLineOrderDto,
+  ): Promise<ProductLineOrderResponse> {
+    return this.productsService.updateLineOrder(subclassId, body.product_ids);
   }
 
   @Get(':id')

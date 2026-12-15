@@ -92,6 +92,21 @@ export class OperatorRoutingService {
     return { operator: null, reason: 'unassigned', areaCode, candidates: 0 };
   }
 
+  /**
+   * F17: o banco tem quem atenda este cliente (operador do produto e do DDD,
+   * ou operador padrão)? Não muda nada, só consulta.
+   */
+  public async canServe(em: EntityManager, input: RoutingInput): Promise<boolean> {
+    const areaCode: string | null = areaCodeOf(input.clientPhone);
+    if (areaCode && (await this.candidates(em, input, areaCode)).length > 0) return true;
+    const fallback: number = await em.count(Operator, {
+      supplier: input.supplierId,
+      isDefault: true,
+      isActive: true,
+    });
+    return fallback > 0;
+  }
+
   private async candidates(
     em: EntityManager,
     input: RoutingInput,

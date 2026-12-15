@@ -6,6 +6,7 @@ import { Supplier } from '../../suppliers/supplier.entity';
 import type {
   CreateProductDto,
   ProductClassResponse,
+  ProductLineOrderResponse,
   ProductResponse,
   UpdateProductDto,
 } from '../dto/product.dto';
@@ -108,6 +109,8 @@ export class ProductsService {
       name: data.name.trim(),
       clientTypes: data.client_types ?? ['INDIVIDUAL', 'CORPORATE'],
     });
+    // F17: banco novo entra no fim da ordem da linha.
+    if (subclass) product.linePriority = await this.nextLinePriority(subclass.id);
 
     this.em.persist(product);
     await this.em.flush();
@@ -157,15 +160,18 @@ export class ProductsService {
       product.class = productClass;
     }
 
-    if (data.subclass_id !== undefined) {
+    if (data.subclass_id !== undefined && data.subclass_id !== (product.subclass?.id ?? null)) {
       if (data.subclass_id) {
         const subclass = await this.subclassRepo.findOne({ id: data.subclass_id });
         if (!subclass) {
           throw new BadRequestException(`Subclasse de produto não encontrada: ${data.subclass_id}`);
         }
         product.subclass = subclass;
+        // F17: mudou de linha, vai para o fim da ordem da nova linha.
+        product.linePriority = await this.nextLinePriority(subclass.id);
       } else {
         product.subclass = undefined;
+        product.linePriority = undefined;
       }
     }
 
@@ -192,6 +198,86 @@ export class ProductsService {
     return true;
   }
 
+  /** F17: as linhas de produto com os bancos na ordem de preferência. */
+  public async lineOrder(): Promise<ProductLineOrderResponse[]> {
+    const lines: ProductSubclass[] = await this.subclassRepo.find(
+      { isActive: true },
+      { populate: ['class'], orderBy: { code: 'ASC' } },
+    );
+    const products: Product[] = await this.repo.find(
+      { subclass: { $ne: null } },
+      { populate: ['supplier'], orderBy: { linePriority: 'ASC', name: 'ASC' } },
+    );
+    return lines.map((line) => ({
+      subclassId: line.id,
+      code: line.code,
+      name: line.name,
+      className: line.class?.name ?? null,
+      products: products
+        .filter((product) => product.subclass?.id === line.id)
+        .map((product) => ({
+          id: product.id,
+          code: product.code,
+          name: product.name,
+          supplier: product.supplier.name,
+          supplierId: product.supplier.id,
+          supplierActive: product.supplier.isActive,
+          clientTypes: product.clientTypes,
+          isActive: product.isActive,
+          linePriority: product.linePriority ?? null,
+        })),
+    }));
+  }
+
+  /**
+   * F17: grava a nova ordem da linha. A lista precisa ter todos os produtos da
+   * linha, cada um uma vez.
+   */
+  public async updateLineOrder(
+    subclassId: string,
+    productIds: string[],
+  ): Promise<ProductLineOrderResponse> {
+    const line: ProductSubclass | null = await this.subclassRepo.findOne({ id: subclassId });
+    if (!line) throw new BadRequestException('Linha de produto não encontrada');
+
+    const current: Product[] = await this.repo.find({ subclass: subclassId });
+    const currentIds: Set<string> = new Set(current.map((product) => product.id));
+    const unique: Set<string> = new Set(productIds);
+    if (
+      unique.size !== productIds.length ||
+      unique.size !== currentIds.size ||
+      productIds.some((id) => !currentIds.has(id))
+    ) {
+      throw new BadRequestException('Envie todos os produtos da linha, cada um uma vez.');
+    }
+
+    await this.em.transactional(async (em) => {
+      // Zera antes de numerar de novo: a posição é única dentro da linha.
+      await em.nativeUpdate(Product, { subclass: subclassId }, { linePriority: null });
+      for (const [index, id] of productIds.entries()) {
+        await em.nativeUpdate(Product, { id }, { linePriority: index + 1 });
+      }
+    });
+
+    this.em.clear();
+    const all: ProductLineOrderResponse[] = await this.lineOrder();
+    const updated: ProductLineOrderResponse | undefined = all.find(
+      (item) => item.subclassId === subclassId,
+    );
+    if (!updated) throw new BadRequestException('Linha de produto inativa');
+    return updated;
+  }
+
+  private async nextLinePriority(subclassId: string): Promise<number> {
+    const rows = await this.em
+      .getConnection()
+      .execute<{ max: number | null }[]>(
+        'select max(line_priority) as max from products where subclass_id = ?',
+        [subclassId],
+      );
+    return Number(rows[0]?.max ?? 0) + 1;
+  }
+
   private toProductResponse(product: Product): ProductResponse {
     return {
       id: product.id,
@@ -205,6 +291,7 @@ export class ProductsService {
       subclassId: product.subclass?.id ?? null,
       clientTypes: product.clientTypes,
       isActive: product.isActive,
+      linePriority: product.linePriority ?? null,
       createdAt: product.createdAt.toISOString(),
     };
   }

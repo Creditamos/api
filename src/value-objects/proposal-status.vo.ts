@@ -21,6 +21,8 @@ const VALID_TRANSITIONS: Record<ProposalStatusEnum, ProposalStatusEnum[]> = {
     ProposalStatusEnum.AWAITING_ACCEPTANCE,
   ],
   [ProposalStatusEnum.REVIEW]: [
+    // F17: recusado por um banco, volta a aguardar o operador do próximo.
+    ProposalStatusEnum.AWAITING_OPERATOR,
     ProposalStatusEnum.APPROVED,
     ProposalStatusEnum.REJECTED,
     ProposalStatusEnum.CANCELLED,

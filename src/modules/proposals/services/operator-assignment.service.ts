@@ -1,36 +1,68 @@
 import { LockMode } from '@mikro-orm/core';
 import { EntityManager } from '@mikro-orm/postgresql';
-import { Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
-import { ProposalStatus, ProposalStatusEnum } from '../../../value-objects/proposal-status.vo';
-import { operator_new_proposal_message } from '../../bot-flow/messages/bot-messages';
-import { toBrl } from '../../bot-flow/services/bot-flow.util';
 import {
-  OperatorRoutingService,
-  type RoutingResult,
-} from '../../operators/services/operator-routing.service';
+  BadRequestException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  type OnApplicationBootstrap,
+} from '@nestjs/common';
+import { ProposalStatusEnum } from '../../../value-objects/proposal-status.vo';
+import {
+  BANK_ROUTING_POPULATE,
+  type BankDecisionInput,
+  BankRoutingService,
+  type BankStep,
+  type OutgoingMessage,
+} from '../../bank-routing/bank-routing.service';
 import { WhatsappProvider } from '../../whatsapp/providers/whatsapp.provider';
 import { CreditProposal } from '../entities/credit-proposal.entity';
-import { PROPOSAL_EVENT_TYPES, ProposalEvent } from '../entities/proposal-event.entity';
+import {
+  BANK_REJECTION_REASONS,
+  ProposalBankAttempt,
+} from '../entities/proposal-bank-attempt.entity';
 
-export interface OperatorNotification {
-  phone: string;
-  text: string;
+/** F17: status em que a proposta está com (ou esperando) um banco. */
+export const BANK_ACTION_STATUSES: readonly string[] = [
+  ProposalStatusEnum.AWAITING_OPERATOR,
+  ProposalStatusEnum.PENDING_INFO,
+  ProposalStatusEnum.REVIEW,
+];
+
+export interface BankAttemptResponse {
+  id: string;
+  supplierId: string;
+  supplierName: string;
+  productId: string;
+  productName: string;
+  operatorId: string | null;
+  operatorName: string | null;
+  sentAt: string;
+  decidedAt: string | null;
+  decision: string;
+  reason: string | null;
+  reasonLabel: string | null;
+  note: string | null;
+  manual: boolean;
+  actor: string | null;
 }
+
+export type OperatorNotification = OutgoingMessage;
 
 export interface ForwardResult {
   status: string;
-  routing: RoutingResult;
-  notify?: OperatorNotification;
+  step: BankStep;
+  /** Avisos para enviar depois do commit. */
+  messages: OutgoingMessage[];
 }
 
 /** Relações que o encaminhamento usa. */
-export const FORWARD_POPULATE = ['client', 'product', 'product.supplier', 'supplier'] as const;
+export const FORWARD_POPULATE = BANK_ROUTING_POPULATE;
 
 /**
  * F27: a proposta aceita vai direto para "aguardando operador", sem
- * pré-análise simulada (D12: a análise é manual). O operador sai da regra de
- * DDD do cliente (F07) e recebe o aviso no WhatsApp. O banco é o do produto
- * escolhido na indicação, até a ordem de bancos da F17.
+ * pré-análise simulada (D12: a análise é manual). F17: o banco é o da vez na
+ * ordem da linha, e o operador desse banco sai da regra de DDD (F07).
  */
 @Injectable()
 export class OperatorAssignmentService implements OnApplicationBootstrap {
@@ -38,69 +70,17 @@ export class OperatorAssignmentService implements OnApplicationBootstrap {
 
   public constructor(
     private readonly em: EntityManager,
-    private readonly routing: OperatorRoutingService,
+    private readonly banks: BankRoutingService,
     private readonly whatsappProvider: WhatsappProvider,
   ) {}
 
   /**
-   * Move a proposta para AWAITING_OPERATOR e escolhe o operador, dentro da
-   * transação de quem chama. Não envia nada: o aviso volta em `notify`, para
-   * ser enviado depois do commit.
+   * Envia a proposta ao primeiro banco, dentro da transação de quem chama. Não
+   * envia mensagens: elas voltam em `messages`, para depois do commit.
    */
   public async forward(em: EntityManager, proposal: CreditProposal): Promise<ForwardResult> {
-    let current: ProposalStatus = ProposalStatus.create(proposal.status);
-    if (current.isAwaitingAcceptance()) {
-      current = current.transitionTo(ProposalStatusEnum.SUBMITTED);
-    }
-    const next: ProposalStatus = current.transitionTo(ProposalStatusEnum.AWAITING_OPERATOR);
-    proposal.status = next.toString();
-    proposal.updatedAt = new Date();
-
-    const supplierId: string | undefined = proposal.supplier?.id ?? proposal.product?.supplier?.id;
-    if (!proposal.supplier && proposal.product?.supplier) {
-      proposal.supplier = proposal.product.supplier;
-    }
-
-    const routing: RoutingResult = supplierId
-      ? await this.routing.pick(em, {
-          supplierId,
-          productId: proposal.product?.id ?? null,
-          clientPhone: proposal.client.phone,
-        })
-      : { operator: null, reason: 'unassigned', areaCode: null, candidates: 0 };
-
-    const operator = routing.operator;
-    proposal.operator = operator ?? undefined;
-    em.persist(
-      ProposalEvent.create({
-        proposal,
-        type: PROPOSAL_EVENT_TYPES.OPERATOR_ASSIGNED,
-        payload: {
-          operatorId: operator?.id ?? null,
-          operatorName: operator?.fullName ?? null,
-          reason: routing.reason,
-          areaCode: routing.areaCode,
-          candidates: routing.candidates,
-          openCounts: routing.openCounts ?? null,
-        },
-      }),
-    );
-
-    let notify: OperatorNotification | undefined;
-    if (operator?.phone) {
-      notify = {
-        phone: operator.phone,
-        text: operator_new_proposal_message({
-          operatorName: operator.fullName,
-          clientName: proposal.client.name,
-          value: toBrl(proposal.requestedAmount),
-          code: proposal.code,
-          productName: proposal.product?.name ?? null,
-        }),
-      };
-    }
-
-    return { status: next.toString(), routing, notify };
+    const step: BankStep = await this.banks.start(em, proposal);
+    return { status: proposal.status, step, messages: step.messages };
   }
 
   /** Encaminha numa transação própria e avisa o operador depois do commit. */
@@ -118,16 +98,109 @@ export class OperatorAssignmentService implements OnApplicationBootstrap {
       holder.result = await this.forward(em, proposal);
     });
     const done: ForwardResult | null = holder.result;
-    if (done?.notify) await this.notify(done.notify);
+    for (const message of done?.messages ?? []) await this.notify(message);
     return done;
   }
 
-  public async notify(notification: OperatorNotification): Promise<void> {
+  /** F17: decisão do banco registrada pelo painel. */
+  public async bankDecision(
+    proposalId: string,
+    input: BankDecisionInput,
+  ): Promise<BankStep['outcome']['kind']> {
+    return this.bankAction(proposalId, (em, proposal) => this.banks.decide(em, proposal, input));
+  }
+
+  /** F17: "Enviar ao próximo banco" (o operador não respondeu). */
+  public async nextBank(proposalId: string, actor: string): Promise<BankStep['outcome']['kind']> {
+    return this.bankAction(proposalId, (em, proposal) =>
+      this.banks.skipNoResponse(em, proposal, actor),
+    );
+  }
+
+  /** F17: "Escolher banco", fora da ordem. */
+  public async chooseBank(
+    proposalId: string,
+    productId: string,
+    actor: string,
+  ): Promise<BankStep['outcome']['kind']> {
+    return this.bankAction(proposalId, (em, proposal) =>
+      this.banks.choose(em, proposal, productId, actor),
+    );
+  }
+
+  /** F17: fecha a tentativa em aberto quando a proposta é encerrada pelo status. */
+  public async closePending(
+    em: EntityManager,
+    proposal: CreditProposal,
+    decision: 'APPROVED' | 'CLOSED',
+    actor?: string,
+  ): Promise<void> {
+    await this.banks.closePending(em, proposal, decision, actor);
+  }
+
+  /** F17: os bancos por onde a proposta passou, do primeiro ao atual. */
+  public async bankAttempts(proposalId: string): Promise<BankAttemptResponse[]> {
+    const attempts: ProposalBankAttempt[] = await this.em
+      .fork()
+      .find(
+        ProposalBankAttempt,
+        { proposal: proposalId },
+        { populate: ['supplier', 'product', 'operator'], orderBy: { sentAt: 'ASC', id: 'ASC' } },
+      );
+    return attempts.map((attempt) => ({
+      id: attempt.id,
+      supplierId: attempt.supplier.id,
+      supplierName: attempt.supplier.name,
+      productId: attempt.product.id,
+      productName: attempt.product.name,
+      operatorId: attempt.operator?.id ?? null,
+      operatorName: attempt.operator?.fullName ?? null,
+      sentAt: attempt.sentAt.toISOString(),
+      decidedAt: attempt.decidedAt?.toISOString() ?? null,
+      decision: attempt.decision,
+      reason: attempt.reason ?? null,
+      reasonLabel: attempt.reason ? BANK_REJECTION_REASONS[attempt.reason] : null,
+      note: attempt.reasonNote ?? null,
+      manual: attempt.manual,
+      actor: attempt.actor ?? null,
+    }));
+  }
+
+  /** Trava a proposta, aplica a ação de banco e avisa depois do commit. */
+  private async bankAction(
+    proposalId: string,
+    action: (em: EntityManager, proposal: CreditProposal) => Promise<BankStep>,
+  ): Promise<BankStep['outcome']['kind']> {
+    const holder: { step: BankStep | null } = { step: null };
+    await this.em.fork().transactional(async (em) => {
+      const locked: CreditProposal | null = await em.findOne(
+        CreditProposal,
+        { id: proposalId },
+        { lockMode: LockMode.PESSIMISTIC_WRITE },
+      );
+      if (!locked) throw new NotFoundException('Proposal not found');
+      if (!BANK_ACTION_STATUSES.includes(locked.status)) {
+        throw new BadRequestException('A proposta não está em análise com um banco');
+      }
+      const proposal: CreditProposal = await em.populate(locked, [...FORWARD_POPULATE]);
+      holder.step = await action(em, proposal);
+    });
+    const step: BankStep | null = holder.step;
+    if (!step) throw new BadRequestException('Nada foi feito');
+    await this.notifyAll(step.messages);
+    return step.outcome.kind;
+  }
+
+  public async notify(notification: OutgoingMessage): Promise<void> {
     try {
       await this.whatsappProvider.sendMessage(notification.phone, notification.text);
     } catch (error: unknown) {
-      this.logger.warn(`Falha ao avisar o operador: ${(error as Error).message}`);
+      this.logger.warn(`Falha ao enviar aviso: ${(error as Error).message}`);
     }
+  }
+
+  public async notifyAll(messages: OutgoingMessage[]): Promise<void> {
+    for (const message of messages) await this.notify(message);
   }
 
   /**

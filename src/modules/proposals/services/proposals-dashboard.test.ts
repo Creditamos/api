@@ -71,7 +71,7 @@ describe('ProposalsService dashboard (P19)', () => {
     expect(calls.find).toEqual({
       where: { status: { $in: ['PENDING', 'REVIEW'] } },
       options: {
-        populate: ['client', 'product', 'supplier', 'operator'],
+        populate: ['client', 'product', 'productSubclass', 'supplier', 'operator'],
         orderBy: { createdAt: 'DESC' },
         limit: 6,
       },

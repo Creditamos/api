@@ -1,5 +1,6 @@
 import { MikroOrmModule } from '@mikro-orm/nestjs';
 import { Module } from '@nestjs/common';
+import { BankRoutingModule } from '../bank-routing/bank-routing.module';
 import { Client } from '../clients/entities/client.entity';
 import { ClientClass } from '../clients/entities/client-class.entity';
 import { Operator } from '../operators/entities/operator.entity';
@@ -33,6 +34,7 @@ import { CnpjLookupService } from './services/cnpj-lookup.service';
       ProposalEvent,
       ConsultationLog,
     ]),
+    BankRoutingModule,
   ],
   providers: [
     BotFlowService,

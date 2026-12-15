@@ -18,11 +18,16 @@ import type { Request } from 'express';
 import { AdminAuth } from '../../../common/decorators/admin-auth.decorator';
 import { Scope } from '../../../common/decorators/scope.decorator';
 import { ProposalStatusEnum } from '../../../value-objects/proposal-status.vo';
+import { BankDecisionDto, ChooseBankDto } from '../dto/bank-action.dto';
 import { CreateProposalDto } from '../dto/create-proposal.dto';
 import { UpdateProposalOperatorDto } from '../dto/update-proposal-operator.dto';
 import { UpdateProposalStatusDto } from '../dto/update-proposal-status.dto';
 import { UpdateProposalSupplierDto } from '../dto/update-proposal-supplier.dto';
 import { AcceptanceService } from '../services/acceptance.service';
+import {
+  type BankAttemptResponse,
+  OperatorAssignmentService,
+} from '../services/operator-assignment.service';
 import { ProposalsService } from '../services/proposals.service';
 
 /** Aprovar e rejeitar exigem scopes próprios; as demais transições, `proposals:update`. */
@@ -32,12 +37,18 @@ export function statusTransitionScope(status: string): string {
   return 'proposals:update';
 }
 
+/** Quem fez a ação no painel, para o histórico. */
+function actorOf(request: Request): string {
+  return request.user?.name || request.user?.email || 'Painel';
+}
+
 @AdminAuth()
 @Controller('proposals')
 export class ProposalsController {
   public constructor(
     private readonly proposalsService: ProposalsService,
     private readonly acceptanceService: AcceptanceService,
+    private readonly assignment: OperatorAssignmentService,
   ) {}
 
   @Get()
@@ -95,6 +106,60 @@ export class ProposalsController {
     return this.proposalsService.create(createProposalDto);
   }
 
+  /** F17: bancos por onde a proposta passou. */
+  @Get(':id/bank-attempts')
+  @Scope('proposals:read')
+  public bankAttempts(@Param('id', ParseUUIDPipe) id: string): Promise<BankAttemptResponse[]> {
+    return this.assignment.bankAttempts(id);
+  }
+
+  /** F17: decisão do banco da vez (aprovar ou recusar com motivo). */
+  @Post(':id/bank-decision')
+  @Scope('proposals:approve', 'proposals:reject')
+  public async bankDecision(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: BankDecisionDto,
+    @Req() request: Request,
+  ): Promise<{ outcome: string }> {
+    const required: string = body.decision === 'approve' ? 'proposals:approve' : 'proposals:reject';
+    if (!request.userScopes?.has(required)) {
+      throw new HttpException('Você não tem permissão para esta ação.', HttpStatus.FORBIDDEN);
+    }
+    if (body.decision === 'reject' && !body.reason) {
+      throw new HttpException('Informe o motivo da recusa.', HttpStatus.BAD_REQUEST);
+    }
+    const outcome: string = await this.assignment.bankDecision(id, {
+      decision: body.decision,
+      reason: body.reason,
+      note: body.note,
+      actor: actorOf(request),
+    });
+    return { outcome };
+  }
+
+  /** F17: o operador não respondeu; passa para o próximo banco da ordem. */
+  @Post(':id/next-bank')
+  @Scope('proposals:update')
+  public async nextBank(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() request: Request,
+  ): Promise<{ outcome: string }> {
+    return { outcome: await this.assignment.nextBank(id, actorOf(request)) };
+  }
+
+  /** F17: manda a proposta para um banco escolhido, fora da ordem. */
+  @Post(':id/choose-bank')
+  @Scope('proposals:update')
+  public async chooseBank(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: ChooseBankDto,
+    @Req() request: Request,
+  ): Promise<{ outcome: string }> {
+    return {
+      outcome: await this.assignment.chooseBank(id, body.product_id, actorOf(request)),
+    };
+  }
+
   @Put(':id/status')
   @Scope('proposals:update', 'proposals:approve', 'proposals:reject')
   public async updateStatus(
@@ -106,7 +171,11 @@ export class ProposalsController {
     if (!request.userScopes?.has(required)) {
       throw new HttpException('Você não tem permissão para esta ação.', HttpStatus.FORBIDDEN);
     }
-    const proposal = await this.proposalsService.updateStatus(id, updateStatusDto.status);
+    const proposal = await this.proposalsService.updateStatus(
+      id,
+      updateStatusDto.status,
+      actorOf(request),
+    );
     if (!proposal) {
       throw new HttpException('Proposal not found', HttpStatus.NOT_FOUND);
     }

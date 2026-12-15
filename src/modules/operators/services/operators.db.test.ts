@@ -14,6 +14,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { MikroORM } from '@mikro-orm/postgresql';
 import mikroOrmConfig from '../../../mikro-orm.config';
 import { Money } from '../../../value-objects/money.vo';
+import { BankRoutingService } from '../../bank-routing/bank-routing.service';
 import { Client } from '../../clients/entities/client.entity';
 import { Product } from '../../products/entities/product.entity';
 import { ProductClass } from '../../products/entities/product-class.entity';
@@ -396,7 +397,11 @@ suite('operators (Postgres)', () => {
       saveSignature: async () => ({ key: 'signatures/teste.png' }),
       readSignature: async () => new Uint8Array([1]),
     } as unknown as StorageService;
-    const assignment = new OperatorAssignmentService(em, new OperatorRoutingService(), whatsapp);
+    const assignment = new OperatorAssignmentService(
+      em,
+      new BankRoutingService(new OperatorRoutingService()),
+      whatsapp,
+    );
     return new AcceptanceService(em.getRepository(CreditProposal), em, assignment, storage);
   }
 

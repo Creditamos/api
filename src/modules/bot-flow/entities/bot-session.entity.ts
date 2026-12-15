@@ -23,7 +23,9 @@ export type BotStep =
   | 'AWAITING_DOWN_PAYMENT'
   | 'CONFIRMATION'
   | 'OPERATOR_SELECT'
-  | 'OPERATOR_DECISION';
+  | 'OPERATOR_DECISION'
+  /** F17: o operador recusou e informa o motivo. */
+  | 'OPERATOR_REJECT_REASON';
 
 interface BotSessionProps {
   phone: string;

@@ -107,7 +107,7 @@ export class AcceptanceService {
   public async getByToken(token: string): Promise<AcceptanceSummary | null> {
     const proposal: CreditProposal | null = await this.repo.findOne(
       { acceptanceToken: token },
-      { populate: ['client', 'partner', 'product'] },
+      { populate: ['client', 'partner', 'product', 'productSubclass'] },
     );
 
     if (!proposal) {
@@ -147,7 +147,7 @@ export class AcceptanceService {
   ): Promise<{ token: string; outcome: AcceptanceDecisionOutcome; status: string }> {
     let outcome: AcceptanceDecisionOutcome = 'invalid-state';
     let status: string = '';
-    let notify: OperatorNotification | undefined;
+    let messages: OperatorNotification[] = [];
 
     await this.em.transactional(async (em) => {
       const proposal: CreditProposal | null = await em.findOne(
@@ -198,11 +198,11 @@ export class AcceptanceService {
           }),
         );
 
-        // F27: direto para o operador escolhido pelo DDD do cliente (F07).
+        // F27 e F17: direto para o banco da vez e o operador dele pelo DDD (F07).
         const forwarded = await this.assignment.forward(em, proposal);
         outcome = 'accepted';
         status = forwarded.status;
-        notify = forwarded.notify;
+        messages = forwarded.messages;
       } else {
         const next: ProposalStatus = current.transitionTo(ProposalStatusEnum.REJECTED);
         proposal.status = next.toString();
@@ -219,9 +219,7 @@ export class AcceptanceService {
       }
     });
 
-    if (notify) {
-      await this.assignment.notify(notify);
-    }
+    await this.assignment.notifyAll(messages);
 
     return { token, outcome, status };
   }
@@ -271,7 +269,7 @@ export function buildAcceptanceSummary(proposal: CreditProposal): AcceptanceSumm
               : null,
         }
       : null,
-    productName: proposal.product?.name ?? null,
+    productName: proposal.productSubclass?.name ?? proposal.product?.name ?? null,
     requestedAmount: proposal.getRequestedAmount().toString(),
     downPayment: proposal.getDownPayment()?.toString() ?? null,
     assetType: proposal.assetType ?? null,

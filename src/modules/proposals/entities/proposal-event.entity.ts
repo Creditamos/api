@@ -13,6 +13,12 @@ export const PROPOSAL_EVENT_TYPES = {
   PORTAL_RESPONSE: 'PORTAL_RESPONSE',
   OPERATOR_ASSIGNED: 'OPERATOR_ASSIGNED',
   OPERATOR_DECISION: 'OPERATOR_DECISION',
+  /** F17: a proposta foi enviada a um banco (pela ordem, escolhido ou manual). */
+  BANK_SENT: 'BANK_SENT',
+  /** F17: decisão do banco da vez (aprovou, recusou, sem resposta, trocado). */
+  BANK_DECISION: 'BANK_DECISION',
+  /** F17: nenhum banco disponível (sem banco) ou o último recusou (final). */
+  NO_BANK_AVAILABLE: 'NO_BANK_AVAILABLE',
   STATUS_CHANGED: 'STATUS_CHANGED',
 } as const;
 

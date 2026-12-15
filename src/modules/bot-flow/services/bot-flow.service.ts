@@ -7,17 +7,26 @@ import { Email } from '../../../value-objects/email.vo';
 import { Money } from '../../../value-objects/money.vo';
 import { Phone } from '../../../value-objects/phone.vo';
 import { ProposalStatus, ProposalStatusEnum } from '../../../value-objects/proposal-status.vo';
+import {
+  BANK_ROUTING_POPULATE,
+  BankRoutingService,
+  type BankStep,
+} from '../../bank-routing/bank-routing.service';
 import { Client } from '../../clients/entities/client.entity';
 import { ClientClass, type ClientPersonType } from '../../clients/entities/client-class.entity';
 import { ClientProductLine } from '../../clients/entities/client-product-line.entity';
 import { nextClientCode } from '../../clients/utils/client-code.util';
 import { Operator } from '../../operators/entities/operator.entity';
-import { Product } from '../../products/entities/product.entity';
+import { ProductSubclass } from '../../products/entities/product-subclass.entity';
 import {
   ASSET_TYPE_LABELS,
   type AssetType,
   CreditProposal,
 } from '../../proposals/entities/credit-proposal.entity';
+import {
+  BANK_REJECTION_REASONS,
+  type BankRejectionReason,
+} from '../../proposals/entities/proposal-bank-attempt.entity';
 import {
   PROPOSAL_EVENT_TYPES,
   ProposalEvent,
@@ -57,6 +66,7 @@ import {
   LICENSE_PLATE_PROMPT,
   NAME_PROMPT,
   NO_PRODUCT_LINES_MESSAGE,
+  OPERATOR_REJECT_REASON_MESSAGE,
   type OperatorMenuOption,
   operator_authenticated_message,
   operator_decision_confirmed_message,
@@ -64,6 +74,7 @@ import {
   operator_menu_message,
   operator_proposal_detail_message,
   operator_proposal_unavailable_message,
+  operator_rejection_confirmed_message,
   PARTNER_TERM_ALREADY_SIGNED_MESSAGE,
   PARTNER_TERM_DECLINED_MESSAGE,
   PARTNER_TERM_MISSING_MESSAGE,
@@ -85,6 +96,7 @@ import {
 } from '../messages/bot-messages';
 import {
   type BirthDateResult,
+  BOT_PRODUCT_LINES,
   type BotProductLine,
   botLinesFor,
   isSkipPlate,
@@ -99,7 +111,6 @@ import {
   toBrl,
 } from './bot-flow.util';
 import { type CnpjLookupResult, CnpjLookupService } from './cnpj-lookup.service';
-import { buildProposalOutcomeNotifications } from './proposal-outcome.notifier';
 
 const SESSION_TTL_MS: number = 30 * 60 * 1000;
 const CONSUMIDOR_FINAL_CLASS_CODE: string = '1';
@@ -109,15 +120,29 @@ const CANCEL_COMMANDS: string[] = ['0', 'sair', 'cancelar', 'reiniciar', 'menu']
 const MIN_NAME_LENGTH: number = 3;
 
 interface OperatorDecisionOption {
-  target: ProposalStatusEnum;
+  kind: 'approve' | 'reject' | 'pending';
   label: string;
 }
 
+/** "1" ou "01": o menu mostra "1 - Aprovado", e operadores antigos digitam "01". */
 const OPERATOR_DECISIONS: Record<string, OperatorDecisionOption> = {
-  '01': { target: ProposalStatusEnum.APPROVED, label: '01 - Aprovado' },
-  '02': { target: ProposalStatusEnum.REJECTED, label: '02 - Negado' },
-  '03': { target: ProposalStatusEnum.PENDING_INFO, label: '03 - Pendente' },
+  '1': { kind: 'approve', label: '1 - Aprovado' },
+  '2': { kind: 'reject', label: '2 - Negado' },
+  '3': { kind: 'pending', label: '3 - Pendente' },
 };
+
+/** F17: motivos da recusa, na ordem do menu do operador. */
+const OPERATOR_REJECT_REASONS: readonly BankRejectionReason[] = [
+  'SCORE',
+  'INCOME',
+  'DOCUMENTS',
+  'BANK_POLICY',
+  'OTHER',
+];
+
+function operatorChoice(text: string): string {
+  return text.trim().replace(/^0+(?=\d)/, '');
+}
 
 const TEMP = {
   personType: 'personType',
@@ -175,6 +200,7 @@ export class BotFlowService {
     private readonly em: EntityManager,
     private readonly whatsappProvider: WhatsappProvider,
     private readonly cnpjLookup: CnpjLookupService,
+    private readonly banks: BankRoutingService,
   ) {}
 
   public async handleMessage(phone: string, text: string): Promise<void> {
@@ -205,7 +231,10 @@ export class BotFlowService {
           };
 
           if (this.isCancelCommand(cleanText, session.currentStep)) {
-            if (session.currentStep === 'OPERATOR_DECISION') {
+            if (
+              session.currentStep === 'OPERATOR_DECISION' ||
+              session.currentStep === 'OPERATOR_REJECT_REASON'
+            ) {
               this.logger.log(
                 `Operator command "${cleanText}" during OPERATOR_DECISION, going back to menu`,
               );
@@ -285,6 +314,8 @@ export class BotFlowService {
         return this.handleOperatorSelect(context);
       case 'OPERATOR_DECISION':
         return this.handleOperatorDecision(context);
+      case 'OPERATOR_REJECT_REASON':
+        return this.handleOperatorRejectReason(context);
       default:
         this.logger.warn(`Unknown step ${String(step)}, resetting session`);
         context.session.reset();
@@ -979,13 +1010,13 @@ export class BotFlowService {
     const downPaymentMoney: Money | null = downPayment ? Money.create(downPayment) : null;
     const acceptanceToken: string = randomBytes(24).toString('hex');
 
-    const product: Product | null = await this.findProductForType(em, productType);
+    // F17: a indicação guarda só a linha; o banco é escolhido depois do aceite.
+    const line: ProductSubclass | null = await this.findLineForType(em, productType);
 
     const proposal: CreditProposal = CreditProposal.create({
       client: indicatedClient,
       partner: partner ?? undefined,
-      product: product ?? undefined,
-      supplier: product?.supplier,
+      productSubclass: line ?? undefined,
       requestedAmount,
       downPayment: downPaymentMoney ?? undefined,
       status: 'AWAITING_ACCEPTANCE',
@@ -1047,7 +1078,7 @@ export class BotFlowService {
       aceite_message({
         clientName,
         partnerName: partner.name,
-        productName: product?.name,
+        productName: line?.name,
         value: toBrl(requestedAmount.toString()),
         url: acceptanceUrl(acceptanceToken),
       }),
@@ -1120,7 +1151,7 @@ export class BotFlowService {
       return;
     }
 
-    const option: OperatorDecisionOption | undefined = OPERATOR_DECISIONS[text.trim()];
+    const option: OperatorDecisionOption | undefined = OPERATOR_DECISIONS[operatorChoice(text)];
 
     if (!option) {
       const current = await em.findOne(
@@ -1141,42 +1172,114 @@ export class BotFlowService {
       return;
     }
 
-    const proposal = await em.findOne(
-      CreditProposal,
-      { id: proposalId, status: ProposalStatusEnum.AWAITING_OPERATOR },
-      { populate: ['client', 'client.masterAgent'] },
-    );
-
-    if (!proposal) {
-      this.reply(outbox, phone, operator_proposal_unavailable_message());
-      session.clearTempDataKey(TEMP.operatorProposals);
-      session.clearTempDataKey(TEMP.activeOperatorProposalId);
-      session.setCurrentStep('OPERATOR_SELECT');
-      await this.sendOperatorMenu(context);
+    if (option.kind === 'reject') {
+      // F17: a recusa leva motivo, e a proposta segue para o próximo banco.
+      session.setCurrentStep('OPERATOR_REJECT_REASON');
+      this.reply(outbox, phone, OPERATOR_REJECT_REASON_MESSAGE);
       return;
     }
 
+    const proposal = await this.loadOperatorProposal(context, proposalId);
+    if (!proposal) return;
+
     proposal.operator = em.getReference(Operator, operatorId);
-    proposal.status = ProposalStatus.create(proposal.status).transitionTo(option.target).toString();
-    proposal.updatedAt = new Date();
-
-    em.persist(
-      ProposalEvent.create({
-        proposal,
-        type: PROPOSAL_EVENT_TYPES.OPERATOR_DECISION,
-        payload: { operatorId, decision: option.label },
-      }),
-    );
-
-    this.reply(outbox, phone, operator_decision_confirmed_message(option.label));
-
-    for (const notification of buildProposalOutcomeNotifications(proposal)) {
-      this.reply(outbox, notification.phone, notification.text);
+    if (option.kind === 'approve') {
+      const step: BankStep = await this.banks.decide(em, proposal, {
+        decision: 'approve',
+        operatorId,
+        actor: `operador:${operatorId}`,
+      });
+      this.reply(outbox, phone, operator_decision_confirmed_message(option.label));
+      for (const message of step.messages) this.reply(outbox, message.phone, message.text);
+    } else {
+      proposal.status = ProposalStatus.create(proposal.status)
+        .transitionTo(ProposalStatusEnum.PENDING_INFO)
+        .toString();
+      proposal.updatedAt = new Date();
+      em.persist(
+        ProposalEvent.create({
+          proposal,
+          type: PROPOSAL_EVENT_TYPES.OPERATOR_DECISION,
+          payload: { operatorId, decision: option.label },
+        }),
+      );
+      this.reply(outbox, phone, operator_decision_confirmed_message(option.label));
     }
 
     session.clearTempDataKey(TEMP.activeOperatorProposalId);
     session.setCurrentStep('OPERATOR_SELECT');
     await this.sendOperatorMenu(context);
+  }
+
+  /** F17: motivo da recusa do banco; depois a proposta vai ao próximo banco. */
+  private async handleOperatorRejectReason(context: FlowContext): Promise<void> {
+    const { em, session, phone, text, outbox } = context;
+    const operatorId: string | undefined = session.operatorId;
+    const proposalId: string | undefined = session.getTempDataKey<string>(
+      TEMP.activeOperatorProposalId,
+    );
+    if (!operatorId || !proposalId) {
+      session.reset();
+      this.reply(outbox, phone, INVALID_SESSION_MESSAGE);
+      return;
+    }
+
+    const index: number = Number(operatorChoice(text));
+    const reason: BankRejectionReason | undefined = Number.isInteger(index)
+      ? OPERATOR_REJECT_REASONS[index - 1]
+      : undefined;
+    if (!reason) {
+      this.reply(outbox, phone, OPERATOR_REJECT_REASON_MESSAGE);
+      return;
+    }
+
+    const proposal = await this.loadOperatorProposal(context, proposalId);
+    if (!proposal) return;
+
+    proposal.operator = em.getReference(Operator, operatorId);
+    const step: BankStep = await this.banks.decide(em, proposal, {
+      decision: 'reject',
+      reason,
+      operatorId,
+      actor: `operador:${operatorId}`,
+    });
+    this.reply(
+      outbox,
+      phone,
+      operator_rejection_confirmed_message(
+        BANK_REJECTION_REASONS[reason],
+        step.outcome.kind === 'rejected',
+      ),
+    );
+    for (const message of step.messages) this.reply(outbox, message.phone, message.text);
+
+    session.clearTempDataKey(TEMP.activeOperatorProposalId);
+    session.setCurrentStep('OPERATOR_SELECT');
+    await this.sendOperatorMenu(context);
+  }
+
+  /** Proposta que o operador abriu, ainda com ele; senão volta ao menu. */
+  private async loadOperatorProposal(
+    context: FlowContext,
+    proposalId: string,
+  ): Promise<CreditProposal | null> {
+    const { em, session, phone, outbox } = context;
+    const proposal: CreditProposal | null = await em.findOne(
+      CreditProposal,
+      {
+        id: proposalId,
+        status: { $in: [ProposalStatusEnum.AWAITING_OPERATOR, ProposalStatusEnum.PENDING_INFO] },
+      },
+      { populate: [...BANK_ROUTING_POPULATE] },
+    );
+    if (proposal) return proposal;
+
+    this.reply(outbox, phone, operator_proposal_unavailable_message());
+    session.clearTempDataKey(TEMP.operatorProposals);
+    session.clearTempDataKey(TEMP.activeOperatorProposalId);
+    session.setCurrentStep('OPERATOR_SELECT');
+    await this.sendOperatorMenu(context);
+    return null;
   }
 
   private async sendOperatorMenu(context: FlowContext): Promise<void> {
@@ -1308,41 +1411,15 @@ export class BotFlowService {
     return lines.join('\n');
   }
 
-  private async findProductForType(
+  /** F17: linha de produto (subclasse) da escolha do parceiro no bot. */
+  private async findLineForType(
     em: EntityManager,
-    productType: ProductType,
-  ): Promise<Product | null> {
-    if (productType === 'REFINANCIAMENTO') {
-      const refin: Product | null = await em.findOne(
-        Product,
-        {
-          $or: [
-            { code: '007' },
-            { name: 'Refinanciamento Veículo' },
-            { name: { $ilike: '%refinanciamento%' } },
-          ],
-          isActive: true,
-        },
-        { populate: ['supplier'] },
-      );
-      if (refin) {
-        return refin;
-      }
-    }
-
-    const cdc: Product | null = await em.findOne(
-      Product,
-      {
-        $or: [{ code: '001' }, { name: 'CDC' }, { name: { $ilike: '%cdc%' } }],
-        isActive: true,
-      },
-      { populate: ['supplier'] },
-    );
-    if (cdc) {
-      return cdc;
-    }
-
-    return em.findOne(Product, { isActive: true }, { populate: ['supplier'] });
+    productType: ProductType | undefined,
+  ): Promise<ProductSubclass | null> {
+    const code: string | undefined = BOT_PRODUCT_LINES.find(
+      (line) => line.type === productType,
+    )?.code;
+    return code ? em.findOne(ProductSubclass, { code }) : null;
   }
 
   private async acquireSession(em: EntityManager, phone: string): Promise<BotSession> {

@@ -15,11 +15,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import { MikroORM } from '@mikro-orm/postgresql';
 import mikroOrmConfig from '../../../mikro-orm.config';
 import { Phone } from '../../../value-objects/phone.vo';
+import { BankRoutingService } from '../../bank-routing/bank-routing.service';
 import { Client } from '../../clients/entities/client.entity';
 import { ClientClass } from '../../clients/entities/client-class.entity';
 import { ClientProductLine } from '../../clients/entities/client-product-line.entity';
 import { ProductLinesService } from '../../clients/services/product-lines.service';
 import { Operator } from '../../operators/entities/operator.entity';
+import { OperatorRoutingService } from '../../operators/services/operator-routing.service';
 import { ProductSubclass } from '../../products/entities/product-subclass.entity';
 import { PartnerAcceptanceService } from '../../proposals/services/partner-acceptance.service';
 import type { StorageService } from '../../storage/storage.service';
@@ -98,7 +100,12 @@ suite('bot flow (Postgres)', () => {
       lookup: async (cnpj: string): Promise<CnpjLookupResult> =>
         harness.receita.get(cnpj) ?? { status: 'unavailable' },
     } as unknown as CnpjLookupService;
-    harness.bot = new BotFlowService(harness.orm.em.fork(), whatsapp, cnpjLookup);
+    harness.bot = new BotFlowService(
+      harness.orm.em.fork(),
+      whatsapp,
+      cnpjLookup,
+      new BankRoutingService(new OperatorRoutingService()),
+    );
     harness.signatures = [];
     const storage = {
       saveSignature: async (_png: Buffer, clientId: string) => {

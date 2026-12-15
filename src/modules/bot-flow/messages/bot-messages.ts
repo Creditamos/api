@@ -278,6 +278,19 @@ export function operator_decision_confirmed_message(decision: string): string {
   return `Decisão registrada: ${decision}.`;
 }
 
+/** F17: motivo da recusa do banco (a lista curta da F17). */
+export const OPERATOR_REJECT_REASON_MESSAGE: string =
+  'Qual o motivo da recusa?\n' +
+  '```\n1 - Score\n2 - Renda\n3 - Documentação\n4 - Política do banco\n5 - Outro\n```\n' +
+  'Ou digite "0" para voltar ao menu.';
+
+/** F17: recusa registrada; a proposta segue para o próximo banco ou é recusada de vez. */
+export function operator_rejection_confirmed_message(reason: string, final: boolean): string {
+  return final
+    ? `Recusa registrada (motivo: ${reason}). Não há outro banco na ordem, então a proposta foi recusada.`
+    : `Recusa registrada (motivo: ${reason}). A proposta segue para o próximo banco.`;
+}
+
 function firstName(name: string): string {
   return name.trim().split(/\s+/)[0] ?? name;
 }

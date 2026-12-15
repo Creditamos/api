@@ -119,5 +119,36 @@ export interface ProductResponse {
   subclassId: string | null;
   clientTypes: ProductClientType[];
   isActive: boolean;
+  /** F17: posição do banco na ordem da linha (1 = primeiro); null sem linha. */
+  linePriority: number | null;
   createdAt: string;
+}
+
+/** F17: ordem de preferência dos bancos de uma linha de produto. */
+export interface ProductLineOrderResponse {
+  subclassId: string;
+  code: string;
+  name: string;
+  className: string | null;
+  products: {
+    id: string;
+    code: string;
+    name: string;
+    supplier: string;
+    supplierId: string;
+    supplierActive: boolean;
+    clientTypes: ProductClientType[];
+    isActive: boolean;
+    linePriority: number | null;
+  }[];
+}
+
+export class UpdateLineOrderDto {
+  @ApiProperty({
+    type: [String],
+    description: 'Todos os produtos da linha, na nova ordem (o primeiro recebe a proposta antes)',
+  })
+  @IsArray()
+  @IsUUID('all', { each: true })
+  public product_ids!: string[];
 }

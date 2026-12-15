@@ -4,6 +4,7 @@ import { Money } from '../../../value-objects/money.vo';
 import { Client } from '../../clients/entities/client.entity';
 import { Operator } from '../../operators/entities/operator.entity';
 import { Product } from '../../products/entities/product.entity';
+import { ProductSubclass } from '../../products/entities/product-subclass.entity';
 import { Supplier } from '../../suppliers/supplier.entity';
 
 export type AssetType = '01' | '02' | '03' | '04' | '05';
@@ -19,6 +20,7 @@ export const ASSET_TYPE_LABELS: Record<AssetType, string> = {
 interface CreditProposalProps {
   client: Client;
   product?: Product;
+  productSubclass?: ProductSubclass;
   supplier?: Supplier;
   partner?: Client;
   requestedAmount: Money;
@@ -57,6 +59,10 @@ export class CreditProposal {
 
   @ManyToOne(() => Product, { joinColumn: 'product_id', nullable: true })
   public product?: Product;
+
+  /** F17: linha de produto escolhida na indicação (CDC, Refinanciamento…). */
+  @ManyToOne(() => ProductSubclass, { joinColumn: 'product_subclass_id', nullable: true })
+  public productSubclass?: ProductSubclass;
 
   /**
    * Supplier responsável pela proposta. Proposals criadas pelo bot de WhatsApp
@@ -136,6 +142,7 @@ export class CreditProposal {
     proposal.client = props.client;
     proposal.partner = props.partner;
     proposal.product = props.product;
+    proposal.productSubclass = props.productSubclass ?? props.product?.subclass;
     proposal.supplier = props.supplier ?? props.product?.supplier;
     proposal.requestedAmount = props.requestedAmount.toString();
     proposal.preApprovedLimit = props.preApprovedLimit?.toString();

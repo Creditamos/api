@@ -45,6 +45,10 @@ export class Product {
   @Property({ type: 'boolean', default: true })
   public isActive: boolean = true;
 
+  /** F17: posição do banco na ordem de preferência da linha (1 = primeiro). */
+  @Property({ type: 'integer', nullable: true })
+  public linePriority?: number;
+
   @Property({ type: 'timestamptz', defaultRaw: 'CURRENT_TIMESTAMP' })
   public createdAt: Date = new Date();
 

@@ -1,5 +1,6 @@
 import { MikroOrmModule } from '@mikro-orm/nestjs';
 import { Module } from '@nestjs/common';
+import { BankRoutingModule } from '../bank-routing/bank-routing.module';
 import { BotFlowModule } from '../bot-flow/bot-flow.module';
 import { ClientsModule } from '../clients/clients.module';
 import { Client } from '../clients/entities/client.entity';
@@ -15,6 +16,7 @@ import { FnaiController } from './controllers/fnai.controller';
 import { PartnerAcceptanceController } from './controllers/partner-acceptance.controller';
 import { ProposalsController } from './controllers/proposals.controller';
 import { CreditProposal } from './entities/credit-proposal.entity';
+import { ProposalBankAttempt } from './entities/proposal-bank-attempt.entity';
 import { ProposalEvent } from './entities/proposal-event.entity';
 import { AcceptanceService } from './services/acceptance.service';
 import { CreditOfferService } from './services/credit-offer.service';
@@ -28,6 +30,7 @@ import { ProposalsService } from './services/proposals.service';
     MikroOrmModule.forFeature([
       CreditProposal,
       ProposalEvent,
+      ProposalBankAttempt,
       Client,
       Product,
       Operator,
@@ -35,6 +38,7 @@ import { ProposalsService } from './services/proposals.service';
       Supplier,
     ]),
     OperatorsModule,
+    BankRoutingModule,
     BotFlowModule,
     ClientsModule,
     StorageModule,

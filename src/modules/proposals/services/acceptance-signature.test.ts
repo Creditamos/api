@@ -22,8 +22,8 @@ function setup(proposal: FakeProposal) {
     { findOne: async () => proposal } as never,
     { transactional: async (fn: (e: typeof em) => Promise<void>) => fn(em) } as never,
     {
-      forward: async () => ({ status: 'AWAITING_OPERATOR', routing: {} }),
-      notify: async () => undefined,
+      forward: async () => ({ status: 'AWAITING_OPERATOR', step: {}, messages: [] }),
+      notifyAll: async () => undefined,
     } as never,
     {
       saveSignature: async (png: Buffer, clientId: string) => {

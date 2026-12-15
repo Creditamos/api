@@ -12,3 +12,8 @@ export function loadAcceptanceConfig(): AcceptanceConfig {
 export function acceptanceUrl(token: string): string {
   return `${loadAcceptanceConfig().baseUrl}/aceite/${encodeURIComponent(token)}`;
 }
+
+/** F08: página onde o parceiro assina o termo de cada indicação. */
+export function partnerAcceptanceUrl(token: string): string {
+  return `${loadAcceptanceConfig().baseUrl}/aceite-parceiro/${encodeURIComponent(token)}`;
+}

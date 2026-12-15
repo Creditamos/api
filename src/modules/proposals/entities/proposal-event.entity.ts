@@ -4,6 +4,8 @@ import { CreditProposal } from './credit-proposal.entity';
 
 export const PROPOSAL_EVENT_TYPES = {
   PROPOSAL_CREATED: 'PROPOSAL_CREATED',
+  /** F08: termo do parceiro assinado para esta indicação. */
+  PARTNER_TERM_ACCEPTED: 'PARTNER_TERM_ACCEPTED',
   ACCEPTANCE_SENT: 'ACCEPTANCE_SENT',
   CLIENT_ACCEPTED: 'CLIENT_ACCEPTED',
   CLIENT_DECLINED: 'CLIENT_DECLINED',

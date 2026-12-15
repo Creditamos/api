@@ -21,9 +21,12 @@ import { ClientProductLine } from '../../clients/entities/client-product-line.en
 import { ProductLinesService } from '../../clients/services/product-lines.service';
 import { Operator } from '../../operators/entities/operator.entity';
 import { ProductSubclass } from '../../products/entities/product-subclass.entity';
+import { PartnerAcceptanceService } from '../../proposals/services/partner-acceptance.service';
+import type { StorageService } from '../../storage/storage.service';
 import { Supplier } from '../../suppliers/supplier.entity';
 import type { WhatsappProvider } from '../../whatsapp/providers/whatsapp.provider';
 import { BotSession } from '../entities/bot-session.entity';
+import { PartnerTermAcceptance } from '../entities/partner-term-acceptance.entity';
 import { BotFlowService } from './bot-flow.service';
 import type { CnpjLookupResult, CnpjLookupService } from './cnpj-lookup.service';
 
@@ -63,6 +66,9 @@ export interface Harness {
   orm: MikroORM;
   sent: { phone: string; text: string }[];
   bot: BotFlowService;
+  partnerTerms: PartnerAcceptanceService;
+  /** Assinaturas salvas pelo armazenamento falso. */
+  signatures: string[];
   phones: string[];
   documents: string[];
   /** Resposta da Receita falsa por CNPJ (padrão: fora do ar). */
@@ -93,6 +99,20 @@ suite('bot flow (Postgres)', () => {
         harness.receita.get(cnpj) ?? { status: 'unavailable' },
     } as unknown as CnpjLookupService;
     harness.bot = new BotFlowService(harness.orm.em.fork(), whatsapp, cnpjLookup);
+    harness.signatures = [];
+    const storage = {
+      saveSignature: async (_png: Buffer, clientId: string) => {
+        const key = `signatures/${clientId}-${harness.signatures.length}.png`;
+        harness.signatures.push(key);
+        return { key };
+      },
+      readSignature: async () => new Uint8Array([137, 80, 78, 71]),
+    } as unknown as StorageService;
+    harness.partnerTerms = new PartnerAcceptanceService(
+      harness.orm.em.fork(),
+      storage,
+      harness.bot,
+    );
   });
 
   beforeEach(() => {
@@ -109,6 +129,12 @@ suite('bot flow (Postgres)', () => {
       await conn.execute(
         'DELETE FROM credit_proposals WHERE client_id IN (SELECT id FROM clients WHERE document_number = ?) OR partner_id IN (SELECT id FROM clients WHERE document_number = ?)',
         [doc, doc],
+      );
+    }
+    for (const doc of harness.documents) {
+      await conn.execute(
+        'DELETE FROM partner_term_acceptances WHERE partner_id IN (SELECT id FROM clients WHERE document_number = ?)',
+        [doc],
       );
     }
     for (const doc of harness.documents) {
@@ -163,9 +189,42 @@ suite('bot flow (Postgres)', () => {
   }
 
   /** Passa pela saudação e pelo termo do parceiro, devolvendo as respostas depois do termo. */
+  /** PNG 1x1, como a página manda a assinatura desenhada. */
+  const SIGNATURE: string =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+
+  /** Termo do parceiro que o bot acabou de mandar para este telefone. */
+  async function pendingTerm(phone: string): Promise<PartnerTermAcceptance> {
+    return harness.orm.em
+      .fork()
+      .findOneOrFail(
+        PartnerTermAcceptance,
+        { phone: phone.replace(/^55/, '') },
+        { orderBy: { createdAt: 'DESC' }, populate: ['partner'] },
+      );
+  }
+
+  /** O parceiro decide na página; devolve o que o bot mandou depois. */
+  async function signTerm(
+    phone: string,
+    decision: 'approve' | 'reject' = 'approve',
+    signature: { signature?: string; useSavedSignature?: boolean } = { signature: SIGNATURE },
+  ): Promise<{ outcome: string; replies: string[] }> {
+    const term: PartnerTermAcceptance = await pendingTerm(phone);
+    const before: number = harness.sent.length;
+    const result = await harness.partnerTerms.decide(
+      term.token,
+      decision,
+      { ...signature, termVersion: 'parceiro-teste' },
+      { ip: '203.0.113.7', userAgent: 'teste' },
+    );
+    return { outcome: result.outcome, replies: harness.sent.slice(before).map((m) => m.text) };
+  }
+
+  /** Saudação e termo do parceiro assinado; devolve as respostas depois da assinatura. */
   async function startIndication(phone: string): Promise<string[]> {
     await say(phone, 'oi');
-    return say(phone, '1');
+    return (await signTerm(phone)).replies;
   }
 
   async function say(phone: string, text: string): Promise<string[]> {
@@ -480,6 +539,165 @@ suite('bot flow (Postgres)', () => {
       await finishCorporate(phone, newPhone());
       const saved = await savedCompany(document);
       expect(saved?.name).toStartWith('Razão social a confirmar (CNPJ ');
+    });
+  });
+
+  describe('F08: partner term signed on a page for each indication', () => {
+    it('sends the term link after the greeting and waits for it', async () => {
+      const phone: string = newPhone();
+      await createPartner('Parceiro Espera', phone);
+
+      const replies: string[] = await say(phone, 'oi');
+      const term: PartnerTermAcceptance = await pendingTerm(phone);
+
+      expect(replies[1]).toContain(`/aceite-parceiro/${term.token}`);
+      expect(term.status).toBe('PENDING');
+      expect(await step(phone)).toBe('AWAITING_PARTNER_TERM');
+
+      const reminder: string[] = await say(phone, '1');
+      expect(reminder[0]).toContain('falta assinar o termo do parceiro');
+      expect(reminder[0]).toContain(term.token);
+      expect(await step(phone)).toBe('AWAITING_PARTNER_TERM');
+    });
+
+    it('first signature: saves it on the partner and the chat goes on', async () => {
+      const phone: string = newPhone();
+      const partner: Client = await createPartner('Parceiro Primeira', phone);
+      await say(phone, 'oi');
+      const summary = await harness.partnerTerms.getByToken((await pendingTerm(phone)).token);
+      expect(summary?.hasSavedSignature).toBe(false);
+      expect(summary?.partnerName).toBe('Parceiro Primeira');
+
+      const { outcome, replies } = await signTerm(phone);
+
+      expect(outcome).toBe('accepted');
+      expect(replies[0]).toBe('Termo assinado, obrigado! Vamos à indicação.');
+      expect(replies[1]).toContain('Qual será o produto?');
+      expect(await step(phone)).toBe('AWAITING_PRODUCT');
+
+      const term: PartnerTermAcceptance = await pendingTerm(phone);
+      expect(term.status).toBe('ACCEPTED');
+      expect(term.signatureSource).toBe('new');
+      expect(term.ip).toBe('203.0.113.7');
+      expect(term.termVersion).toBe('parceiro-teste');
+      expect(term.decidedAt).toBeInstanceOf(Date);
+      const saved: Client = await harness.orm.em.fork().findOneOrFail(Client, { id: partner.id });
+      expect(saved.signatureKey).toBe(term.signatureKey);
+    });
+
+    it('next indication reuses the saved signature', async () => {
+      const phone: string = newPhone();
+      await createPartner('Parceiro Reuso', phone);
+      await startIndication(phone);
+      await say(phone, '0'); // cancela esta indicação
+      await say(phone, 'oi');
+      const term: PartnerTermAcceptance = await pendingTerm(phone);
+
+      // O termo assinado e não usado vale para a próxima indicação.
+      expect(term.status).toBe('ACCEPTED');
+      expect(await step(phone)).toBe('AWAITING_PRODUCT');
+
+      // Já usado numa proposta, um novo termo é pedido e a assinatura salva serve.
+      const conn = harness.orm.em.getConnection();
+      const proposalId: { id: string }[] = await conn.execute(
+        'SELECT id FROM credit_proposals LIMIT 1',
+      );
+      await conn.execute('UPDATE partner_term_acceptances SET proposal_id = ? WHERE id = ?', [
+        proposalId[0].id,
+        term.id,
+      ]);
+      await say(phone, '0');
+      await say(phone, 'oi');
+      const next: PartnerTermAcceptance = await pendingTerm(phone);
+      expect(next.id).not.toBe(term.id);
+      expect((await harness.partnerTerms.getByToken(next.token))?.hasSavedSignature).toBe(true);
+
+      const { outcome } = await signTerm(phone, 'approve', { useSavedSignature: true });
+
+      expect(outcome).toBe('accepted');
+      expect((await pendingTerm(phone)).signatureSource).toBe('saved');
+      expect(await step(phone)).toBe('AWAITING_PRODUCT');
+      await conn.execute('UPDATE partner_term_acceptances SET proposal_id = NULL WHERE id = ?', [
+        term.id,
+      ]);
+    });
+
+    it('refuses to accept without a signature', async () => {
+      const phone: string = newPhone();
+      await createPartner('Parceiro Sem Assinatura', phone);
+      await say(phone, 'oi');
+
+      await expect(signTerm(phone, 'approve', {})).rejects.toThrow('Assine no campo de assinatura');
+
+      expect((await pendingTerm(phone)).status).toBe('PENDING');
+      expect(await step(phone)).toBe('AWAITING_PARTNER_TERM');
+    });
+
+    it('declining the term ends the indication', async () => {
+      const phone: string = newPhone();
+      await createPartner('Parceiro Recusa', phone);
+      await say(phone, 'oi');
+
+      const { outcome, replies } = await signTerm(phone, 'reject');
+
+      expect(outcome).toBe('rejected');
+      expect(replies[0]).toContain(
+        'Indicação encerrada, porque o termo do parceiro não foi aceito',
+      );
+      expect(await step(phone)).toBe('IDLE');
+      expect((await signTerm(phone)).outcome).toBe('already-rejected');
+    });
+
+    it('an expired link cannot be signed', async () => {
+      const phone: string = newPhone();
+      await createPartner('Parceiro Atrasado', phone);
+      await say(phone, 'oi');
+      const term: PartnerTermAcceptance = await pendingTerm(phone);
+      await harness.orm.em
+        .getConnection()
+        .execute(
+          "UPDATE partner_term_acceptances SET expires_at = now() - interval '1 minute' WHERE id = ?",
+          [term.id],
+        );
+
+      expect((await harness.partnerTerms.getByToken(term.token))?.status).toBe('EXPIRED');
+      expect((await signTerm(phone)).outcome).toBe('expired');
+
+      // Ao mandar mensagem, o parceiro recebe um link novo.
+      const replies: string[] = await say(phone, 'oi');
+      expect(replies[0]).toContain('/aceite-parceiro/');
+      expect((await pendingTerm(phone)).id).not.toBe(term.id);
+    });
+
+    it('the proposal keeps the signed term as proof', async () => {
+      const phone: string = newPhone();
+      await createPartner('Parceiro Prova', phone, ['1.7']);
+      const clientCpf: string = cpf(`3${unique().slice(-7)}6`);
+      harness.documents.push(clientCpf);
+
+      await startIndication(phone);
+      await say(phone, '1');
+      await say(phone, 'José Indicado');
+      await say(phone, clientCpf);
+      await say(phone, '01/01/1970');
+      await say(phone, newPhone());
+      await say(phone, 'jose@example.com');
+      await say(phone, '1');
+      await say(phone, 'BRA2E19');
+      expect((await say(phone, '80000'))[0]).toContain('Obrigado pela indicação');
+
+      const term: PartnerTermAcceptance = await pendingTerm(phone);
+      const rows: { id: string; partner_accepted_at: Date; events: string }[] = await harness.orm.em
+        .getConnection()
+        .execute(
+          "SELECT p.id, p.partner_accepted_at, (SELECT string_agg(type, ',') FROM proposal_events e WHERE e.proposal_id = p.id) AS events FROM credit_proposals p JOIN clients c ON c.id = p.client_id WHERE c.document_number = ?",
+          [clientCpf],
+        );
+      expect(rows[0]?.id).toBe(term.proposal?.id as string);
+      expect(new Date(rows[0].partner_accepted_at).getTime()).toBe(
+        term.decidedAt?.getTime() as number,
+      );
+      expect(rows[0].events).toContain('PARTNER_TERM_ACCEPTED');
     });
   });
 });

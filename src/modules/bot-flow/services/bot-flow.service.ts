@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { EntityManager } from '@mikro-orm/postgresql';
 import { Injectable, Logger } from '@nestjs/common';
-import { acceptanceUrl } from '../../../common/config/acceptance.config';
+import { acceptanceUrl, partnerAcceptanceUrl } from '../../../common/config/acceptance.config';
 import { Document } from '../../../value-objects/document.vo';
 import { Email } from '../../../value-objects/email.vo';
 import { Money } from '../../../value-objects/money.vo';
@@ -28,6 +28,10 @@ import {
 } from '../../whatsapp/entities/consultation-log.entity';
 import { WhatsappProvider } from '../../whatsapp/providers/whatsapp.provider';
 import { BotSession } from '../entities/bot-session.entity';
+import {
+  PARTNER_TERM_TTL_MS,
+  PartnerTermAcceptance,
+} from '../entities/partner-term-acceptance.entity';
 import {
   AMOUNT_PROMPT,
   ASSET_TYPE_PROMPT,
@@ -60,9 +64,16 @@ import {
   operator_menu_message,
   operator_proposal_detail_message,
   operator_proposal_unavailable_message,
+  PARTNER_TERM_ALREADY_SIGNED_MESSAGE,
+  PARTNER_TERM_DECLINED_MESSAGE,
+  PARTNER_TERM_MISSING_MESSAGE,
+  PARTNER_TERM_SIGNED_MESSAGE,
+  PARTNER_TERM_SIGNED_RESTART_MESSAGE,
   PERSON_TYPE_PROMPT,
   PHONE_NOT_REGISTERED_MESSAGE,
   partner_greeting_message,
+  partner_term_link_message,
+  partner_term_reminder_message,
   person_type_invalid_message,
   product_chosen_message,
   product_menu_invalid_message,
@@ -71,8 +82,6 @@ import {
   RESPONSIBLE_NAME_PROMPT,
   responsible_email_prompt,
   responsible_phone_prompt,
-  TERM_ACCEPTANCE_INVALID_MESSAGE,
-  TERM_ACCEPTANCE_PROMPT,
 } from '../messages/bot-messages';
 import {
   type BirthDateResult,
@@ -124,7 +133,7 @@ const TEMP = {
   assetType: 'assetType',
   licensePlate: 'licensePlate',
   amount: 'amount',
-  acceptedTerm: 'acceptedTerm',
+  partnerTermId: 'partnerTermId',
   downPayment: 'downPayment',
   operatorProposals: 'operatorProposals',
   activeOperatorProposalId: 'activeOperatorProposalId',
@@ -238,7 +247,8 @@ export class BotFlowService {
       case 'AWAITING_LINK':
         return this.handleGreeting(context);
       case 'AWAITING_TERM_ACCEPTANCE':
-        return this.handleTermAcceptance(context);
+      case 'AWAITING_PARTNER_TERM':
+        return this.handlePartnerTermWaiting(context);
       case 'AWAITING_PRODUCT':
         return this.handleProductType(context);
       case 'AWAITING_PERSON_TYPE':
@@ -316,10 +326,119 @@ export class BotFlowService {
     this.reply(outbox, phone, PHONE_NOT_REGISTERED_MESSAGE);
   }
 
-  /** Começo da indicação, logo depois da saudação: o termo do parceiro. */
-  private async startPartnerTerm(context: FlowContext, _partner: Client): Promise<void> {
-    context.session.setCurrentStep('AWAITING_TERM_ACCEPTANCE');
-    this.reply(context.outbox, context.phone, TERM_ACCEPTANCE_PROMPT);
+  /**
+   * F08 (D06): toda indicação começa com o termo do parceiro, assinado numa
+   * página. O bot manda o link e espera; a página avisa o bot quando o
+   * parceiro assina (continueAfterPartnerTerm).
+   */
+  private async startPartnerTerm(context: FlowContext, partner: Client): Promise<void> {
+    const { em, session, phone, outbox } = context;
+
+    // Termo já assinado e ainda sem proposta (ex.: a conversa expirou logo depois
+    // da assinatura): vale para esta indicação.
+    const unused: PartnerTermAcceptance | null = await em.findOne(
+      PartnerTermAcceptance,
+      {
+        partner: partner.id,
+        status: 'ACCEPTED',
+        proposal: null,
+        decidedAt: { $gte: new Date(Date.now() - PARTNER_TERM_TTL_MS) },
+      },
+      { orderBy: { decidedAt: 'DESC' } },
+    );
+    if (unused) {
+      session.setTempData(TEMP.partnerTermId, unused.id);
+      this.reply(outbox, phone, PARTNER_TERM_ALREADY_SIGNED_MESSAGE);
+      await this.askProduct(context);
+      return;
+    }
+
+    const acceptance: PartnerTermAcceptance = PartnerTermAcceptance.create({
+      token: randomBytes(24).toString('hex'),
+      partner,
+      phone,
+    });
+    em.persist(acceptance);
+    session.setTempData(TEMP.partnerTermId, acceptance.id);
+    session.setCurrentStep('AWAITING_PARTNER_TERM');
+    this.reply(outbox, phone, partner_term_link_message(partnerAcceptanceUrl(acceptance.token)));
+  }
+
+  /** Mensagem antes de assinar: lembra o link (ou manda um novo, se o anterior venceu). */
+  private async handlePartnerTermWaiting(context: FlowContext): Promise<void> {
+    const { em, session, phone, outbox } = context;
+    const id: string | undefined = session.getTempDataKey<string>(TEMP.partnerTermId);
+    const acceptance: PartnerTermAcceptance | null = id
+      ? await em.findOne(PartnerTermAcceptance, { id })
+      : null;
+
+    if (acceptance?.status === 'ACCEPTED' && !acceptance.proposal) {
+      await this.askProduct(context);
+      return;
+    }
+
+    if (!acceptance || acceptance.status !== 'PENDING' || acceptance.isExpired()) {
+      const partner: Client | null = session.documentNumber
+        ? await em.findOne(Client, { documentNumber: session.documentNumber, isActive: true })
+        : null;
+      if (!partner) {
+        session.reset();
+        await this.handleGreeting(context);
+        return;
+      }
+      await this.startPartnerTerm(context, partner);
+      return;
+    }
+
+    this.reply(
+      outbox,
+      phone,
+      partner_term_reminder_message(partnerAcceptanceUrl(acceptance.token)),
+    );
+  }
+
+  /**
+   * F08: chamado pela página do termo depois da decisão do parceiro. Assinou:
+   * a conversa segue para o produto. Recusou: a indicação é encerrada.
+   */
+  public async continueAfterPartnerTerm(acceptanceId: string): Promise<void> {
+    const outbox: OutboundMessage[] = [];
+
+    await this.em.transactional(
+      async (em) => {
+        const acceptance: PartnerTermAcceptance | null = await em.findOne(PartnerTermAcceptance, {
+          id: acceptanceId,
+        });
+        if (!acceptance || acceptance.status === 'PENDING') return;
+
+        const phone: string = acceptance.phone;
+        await em.getConnection().execute('SELECT pg_advisory_xact_lock(hashtext(?))', [phone]);
+        const session: BotSession | null = await em.findOne(BotSession, { phone });
+        const waiting: boolean =
+          !!session &&
+          !session.isExpired() &&
+          session.currentStep === 'AWAITING_PARTNER_TERM' &&
+          session.getTempDataKey<string>(TEMP.partnerTermId) === acceptance.id;
+
+        if (acceptance.status === 'DECLINED') {
+          if (waiting && session) session.reset();
+          this.reply(outbox, phone, PARTNER_TERM_DECLINED_MESSAGE);
+          return;
+        }
+
+        if (!waiting || !session) {
+          this.reply(outbox, phone, PARTNER_TERM_SIGNED_RESTART_MESSAGE);
+          return;
+        }
+
+        session.setExpiresAt(new Date(Date.now() + SESSION_TTL_MS));
+        this.reply(outbox, phone, PARTNER_TERM_SIGNED_MESSAGE);
+        await this.askProduct({ em, session, phone, text: '', outbox });
+      },
+      { clear: true },
+    );
+
+    await this.flushOutbox(outbox);
   }
 
   /**
@@ -362,20 +481,6 @@ export class BotFlowService {
         [lastEight],
       );
     return rows.map((row) => row.id);
-  }
-
-  private async handleTermAcceptance(context: FlowContext): Promise<void> {
-    const { session, phone, text, outbox } = context;
-
-    if (text === '1') {
-      session.setTempData<boolean>(TEMP.acceptedTerm, true);
-      await this.askProduct(context);
-    } else if (text === '2') {
-      session.reset();
-      this.reply(outbox, phone, 'Indicação cancelada. Digite "0" se quiser recomeçar.');
-    } else {
-      this.reply(outbox, phone, TERM_ACCEPTANCE_INVALID_MESSAGE);
-    }
   }
 
   /**
@@ -816,7 +921,10 @@ export class BotFlowService {
     });
 
     if (alreadyRegistered) {
+      // O termo assinado ainda não foi usado: vale para a próxima tentativa.
+      const partnerTermId: string | undefined = session.getTempDataKey<string>(TEMP.partnerTermId);
       session.clearTempData();
+      if (partnerTermId) session.setTempData(TEMP.partnerTermId, partnerTermId);
       this.reply(
         outbox,
         phone,
@@ -832,6 +940,22 @@ export class BotFlowService {
     } catch {
       session.reset();
       this.reply(outbox, phone, INVALID_SESSION_MESSAGE);
+      return;
+    }
+
+    // F08: a indicação só vira proposta com o termo do parceiro assinado.
+    const partnerTermId: string | undefined = session.getTempDataKey<string>(TEMP.partnerTermId);
+    const partnerTerm: PartnerTermAcceptance | null = partnerTermId
+      ? await em.findOne(PartnerTermAcceptance, {
+          id: partnerTermId,
+          partner: partner.id,
+          status: 'ACCEPTED',
+          proposal: null,
+        })
+      : null;
+    if (!partnerTerm?.decidedAt) {
+      session.reset();
+      this.reply(outbox, phone, PARTNER_TERM_MISSING_MESSAGE);
       return;
     }
 
@@ -874,11 +998,27 @@ export class BotFlowService {
       responsibleEmail,
       responsibleBirthDate: personType === 'CORPORATE' ? birthDate : undefined,
       acceptanceToken,
-      partnerAcceptedAt: new Date(),
+      partnerAcceptedAt: partnerTerm.decidedAt,
     });
 
+    partnerTerm.proposal = proposal;
     em.persist(indicatedClient);
     em.persist(proposal);
+    em.persist(
+      ProposalEvent.create({
+        proposal,
+        type: PROPOSAL_EVENT_TYPES.PARTNER_TERM_ACCEPTED,
+        payload: {
+          acceptanceId: partnerTerm.id,
+          acceptedAt: partnerTerm.decidedAt.toISOString(),
+          phone: partnerTerm.phone,
+          termVersion: partnerTerm.termVersion ?? null,
+          signature: partnerTerm.signatureSource ?? null,
+          ip: partnerTerm.ip ?? null,
+          userAgent: partnerTerm.userAgent ?? null,
+        },
+      }),
+    );
     em.persist(
       ProposalEvent.create({
         proposal,

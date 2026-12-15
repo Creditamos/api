@@ -12,12 +12,14 @@ import { Supplier } from '../suppliers/supplier.entity';
 import { AcceptanceController } from './controllers/acceptance.controller';
 import { DashboardController } from './controllers/dashboard.controller';
 import { FnaiController } from './controllers/fnai.controller';
+import { PartnerAcceptanceController } from './controllers/partner-acceptance.controller';
 import { ProposalsController } from './controllers/proposals.controller';
 import { CreditProposal } from './entities/credit-proposal.entity';
 import { ProposalEvent } from './entities/proposal-event.entity';
 import { AcceptanceService } from './services/acceptance.service';
 import { CreditOfferService } from './services/credit-offer.service';
 import { FnaiService } from './services/fnai.service';
+import { PartnerAcceptanceService } from './services/partner-acceptance.service';
 import { PortalSubmissionService } from './services/portal-submission.service';
 import { PortalSubmissionScheduler } from './services/portal-submission-scheduler.service';
 import { ProposalsService } from './services/proposals.service';
@@ -38,12 +40,19 @@ import { ProposalsService } from './services/proposals.service';
     ClientsModule,
     StorageModule,
   ],
-  controllers: [ProposalsController, AcceptanceController, FnaiController, DashboardController],
+  controllers: [
+    ProposalsController,
+    AcceptanceController,
+    PartnerAcceptanceController,
+    FnaiController,
+    DashboardController,
+  ],
   providers: [
     ProposalsService,
     CreditOfferService,
     AcceptanceService,
     FnaiService,
+    PartnerAcceptanceService,
     PortalSubmissionService,
     PortalSubmissionScheduler,
   ],

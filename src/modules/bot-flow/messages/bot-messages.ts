@@ -40,13 +40,34 @@ export const INVALID_SESSION_MESSAGE: string =
 export const RATE_LIMIT_MESSAGE: string =
   'Você enviou muitas mensagens em pouco tempo. Tente novamente em um minuto.';
 
-export const TERM_ACCEPTANCE_PROMPT: string =
-  'Antes de prosseguir, você precisa ler e concordar com o Termo de Aceite do Parceiro.\n\n' +
-  'Declaro que estou ciente das regras de negócio e das condições para prosseguimento desta indicação.\n\n' +
-  '```\n1 - Li e concordo\n2 - Não concordo\n```\n';
+/** F08: link do termo do parceiro, enviado logo depois da saudação. */
+export function partner_term_link_message(url: string): string {
+  return (
+    'Antes de começar, leia e assine o termo do parceiro desta indicação:\n\n' +
+    `${url}\n\n` +
+    'Assim que você assinar, a indicação continua aqui.'
+  );
+}
 
-export const TERM_ACCEPTANCE_INVALID_MESSAGE: string =
-  'Para continuar, você deve concordar com o termo de aceite enviando 1, ou 0 para cancelar.';
+export function partner_term_reminder_message(url: string): string {
+  return `Para seguir com a indicação, falta assinar o termo do parceiro:\n\n${url}`;
+}
+
+export const PARTNER_TERM_SIGNED_MESSAGE: string = 'Termo assinado, obrigado! Vamos à indicação.';
+
+export const PARTNER_TERM_ALREADY_SIGNED_MESSAGE: string =
+  'Você já assinou o termo para esta indicação. Vamos seguir.';
+
+export const PARTNER_TERM_SIGNED_RESTART_MESSAGE: string =
+  'Termo assinado, obrigado! Para começar a indicação, é só mandar um oi.';
+
+export const PARTNER_TERM_DECLINED_MESSAGE: string =
+  'Indicação encerrada, porque o termo do parceiro não foi aceito. ' +
+  'Se mudar de ideia, é só mandar um oi.';
+
+export const PARTNER_TERM_MISSING_MESSAGE: string =
+  'Não encontramos o termo do parceiro assinado para esta indicação. ' +
+  'Mande um oi para começar de novo.';
 
 /** F23: menu com as linhas de produto habilitadas para o parceiro. */
 export function product_menu_message(labels: readonly string[]): string {

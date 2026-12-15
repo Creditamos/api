@@ -225,6 +225,7 @@ export function invalid_client_document_message(expected: 'cpf' | 'cnpj'): strin
 
 export interface OperatorMenuOption {
   index: number;
+  /** Nome do cliente, ou o resumo da proposta enquanto o termo não foi confirmado (F21). */
   clientName: string;
   value: string;
   /** F16: etapa atual, quando já saiu de "aguardando operador". */
@@ -291,24 +292,70 @@ export function proposal_code_label(code: number | null | undefined): string {
 }
 
 /**
- * F27: aviso ao operador de que recebeu uma proposta. O banco ainda não
- * pré-aprova nada: a análise é dele.
+ * F21 (D13): aviso ao operador de que recebeu uma proposta. Só o resumo, sem
+ * dados do cliente: eles chegam depois que ele confirma o termo pelo link.
  */
-export function operator_new_proposal_message(input: {
+export function operator_term_link_message(input: {
   operatorName: string;
-  clientName: string;
-  value: string;
   code?: number | null;
   productName?: string | null;
+  value: string;
+  url: string;
 }): string {
   const code: string = proposal_code_label(input.code);
-  const product: string = input.productName ? ` de ${input.productName}` : '';
+  const summary: string = [input.productName, input.value].filter(Boolean).join(', ');
   return (
-    `Olá, ${firstName(input.operatorName)}! Você recebeu a proposta${code ? ` ${code}` : ''}${product} ` +
-    `de ${input.clientName}, no valor de ${input.value}.\n\n` +
-    'Para analisar e registrar a decisão, mande um oi aqui no WhatsApp ou abra a proposta no painel.'
+    `Olá, ${firstName(input.operatorName)}! Nova proposta${code ? ` ${code}` : ''} (${summary}).\n\n` +
+    'Para ver os dados do cliente, confirme o termo de confidencialidade:\n\n' +
+    `${input.url}`
   );
 }
+
+/** F21: a proposta voltou para um operador que já tinha confirmado o termo dela. */
+export function operator_proposal_returned_message(input: {
+  operatorName: string;
+  code?: number | null;
+  productName?: string | null;
+  value: string;
+}): string {
+  const code: string = proposal_code_label(input.code);
+  const summary: string = [input.productName, input.value].filter(Boolean).join(', ');
+  return (
+    `Olá, ${firstName(input.operatorName)}! A proposta${code ? ` ${code}` : ''} (${summary}) voltou para você. ` +
+    'Mande um oi aqui para ver os dados e registrar a etapa.'
+  );
+}
+
+/** F21: o operador abriu uma proposta cujo termo ainda não confirmou. */
+export function operator_term_required_message(
+  code: number | null | undefined,
+  url: string,
+): string {
+  const label: string = proposal_code_label(code);
+  return (
+    `Para ver os dados do cliente da proposta${label ? ` ${label}` : ''}, confirme antes o termo de confidencialidade:\n\n` +
+    `${url}\n\n` +
+    'Assim que você confirmar, os dados chegam aqui. Digite outro número para abrir outra proposta (ou "0" para encerrar).'
+  );
+}
+
+/** F21: termo confirmado; em seguida vêm os dados e o menu da proposta. */
+export function operator_term_signed_message(code: number | null | undefined): string {
+  const label: string = proposal_code_label(code);
+  return `Termo confirmado. Estes são os dados da proposta${label ? ` ${label}` : ''}:`;
+}
+
+export function operator_term_declined_message(code: number | null | undefined): string {
+  const label: string = proposal_code_label(code);
+  return (
+    `Você não confirmou o termo da proposta${label ? ` ${label}` : ''}, então os dados do cliente continuam bloqueados. ` +
+    'Se mudar de ideia, abra a proposta pelo menu para receber um novo link.'
+  );
+}
+
+/** F21: a proposta já não está com este operador (troca de banco ou de operador). */
+export const OPERATOR_TERM_UNAVAILABLE_MESSAGE: string =
+  'Esta proposta não está mais com você, por isso o termo não vale mais. Mande um oi para ver as suas propostas.';
 
 // ── F16: avisos de cada etapa da análise ─────────────────────────────────────
 // Nunca mostram o nome do banco (F01) nem o motivo de uma recusa (D10).

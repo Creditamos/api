@@ -1,8 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { ProposalStatus, ProposalStatusEnum } from '../../value-objects/proposal-status.vo';
-import { operator_new_proposal_message } from '../bot-flow/messages/bot-messages';
-import { toBrl } from '../bot-flow/services/bot-flow.util';
 import { Operator } from '../operators/entities/operator.entity';
 import {
   OperatorRoutingService,
@@ -17,6 +15,10 @@ import {
   ProposalBankAttempt,
 } from '../proposals/entities/proposal-bank-attempt.entity';
 import { PROPOSAL_EVENT_TYPES, ProposalEvent } from '../proposals/entities/proposal-event.entity';
+import {
+  issueOperatorTerm,
+  revokePendingOperatorTerms,
+} from '../proposals/operator-terms/operator-terms';
 import { changeStage, type StageInput } from '../proposals/stages/proposal-stages';
 
 export interface OutgoingMessage {
@@ -289,6 +291,7 @@ export class BankRoutingService {
     this.setStatus(proposal, ProposalStatusEnum.AWAITING_OPERATOR);
     proposal.supplier = undefined;
     proposal.operator = undefined;
+    await revokePendingOperatorTerms(em, proposal.id);
     this.event(em, proposal, PROPOSAL_EVENT_TYPES.NO_BANK_AVAILABLE, {
       final: false,
       line: proposal.productSubclass?.name ?? null,
@@ -347,18 +350,14 @@ export class BankRoutingService {
       openCounts: routing.openCounts ?? null,
     });
 
+    // F21: o operador recebe só o resumo e o link do termo; os dados do cliente
+    // chegam depois que ele confirma. Links de outros operadores deixam de valer.
     const messages: OutgoingMessage[] = [];
-    if (operator?.phone) {
-      messages.push({
-        phone: operator.phone,
-        text: operator_new_proposal_message({
-          operatorName: operator.fullName,
-          clientName: proposal.client.name,
-          value: toBrl(proposal.requestedAmount),
-          code: proposal.code,
-          productName: proposal.productSubclass?.name ?? product.name,
-        }),
-      });
+    if (operator) {
+      const issue = await issueOperatorTerm(em, proposal, operator, { revokeOthers: true });
+      if (issue.message) messages.push(issue.message);
+    } else {
+      await revokePendingOperatorTerms(em, proposal.id);
     }
     return { outcome: { kind: 'sent', attempt, routing }, messages };
   }

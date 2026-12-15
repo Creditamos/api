@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { aceite_message, operator_new_proposal_message } from './bot-messages';
+import { aceite_message, operator_term_link_message } from './bot-messages';
 
 describe('aceite_message (F25)', () => {
   it('names the client, the partner, the product and the value', () => {
@@ -45,19 +45,20 @@ describe('aceite_message (F25)', () => {
   });
 });
 
-describe('operator_new_proposal_message (F27)', () => {
-  it('tells the operator the code, product, client and value, without pre-approval', () => {
-    const text: string = operator_new_proposal_message({
+describe('operator_term_link_message (F21)', () => {
+  it('tells the operator the code, product and value, with no client data', () => {
+    const text: string = operator_term_link_message({
       operatorName: 'Carla Mendes',
-      clientName: 'Maria Souza',
       value: 'R$ 150.000,00',
       code: 19,
       productName: 'CDC',
+      url: 'https://creditamos.com.br/aceite-operador/abc',
     });
 
     expect(text).toBe(
-      'Olá, Carla! Você recebeu a proposta #0019 de CDC de Maria Souza, no valor de R$ 150.000,00.\n\n' +
-        'Para analisar e registrar a decisão, mande um oi aqui no WhatsApp ou abra a proposta no painel.',
+      'Olá, Carla! Nova proposta #0019 (CDC, R$ 150.000,00).\n\n' +
+        'Para ver os dados do cliente, confirme o termo de confidencialidade:\n\n' +
+        'https://creditamos.com.br/aceite-operador/abc',
     );
     expect(text).not.toContain('pré-aprovada');
   });

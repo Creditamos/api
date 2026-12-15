@@ -126,6 +126,18 @@ export class ProposalsController {
     return new StreamableFile(image, { type: 'image/png', length: image.byteLength });
   }
 
+  /** F21: assinatura usada pelo operador no termo desta proposta. */
+  @Get(':id/operator-signature/:acceptanceId')
+  @Scope('proposals:read')
+  public async operatorSignature(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('acceptanceId', ParseUUIDPipe) acceptanceId: string,
+  ): Promise<StreamableFile> {
+    const image: Uint8Array | null = await this.evidence.operatorSignature(id, acceptanceId);
+    if (!image) throw new HttpException('Signature not found', HttpStatus.NOT_FOUND);
+    return new StreamableFile(image, { type: 'image/png', length: image.byteLength });
+  }
+
   /** F09: conversa da indicação com o parceiro e os avisos de etapa. */
   @Get(':id/conversation')
   @Scope('proposals:read')

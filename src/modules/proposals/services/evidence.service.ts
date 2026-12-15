@@ -4,6 +4,7 @@ import { type TermText, termText } from '../../../common/terms/term-texts';
 import { PartnerTermAcceptance } from '../../bot-flow/entities/partner-term-acceptance.entity';
 import { StorageService } from '../../storage/storage.service';
 import { CreditProposal } from '../entities/credit-proposal.entity';
+import { OperatorTermAcceptance } from '../entities/operator-term-acceptance.entity';
 import { PROPOSAL_EVENT_TYPES, ProposalEvent } from '../entities/proposal-event.entity';
 import { type ConversationMessage, ProposalsService } from './proposals.service';
 
@@ -27,8 +28,8 @@ export interface EvidenceAcceptance {
 export interface ProposalEvidence {
   partner: (EvidenceAcceptance & { linkSentAt: string | null }) | null;
   client: (EvidenceAcceptance & { linkSentAt: string | null; signerName: string | null }) | null;
-  /** F21: termo do operador, quando existir. */
-  operator: EvidenceAcceptance | null;
+  /** F21: termos dos operadores que receberam os dados (um por operador, em ordem). */
+  operators: (EvidenceAcceptance & { id: string; linkSentAt: string | null })[];
   conversation: ConversationMessage[];
 }
 
@@ -108,7 +109,26 @@ export class EvidenceService {
               linkSentAt: linkSent?.createdAt.toISOString() ?? null,
             }
           : null,
-      operator: null,
+      operators: (
+        await em.find(
+          OperatorTermAcceptance,
+          { proposal: id, status: 'ACCEPTED' },
+          { populate: ['operator'], orderBy: { decidedAt: 'ASC' } },
+        )
+      ).map((accepted) => ({
+        id: accepted.id,
+        name: accepted.operator.fullName,
+        document: accepted.operator.cpf ?? null,
+        phone: accepted.phone ?? null,
+        acceptedAt: accepted.decidedAt?.toISOString() ?? null,
+        ip: accepted.ip ?? null,
+        userAgent: accepted.userAgent ?? null,
+        signatureSource: accepted.signatureSource ?? null,
+        hasSignature: !!accepted.signatureKey,
+        termVersion: accepted.termVersion ?? null,
+        term: termText(accepted.termVersion),
+        linkSentAt: accepted.createdAt.toISOString(),
+      })),
       conversation: (await this.proposals.conversation(id)) ?? [],
     };
   }
@@ -118,6 +138,15 @@ export class EvidenceService {
     const term: PartnerTermAcceptance | null = await this.partnerTerm(this.em.fork(), id);
     if (!term?.signatureKey) return null;
     return this.storage.readSignature(term.signatureKey);
+  }
+
+  /** F21: assinatura usada pelo operador no termo daquela proposta. */
+  public async operatorSignature(id: string, acceptanceId: string): Promise<Uint8Array | null> {
+    const accepted: OperatorTermAcceptance | null = await this.em
+      .fork()
+      .findOne(OperatorTermAcceptance, { id: acceptanceId, proposal: id, status: 'ACCEPTED' });
+    if (!accepted?.signatureKey) return null;
+    return this.storage.readSignature(accepted.signatureKey);
   }
 
   private partnerTerm(

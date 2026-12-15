@@ -13,15 +13,18 @@ import { Supplier } from '../suppliers/supplier.entity';
 import { AcceptanceController } from './controllers/acceptance.controller';
 import { DashboardController } from './controllers/dashboard.controller';
 import { FnaiController } from './controllers/fnai.controller';
+import { OperatorAcceptanceController } from './controllers/operator-acceptance.controller';
 import { PartnerAcceptanceController } from './controllers/partner-acceptance.controller';
 import { ProposalsController } from './controllers/proposals.controller';
 import { CreditProposal } from './entities/credit-proposal.entity';
+import { OperatorTermAcceptance } from './entities/operator-term-acceptance.entity';
 import { ProposalBankAttempt } from './entities/proposal-bank-attempt.entity';
 import { ProposalEvent } from './entities/proposal-event.entity';
 import { AcceptanceService } from './services/acceptance.service';
 import { CreditOfferService } from './services/credit-offer.service';
 import { EvidenceService } from './services/evidence.service';
 import { FnaiService } from './services/fnai.service';
+import { OperatorAcceptanceService } from './services/operator-acceptance.service';
 import { OperatorAssignmentService } from './services/operator-assignment.service';
 import { PartnerAcceptanceService } from './services/partner-acceptance.service';
 import { ProposalsService } from './services/proposals.service';
@@ -32,6 +35,7 @@ import { ProposalsService } from './services/proposals.service';
       CreditProposal,
       ProposalEvent,
       ProposalBankAttempt,
+      OperatorTermAcceptance,
       Client,
       Product,
       Operator,
@@ -48,6 +52,7 @@ import { ProposalsService } from './services/proposals.service';
     ProposalsController,
     AcceptanceController,
     PartnerAcceptanceController,
+    OperatorAcceptanceController,
     FnaiController,
     DashboardController,
   ],
@@ -57,6 +62,7 @@ import { ProposalsService } from './services/proposals.service';
     AcceptanceService,
     FnaiService,
     PartnerAcceptanceService,
+    OperatorAcceptanceService,
     OperatorAssignmentService,
     EvidenceService,
   ],

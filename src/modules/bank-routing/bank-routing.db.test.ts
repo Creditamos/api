@@ -28,9 +28,15 @@ import { ProductClass } from '../products/entities/product-class.entity';
 import { ProductSubclass } from '../products/entities/product-subclass.entity';
 import { ProductsService } from '../products/services/products.service';
 import { CreditProposal } from '../proposals/entities/credit-proposal.entity';
+import { OperatorTermAcceptance } from '../proposals/entities/operator-term-acceptance.entity';
 import { ProposalBankAttempt } from '../proposals/entities/proposal-bank-attempt.entity';
 import { ProposalEvent } from '../proposals/entities/proposal-event.entity';
+import { EvidenceService } from '../proposals/services/evidence.service';
+import { OperatorAcceptanceService } from '../proposals/services/operator-acceptance.service';
 import { OperatorAssignmentService } from '../proposals/services/operator-assignment.service';
+import { ProposalsService } from '../proposals/services/proposals.service';
+import type { StorageService } from '../storage/storage.service';
+import { CompanySupplier } from '../suppliers/entities/company-supplier.entity';
 import { Supplier } from '../suppliers/supplier.entity';
 import type { WhatsappProvider } from '../whatsapp/providers/whatsapp.provider';
 import { BankRoutingService } from './bank-routing.service';
@@ -91,6 +97,72 @@ suite('bank routing (Postgres)', () => {
       new BankRoutingService(new OperatorRoutingService()),
       whatsapp,
     );
+
+  const newBot = (): BotFlowService =>
+    new BotFlowService(
+      orm.em.fork(),
+      whatsapp,
+      { lookup: async () => ({ status: 'unavailable' }) } as unknown as CnpjLookupService,
+      new BankRoutingService(new OperatorRoutingService()),
+    );
+
+  /** PNG de 1×1, como a página manda a assinatura desenhada. */
+  const PNG: string =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const storage = {
+    saveSignature: async (_png: Buffer, ownerId: string) => ({
+      url: '',
+      key: `signatures/${ownerId}/teste.png`,
+      mimeType: 'image/png',
+      size: 1,
+    }),
+    readSignature: async () => new Uint8Array([1]),
+  } as unknown as StorageService;
+
+  const operatorTerms = (bot: BotFlowService = newBot()): OperatorAcceptanceService =>
+    new OperatorAcceptanceService(
+      orm.em.fork(),
+      storage,
+      new BankRoutingService(new OperatorRoutingService()),
+      assignment(),
+      bot,
+    );
+
+  /** Link em aberto do operador para a proposta (o que o bot mandou). */
+  async function pendingTerm(
+    proposalId: string,
+    operatorId: string,
+  ): Promise<OperatorTermAcceptance> {
+    return orm.em
+      .fork()
+      .findOneOrFail(
+        OperatorTermAcceptance,
+        { proposal: proposalId, operator: operatorId, status: 'PENDING' },
+        { orderBy: { createdAt: 'DESC' } },
+      );
+  }
+
+  /** F21: o operador confirma o termo na página (assinatura nova ou a salva). */
+  async function sign(
+    proposalId: string,
+    operatorId: string,
+    options: { saved?: boolean; bot?: BotFlowService } = {},
+  ): Promise<string> {
+    const term: OperatorTermAcceptance = await pendingTerm(proposalId, operatorId);
+    const result = await operatorTerms(options.bot).decide(
+      term.token,
+      'approve',
+      options.saved
+        ? { useSavedSignature: true, termVersion: 'operador-teste' }
+        : { signature: PNG, termVersion: 'operador-teste' },
+      { ip: '10.0.0.1', userAgent: 'teste' },
+    );
+    return result.outcome;
+  }
+
+  /** Mesmo telefone, com ou sem o 55 (o bot responde no formato canônico). */
+  const samePhone = (a: string, b: string): boolean =>
+    a.replace(/^55/, '') === b.replace(/^55/, '');
 
   async function line(): Promise<ProductSubclass> {
     const em = orm.em.fork();
@@ -228,6 +300,10 @@ suite('bank routing (Postgres)', () => {
         'DELETE FROM proposal_bank_attempts WHERE proposal_id IN (SELECT id FROM credit_proposals WHERE client_id = ?)',
         [id],
       );
+      await conn.execute(
+        'DELETE FROM operator_term_acceptances WHERE proposal_id IN (SELECT id FROM credit_proposals WHERE client_id = ?)',
+        [id],
+      );
       await conn.execute('DELETE FROM credit_proposals WHERE client_id = ?', [id]);
       await conn.execute('DELETE FROM clients WHERE id = ?', [id]);
     }
@@ -264,8 +340,15 @@ suite('bank routing (Postgres)', () => {
     expect(saved.operator?.id).toBe(first.operator?.id);
     const list = await attempts(created.id);
     expect(list.map((a) => [a.supplier.id, a.decision])).toEqual([[first.supplier.id, 'PENDING']]);
-    expect(await eventTypes(created.id)).toEqual(['BANK_SENT', 'OPERATOR_ASSIGNED']);
+    expect((await eventTypes(created.id)).sort()).toEqual([
+      'BANK_SENT',
+      'OPERATOR_ASSIGNED',
+      'OPERATOR_TERM_SENT',
+    ]);
+    // F21: o operador recebe só o resumo e o link do termo, sem o nome do cliente.
     expect(sent.map((m) => m.phone)).toEqual([first.operator?.phone ?? '']);
+    expect(sent[0].text).toContain('/aceite-operador/');
+    expect(sent[0].text).not.toContain(created.client.name);
   });
 
   it('first bank approves: the proposal is approved', async () => {
@@ -491,12 +574,7 @@ suite('bank routing (Postgres)', () => {
     await assignment().forwardById(created.id);
     const phone: string = first.operator?.phone ?? '';
     botPhones.push(phone);
-    const bot = new BotFlowService(
-      orm.em.fork(),
-      whatsapp,
-      { lookup: async () => ({ status: 'unavailable' }) } as unknown as CnpjLookupService,
-      new BankRoutingService(new OperatorRoutingService()),
-    );
+    const bot = newBot();
     const say = async (text: string): Promise<string[]> => {
       const before: number = sent.length;
       await bot.handleMessage(phone, text);
@@ -504,7 +582,8 @@ suite('bank routing (Postgres)', () => {
     };
 
     await say('oi');
-    await say('1');
+    expect((await say('1'))[0]).toContain('confirme antes o termo');
+    expect(await sign(created.id, first.operator?.id ?? '', { bot })).toBe('accepted');
     expect((await say('6'))[0]).toContain('Qual o motivo da recusa?');
     expect((await say('9'))[0]).toContain('Qual o motivo da recusa?');
     const before: number = sent.length;
@@ -534,42 +613,49 @@ suite('bank routing (Postgres)', () => {
     const phone: string = first.operator?.phone ?? '';
     const secondPhone: string = second.operator?.phone ?? '';
     botPhones.push(phone, secondPhone);
-    const bot = new BotFlowService(
-      orm.em.fork(),
-      whatsapp,
-      { lookup: async () => ({ status: 'unavailable' }) } as unknown as CnpjLookupService,
-      new BankRoutingService(new OperatorRoutingService()),
-    );
+    const bot = newBot();
     const say = async (who: string, text: string) => {
       const before: number = sent.length;
       await bot.handleMessage(who, text);
+      return sent.slice(before);
+    };
+    const signing = async (operatorId: string) => {
+      const before: number = sent.length;
+      expect(await sign(created.id, operatorId, { bot })).toBe('accepted');
       return sent.slice(before);
     };
     const toOthers = (messages: { phone: string; text: string }[]) =>
       messages.filter((m) => m.phone === partnerPhone || m.phone === clientPhone);
 
     await say(phone, 'oi');
-    const menu = (await say(phone, '1'))[0].text;
-    expect(menu).toContain('1 - Em análise');
+    expect((await say(phone, '1'))[0].text).toContain('confirme antes o termo');
+
+    // F21: ao confirmar o termo, a proposta vai para "Em análise" e o operador recebe os dados.
+    let out = await signing(first.operator?.id ?? '');
+    expect(toOthers(out).map((m) => m.phone)).toEqual([partnerPhone, clientPhone]);
+    expect(toOthers(out)[0].text).toContain('está em análise');
+    expect(toOthers(out)[0].text).not.toContain('Banco');
+    const toOperator = out.filter((m) => samePhone(m.phone, phone)).map((m) => m.text);
+    expect(toOperator[0]).toContain('Termo confirmado');
+    const menu = toOperator[1];
+    expect(menu).toContain(created.client.name);
     expect(menu).toContain('6 - Recusar');
+    expect(menu).not.toContain('1 - Em análise');
     expect(menu).not.toContain('4 - Contrato enviado');
 
     // Recusa do primeiro banco: troca de banco, sem aviso ao parceiro nem ao cliente.
     await say(phone, '6');
     const rejected = await say(phone, '1');
     expect(toOthers(rejected)).toHaveLength(0);
-    expect(rejected.map((m) => m.phone)).toContain(secondPhone);
+    const toSecond = rejected.filter((m) => m.phone === secondPhone);
+    expect(toSecond).toHaveLength(1);
+    expect(toSecond[0].text).toContain('/aceite-operador/');
+    expect(toSecond[0].text).not.toContain(created.client.name);
 
-    // Segundo banco: em análise → documentos → aprovada → contrato → crédito.
-    await say(secondPhone, 'oi');
-    await say(secondPhone, '1');
-    let out = await say(secondPhone, '1');
-    expect(out[0].text).toContain('Etapa registrada: Em análise');
-    expect(toOthers(out).map((m) => m.phone)).toEqual([partnerPhone, clientPhone]);
+    // Segundo banco: termo → em análise → documentos → aprovada → contrato → crédito.
+    out = await signing(second.operator?.id ?? '');
     expect(toOthers(out)[0].text).toContain('está em análise');
-    expect(toOthers(out)[0].text).not.toContain('Banco');
 
-    await say(secondPhone, '1');
     expect((await say(secondPhone, '2'))[0].text).toContain('Quais documentos');
     out = await say(secondPhone, 'comprovante de renda e CNH');
     expect(toOthers(out)[1].text).toContain(
@@ -597,8 +683,9 @@ suite('bank routing (Postgres)', () => {
     const notices = await orm.em
       .fork()
       .find(ProposalEvent, { proposal: created.id, type: 'NOTICE_SENT' });
-    // Autorização não passa pelo aceite aqui: 5 etapas × parceiro e cliente.
-    expect(notices).toHaveLength(10);
+    // Autorização não passa pelo aceite aqui: "em análise" nos dois bancos, mais
+    // documentos, aprovada, contrato e crédito, para parceiro e cliente.
+    expect(notices).toHaveLength(12);
 
     // Proposta com crédito liberado sai do menu do operador.
     const finalMenu = out.filter((m) => !toOthers([m]).length).at(-1)?.text ?? '';
@@ -623,5 +710,202 @@ suite('bank routing (Postgres)', () => {
     expect(sent.at(-1)?.text).toContain('foi cancelada');
     const list = await assignment().bankAttempts(created.id);
     expect(list.map((a) => a.decision)).toEqual(['CLOSED']);
+  });
+  it('F21: client data stays hidden until the operator signs, and the saved signature is reused', async () => {
+    const subclass = await line();
+    const first = await bank(subclass, 1);
+    const operatorId: string = first.operator?.id ?? '';
+    const phone: string = first.operator?.phone ?? '';
+    botPhones.push(phone);
+    const one = await proposal(subclass);
+    const two = await proposal(subclass);
+    await assignment().forwardById(one.id);
+    await assignment().forwardById(two.id);
+
+    const bot = newBot();
+    const say = async (text: string): Promise<string[]> => {
+      const before: number = sent.length;
+      await bot.handleMessage(phone, text);
+      return sent
+        .slice(before)
+        .filter((m) => samePhone(m.phone, phone))
+        .map((m) => m.text);
+    };
+
+    // Antes do termo: menu sem o nome do cliente, e abrir a proposta manda só o link.
+    const menu: string = (await say('oi')).join('\n');
+    expect(menu).toContain('termo pendente');
+    expect(menu).not.toContain(one.client.name);
+    expect(menu).not.toContain(two.client.name);
+    const opened: string = (await say('1')).join('\n');
+    expect(opened).toContain('/aceite-operador/');
+    expect(opened).not.toContain(one.client.name);
+    expect(opened).not.toContain('Documento:');
+    // O link repetido é o mesmo, enquanto vale.
+    const again: string = (await say('1')).join('\n');
+    expect(again).toContain((await pendingTerm(one.id, operatorId)).token);
+
+    // A página não mostra dados do cliente.
+    const summary = await operatorTerms().getByToken((await pendingTerm(one.id, operatorId)).token);
+    expect(summary).toMatchObject({
+      status: 'PENDING',
+      hasSavedSignature: false,
+      value: 'R$ 50.000,00',
+    });
+    expect(JSON.stringify(summary)).not.toContain(one.client.name);
+
+    // Assinatura salva sem nunca ter assinado: recusada.
+    await expect(sign(one.id, operatorId, { saved: true, bot })).rejects.toThrow('Assine');
+
+    expect(await sign(one.id, operatorId, { bot })).toBe('accepted');
+    expect((await reload(one.id)).status).toBe('REVIEW');
+    const second = await operatorTerms().getByToken((await pendingTerm(two.id, operatorId)).token);
+    expect(second?.hasSavedSignature).toBe(true);
+    expect(await sign(two.id, operatorId, { saved: true, bot })).toBe('accepted');
+
+    const terms = await orm.em
+      .fork()
+      .find(OperatorTermAcceptance, { operator: operatorId }, { orderBy: { decidedAt: 'ASC' } });
+    expect(terms.map((t) => [t.status, t.signatureSource, t.ip, t.termVersion])).toEqual([
+      ['ACCEPTED', 'new', '10.0.0.1', 'operador-teste'],
+      ['ACCEPTED', 'saved', '10.0.0.1', 'operador-teste'],
+    ]);
+    // Link já usado não serve de novo.
+    const reused = await operatorTerms().decide(terms[0].token, 'approve', { signature: PNG });
+    expect(reused.outcome).toBe('already-accepted');
+
+    // Depois do termo, o menu mostra o cliente e a proposta abre com os dados.
+    const unlocked: string = (await say('0')).join('\n');
+    expect(unlocked).toContain(one.client.name);
+    expect(await eventTypes(one.id)).toContain('OPERATOR_TERM_ACCEPTED');
+
+    // Comprovantes (F10): o termo do operador aparece com a assinatura.
+    const em = orm.em.fork();
+    const proposals = new ProposalsService(
+      em.getRepository(CreditProposal),
+      em.getRepository(Client),
+      em.getRepository(Product),
+      em.getRepository(CompanySupplier),
+      em.getRepository(Supplier),
+      em.getRepository(Operator),
+      em.getRepository(ProposalEvent),
+      null as never,
+      null as never,
+      em,
+      null as never,
+    );
+    const proof = await new EvidenceService(em, proposals, storage).gather(one.id);
+    expect(proof?.operators).toHaveLength(1);
+    expect(proof?.operators[0]).toMatchObject({
+      name: first.operator?.fullName,
+      phone,
+      ip: '10.0.0.1',
+      signatureSource: 'new',
+      hasSignature: true,
+    });
+    const detail = await proposals.findOne(one.id);
+    expect((detail as unknown as { operatorTerm: { status: string } }).operatorTerm.status).toBe(
+      'ACCEPTED',
+    );
+  });
+
+  it('F21: links of a former operator and expired links are refused; the new operator signs again', async () => {
+    const subclass = await line();
+    const first = await bank(subclass, 1);
+    const second = await bank(subclass, 2);
+    const created = await proposal(subclass, 'INDIVIDUAL', { partnerPhone: '5511944443333' });
+    await assignment().forwardById(created.id);
+    const firstTerm = await pendingTerm(created.id, first.operator?.id ?? '');
+
+    // Sem resposta: vai ao próximo banco; o link do primeiro operador deixa de valer.
+    sent.length = 0;
+    await assignment().nextBank(created.id, 'Gestor');
+    expect(sent.map((m) => m.phone)).toEqual([second.operator?.phone ?? '']);
+    const stale = await operatorTerms().decide(firstTerm.token, 'approve', { signature: PNG });
+    expect(stale.outcome).toBe('unavailable');
+    expect((await operatorTerms().getByToken(firstTerm.token))?.status).toBe('REVOKED');
+
+    // Link vencido.
+    const secondTerm = await pendingTerm(created.id, second.operator?.id ?? '');
+    const em = orm.em.fork();
+    await em.nativeUpdate(
+      OperatorTermAcceptance,
+      { id: secondTerm.id },
+      { expiresAt: new Date(Date.now() - 1000) },
+    );
+    expect((await operatorTerms().getByToken(secondTerm.token))?.status).toBe('EXPIRED');
+    const expired = await operatorTerms().decide(secondTerm.token, 'approve', { signature: PNG });
+    expect(expired.outcome).toBe('expired');
+    expect((await reload(created.id)).status).toBe('AWAITING_OPERATOR');
+
+    // Ao abrir a proposta pelo bot, o operador recebe um link novo.
+    const phone: string = second.operator?.phone ?? '';
+    botPhones.push(phone);
+    const bot = newBot();
+    await bot.handleMessage(phone, 'oi');
+    sent.length = 0;
+    await bot.handleMessage(phone, '1');
+    const fresh = await pendingTerm(created.id, second.operator?.id ?? '');
+    expect(fresh.id).not.toBe(secondTerm.id);
+    expect(sent[0].text).toContain(fresh.token);
+
+    // Troca manual de operador pelo painel: o novo operador assina o termo dele.
+    const other = Operator.create({
+      supplier: orm.em.fork().getReference(Supplier, second.supplier.id),
+      code: `OPX${unique()}`,
+      fullName: 'Operador Manual',
+      cpf: document(`6${unique().slice(0, 8)}`),
+      phone: `55119${unique()}9`,
+    });
+    await orm.em.fork().persist(other).flush();
+    const pem = orm.em.fork();
+    const proposals = new ProposalsService(
+      pem.getRepository(CreditProposal),
+      pem.getRepository(Client),
+      pem.getRepository(Product),
+      pem.getRepository(CompanySupplier),
+      pem.getRepository(Supplier),
+      pem.getRepository(Operator),
+      pem.getRepository(ProposalEvent),
+      null as never,
+      null as never,
+      pem,
+      assignment(),
+    );
+    sent.length = 0;
+    await proposals.updateOperator(created.id, other.id);
+    expect(sent.map((m) => m.phone)).toEqual([other.phone ?? '']);
+    expect(sent[0].text).toContain('/aceite-operador/');
+    const replaced = await operatorTerms().decide(fresh.token, 'approve', { signature: PNG });
+    expect(replaced.outcome).toBe('unavailable');
+
+    // O novo operador assina: a proposta vai para "Em análise" com os avisos.
+    sent.length = 0;
+    expect(await sign(created.id, other.id)).toBe('accepted');
+    expect((await reload(created.id)).status).toBe('REVIEW');
+    expect(
+      sent.some((m) => m.phone === '5511944443333' && m.text.includes('está em análise')),
+    ).toBe(true);
+  });
+
+  it('F21: the manager sees an alert when the operator has not signed after 24 h', async () => {
+    const subclass = await line();
+    const first = await bank(subclass, 1);
+    const created = await proposal(subclass);
+    await assignment().forwardById(created.id);
+    const term = await pendingTerm(created.id, first.operator?.id ?? '');
+    const em = orm.em.fork();
+    const states = async () =>
+      (await import('../proposals/operator-terms/operator-terms')).operatorTermStates(
+        orm.em.fork(),
+        [await orm.em.fork().findOneOrFail(CreditProposal, { id: created.id })],
+      );
+    expect((await states()).get(created.id)).toMatchObject({ status: 'PENDING', overdue: false });
+    await em.nativeUpdate(
+      OperatorTermAcceptance,
+      { id: term.id },
+      { createdAt: new Date(Date.now() - 25 * 60 * 60 * 1000) },
+    );
+    expect((await states()).get(created.id)).toMatchObject({ status: 'PENDING', overdue: true });
   });
 });

@@ -58,6 +58,13 @@ export class Operator {
   @Property({ type: 'timestamptz', nullable: true })
   public lastAssignedAt?: Date;
 
+  /** F21: assinatura do termo do operador (storage privado), reaproveitada nas próximas propostas. */
+  @Property({ type: 'string', length: 255, nullable: true, hidden: true })
+  public signatureKey?: string;
+
+  @Property({ type: 'timestamptz', nullable: true })
+  public signatureUpdatedAt?: Date;
+
   @Property({ type: 'timestamptz', defaultRaw: 'CURRENT_TIMESTAMP' })
   public createdAt: Date = new Date();
 

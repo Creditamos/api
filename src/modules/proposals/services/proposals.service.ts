@@ -1,4 +1,5 @@
 import type { EntityRepository } from '@mikro-orm/core';
+import { wrap } from '@mikro-orm/core';
 import { InjectRepository } from '@mikro-orm/nestjs';
 import { EntityManager } from '@mikro-orm/postgresql';
 import { BadRequestException, Injectable } from '@nestjs/common';
@@ -20,6 +21,12 @@ import { WhatsappProvider } from '../../whatsapp/providers/whatsapp.provider';
 import type { NewProposalClientDto } from '../dto/create-proposal.dto';
 import { type AssetType, CreditProposal } from '../entities/credit-proposal.entity';
 import { PROPOSAL_EVENT_TYPES, ProposalEvent } from '../entities/proposal-event.entity';
+import {
+  issueOperatorTerm,
+  OPERATOR_TERM_OPEN_STATUSES,
+  operatorTermStates,
+  revokePendingOperatorTerms,
+} from '../operator-terms/operator-terms';
 import { OperatorAssignmentService } from './operator-assignment.service';
 
 type NewProposalClient = Pick<
@@ -125,11 +132,24 @@ export class ProposalsService {
   ): Promise<CreditProposal[]> {
     const statuses = parseStatusFilter(options.status);
     // Mais nova primeiro: o Painel usa esta ordem em "Propostas recentes" (P19).
-    return this.repo.find(statuses ? { status: { $in: statuses } } : {}, {
-      populate: ['client', 'product', 'productSubclass', 'supplier', 'operator'],
-      orderBy: { createdAt: 'DESC' },
-      limit: options.limit,
-    });
+    const proposals: CreditProposal[] = await this.repo.find(
+      statuses ? { status: { $in: statuses } } : {},
+      {
+        populate: ['client', 'product', 'productSubclass', 'supplier', 'operator'],
+        orderBy: { createdAt: 'DESC' },
+        limit: options.limit,
+      },
+    );
+    // F21: termo do operador atual (o painel destaca o que passou de 24 h).
+    const terms = await operatorTermStates(this.em, proposals);
+    return proposals.map(
+      (proposal) =>
+        // Serializa como antes (relações não carregadas saem só com o id).
+        ({
+          ...wrap(proposal).toObject(),
+          operatorTerm: terms.get(proposal.id) ?? null,
+        }) as unknown as CreditProposal,
+    );
   }
 
   /**
@@ -191,7 +211,14 @@ export class ProposalsService {
       { orderBy: { createdAt: 'ASC' } },
     );
 
-    return { ...proposal, events } as CreditProposal & { events: ProposalEvent[] };
+    const terms = await operatorTermStates(this.em, [proposal]);
+    return {
+      ...proposal,
+      events,
+      operatorTerm: terms.get(proposal.id) ?? null,
+    } as unknown as CreditProposal & {
+      events: ProposalEvent[];
+    };
   }
 
   public async create(data: {
@@ -358,22 +385,31 @@ export class ProposalsService {
   ): Promise<CreditProposal | null> {
     const proposal = await this.repo.findOne(
       { id },
-      { populate: ['client', 'product', 'supplier', 'operator'] },
+      { populate: ['client', 'product', 'productSubclass', 'supplier', 'operator'] },
     );
     if (!proposal) return null;
 
+    const previous: string | undefined = proposal.operator?.id;
+    let notice: { phone: string; text: string } | null = null;
     if (operatorId === null) {
       proposal.operator = null as unknown as Operator;
+      await revokePendingOperatorTerms(this.em, proposal.id);
     } else {
       const operator = await this.operatorRepo.findOne({ id: operatorId, isActive: true });
       if (!operator) {
         throw new BadRequestException('Operador não encontrado ou inativo');
       }
       proposal.operator = operator;
+      // F21: o novo operador assina o termo dele antes de ver os dados.
+      if (previous !== operator.id && OPERATOR_TERM_OPEN_STATUSES.includes(proposal.status)) {
+        const issue = await issueOperatorTerm(this.em, proposal, operator, { revokeOthers: true });
+        notice = issue.message;
+      }
     }
 
     proposal.updatedAt = new Date();
     await this.em.persist(proposal).flush();
+    if (notice) await this.assignment.notify(notice);
     return proposal;
   }
 

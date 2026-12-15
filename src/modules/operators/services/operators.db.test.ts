@@ -455,9 +455,11 @@ suite('operators (Postgres)', () => {
     });
 
     // F16: o cliente recebe "autorizou"; o operador, o aviso da proposta.
+    // F21: o aviso ao operador leva só o resumo e o link do termo.
     const toOperator = sent.filter((m) => m.phone === '5521977776666');
     expect(toOperator).toHaveLength(1);
-    expect(toOperator[0].text).toContain('Você recebeu a proposta #');
+    expect(toOperator[0].text).toContain('Nova proposta #');
+    expect(toOperator[0].text).toContain('/aceite-operador/');
     expect(toOperator[0].text).not.toContain('pré-aprovada');
     const toClient = sent.filter((m) => m.phone === '5521955554444');
     expect(toClient.map((m) => m.text)).toEqual([

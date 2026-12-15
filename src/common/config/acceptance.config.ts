@@ -17,3 +17,8 @@ export function acceptanceUrl(token: string): string {
 export function partnerAcceptanceUrl(token: string): string {
   return `${loadAcceptanceConfig().baseUrl}/aceite-parceiro/${encodeURIComponent(token)}`;
 }
+
+/** F21: página onde o operador confirma o termo de cada proposta que assume. */
+export function operatorAcceptanceUrl(token: string): string {
+  return `${loadAcceptanceConfig().baseUrl}/aceite-operador/${encodeURIComponent(token)}`;
+}

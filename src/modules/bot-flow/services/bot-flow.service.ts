@@ -1,7 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import { EntityManager } from '@mikro-orm/postgresql';
 import { Injectable, Logger } from '@nestjs/common';
-import { acceptanceUrl, partnerAcceptanceUrl } from '../../../common/config/acceptance.config';
+import {
+  acceptanceUrl,
+  operatorAcceptanceUrl,
+  partnerAcceptanceUrl,
+} from '../../../common/config/acceptance.config';
 import { Document } from '../../../value-objects/document.vo';
 import { Email } from '../../../value-objects/email.vo';
 import { Money } from '../../../value-objects/money.vo';
@@ -23,6 +27,7 @@ import {
   type AssetType,
   CreditProposal,
 } from '../../proposals/entities/credit-proposal.entity';
+import { OperatorTermAcceptance } from '../../proposals/entities/operator-term-acceptance.entity';
 import {
   BANK_REJECTION_REASONS,
   type BankRejectionReason,
@@ -31,6 +36,11 @@ import {
   PROPOSAL_EVENT_TYPES,
   ProposalEvent,
 } from '../../proposals/entities/proposal-event.entity';
+import {
+  acceptedOperatorTerm,
+  acceptedProposalIds,
+  issueOperatorTerm,
+} from '../../proposals/operator-terms/operator-terms';
 import { OPERATOR_STAGES, type StageInput } from '../../proposals/stages/proposal-stages';
 import {
   ConsultationLog,
@@ -72,6 +82,7 @@ import {
   OPERATOR_DOCUMENTS_MESSAGE,
   OPERATOR_INVALID_AMOUNT_MESSAGE,
   OPERATOR_REJECT_REASON_MESSAGE,
+  OPERATOR_TERM_UNAVAILABLE_MESSAGE,
   type OperatorMenuOption,
   type OperatorStageOption,
   operator_authenticated_message,
@@ -81,6 +92,9 @@ import {
   operator_rejection_confirmed_message,
   operator_stage_confirmed_message,
   operator_stage_menu_message,
+  operator_term_declined_message,
+  operator_term_required_message,
+  operator_term_signed_message,
   PARTNER_TERM_ALREADY_SIGNED_MESSAGE,
   PARTNER_TERM_DECLINED_MESSAGE,
   PARTNER_TERM_MISSING_MESSAGE,
@@ -95,6 +109,7 @@ import {
   product_chosen_message,
   product_menu_invalid_message,
   product_menu_message,
+  proposal_code_label,
   proposal_created_message,
   RESPONSIBLE_NAME_PROMPT,
   responsible_email_prompt,
@@ -149,6 +164,13 @@ const OPERATOR_STATUS_LABELS: Record<string, string> = {
   APPROVED: 'aprovada',
   CONTRACT_SENT: 'contrato enviado',
 };
+
+/** F21: como a proposta aparece no menu antes do termo (sem o nome do cliente). */
+function lockedProposalLabel(proposal: CreditProposal): string {
+  const code: string = proposal_code_label(proposal.code);
+  const product: string = proposal.productSubclass?.name ?? proposal.product?.name ?? 'sem produto';
+  return `${code ? `Proposta ${code}` : 'Proposta'} (${product}, termo pendente)`;
+}
 
 /** F16: só as etapas possíveis a partir da etapa atual. */
 function operatorStageOptions(status: string): OperatorStageOption[] {
@@ -1246,9 +1268,87 @@ export class BotFlowService {
       return;
     }
 
+    // F21: antes do termo, nada de dados do cliente; vai só o link.
+    if (!(await acceptedOperatorTerm(em, proposal.id, operatorId))) {
+      await this.sendOperatorTermLink(context, proposal);
+      return;
+    }
+
     session.setTempData(TEMP.activeOperatorProposalId, proposalId);
     session.setCurrentStep('OPERATOR_DECISION');
     this.reply(outbox, phone, this.operatorStageMenu(proposal));
+  }
+
+  /** F21: link do termo da proposta (o mesmo, se ainda vale, ou um novo). */
+  private async sendOperatorTermLink(
+    context: FlowContext,
+    proposal: CreditProposal,
+  ): Promise<void> {
+    const { em, session, phone, outbox } = context;
+    const operator: Operator = await em.findOneOrFail(Operator, {
+      id: session.operatorId as string,
+    });
+    const issue = await issueOperatorTerm(em, proposal, operator, {
+      revokeOthers: proposal.operator?.id === operator.id,
+    });
+    const url: string = operatorAcceptanceUrl(issue.acceptance.token);
+    session.clearTempDataKey(TEMP.activeOperatorProposalId);
+    session.setCurrentStep('OPERATOR_SELECT');
+    this.reply(outbox, phone, operator_term_required_message(proposal.code, url));
+  }
+
+  /**
+   * F21: chamado pela página do termo depois da decisão do operador. Confirmou:
+   * o bot manda os dados do cliente e o menu da proposta. Recusou: avisa que os
+   * dados continuam bloqueados.
+   */
+  public async continueAfterOperatorTerm(acceptanceId: string): Promise<void> {
+    const outbox: OutboundMessage[] = [];
+    let sender: string | undefined;
+
+    await this.em.transactional(
+      async (em) => {
+        const acceptance: OperatorTermAcceptance | null = await em.findOne(
+          OperatorTermAcceptance,
+          { id: acceptanceId },
+          { populate: ['operator'] },
+        );
+        const raw: string | undefined = acceptance?.operator.phone ?? acceptance?.phone;
+        if (!acceptance || !raw || acceptance.status === 'PENDING') return;
+        // A sessão é guardada pelo telefone canônico, como em handleMessage.
+        const phone: string = this.canonicalOrRaw(raw);
+        sender = phone;
+
+        await em.getConnection().execute('SELECT pg_advisory_xact_lock(hashtext(?))', [phone]);
+        const proposal: CreditProposal | null = await em.findOne(
+          CreditProposal,
+          { id: acceptance.proposal.id, status: { $in: [...OPERATOR_OPEN_STATUSES] } },
+          { populate: [...BANK_ROUTING_POPULATE] },
+        );
+
+        if (acceptance.status === 'DECLINED') {
+          this.reply(outbox, phone, operator_term_declined_message(proposal?.code));
+          return;
+        }
+        if (acceptance.status !== 'ACCEPTED' || !proposal) {
+          this.reply(outbox, phone, OPERATOR_TERM_UNAVAILABLE_MESSAGE);
+          return;
+        }
+
+        const session: BotSession = await this.acquireSession(em, phone);
+        session.setOperatorId(acceptance.operator.id);
+        session.setDocumentNumber(acceptance.operator.cpf);
+        session.setExpiresAt(new Date(Date.now() + SESSION_TTL_MS));
+        session.setTempData(TEMP.activeOperatorProposalId, proposal.id);
+        session.setCurrentStep('OPERATOR_DECISION');
+        this.reply(outbox, phone, operator_term_signed_message(proposal.code));
+        this.reply(outbox, phone, this.operatorStageMenu(proposal));
+      },
+      { clear: true },
+    );
+
+    if (sender) await this.logOutsideTransaction(sender, null, new Date(), outbox);
+    await this.flushOutbox(outbox);
   }
 
   private operatorStageMenu(proposal: CreditProposal): string {
@@ -1443,7 +1543,12 @@ export class BotFlowService {
       },
       { populate: [...BANK_ROUTING_POPULATE] },
     );
-    if (proposal) return proposal;
+    if (proposal && session.operatorId) {
+      if (await acceptedOperatorTerm(em, proposal.id, session.operatorId)) return proposal;
+      // F21: sem o termo, a proposta não abre (nem pelo menu de etapas).
+      await this.sendOperatorTermLink(context, proposal);
+      return null;
+    }
 
     this.reply(outbox, phone, operator_proposal_unavailable_message());
     session.clearTempDataKey(TEMP.operatorProposals);
@@ -1487,7 +1592,11 @@ export class BotFlowService {
           },
         ],
       },
-      { populate: ['client'], limit: 20, orderBy: { createdAt: 'ASC' } },
+      {
+        populate: ['client', 'product', 'productSubclass'],
+        limit: 20,
+        orderBy: { createdAt: 'ASC' },
+      },
     );
 
     session.setTempData(
@@ -1495,9 +1604,15 @@ export class BotFlowService {
       proposals.map((proposal) => proposal.id),
     );
 
+    // F21: o nome do cliente só aparece depois do termo daquela proposta.
+    const unlocked: Set<string> = await acceptedProposalIds(
+      em,
+      operatorId,
+      proposals.map((proposal) => proposal.id),
+    );
     const options: OperatorMenuOption[] = proposals.map((proposal, index) => ({
       index: index + 1,
-      clientName: proposal.client.name,
+      clientName: unlocked.has(proposal.id) ? proposal.client.name : lockedProposalLabel(proposal),
       value: toBrl(proposal.getRequestedAmount().toString()),
       stage: OPERATOR_STATUS_LABELS[proposal.status],
     }));

@@ -2,7 +2,8 @@
  * F10: o texto exato de cada versão dos termos, para a pasta de provas mostrar
  * o que cada pessoa aceitou (e não o texto atual).
  *
- * Cópia dos textos da landing (src/lib/partner-term.ts e authorization-term.ts).
+ * Cópia dos textos da landing (src/lib/partner-term.ts, operator-term.ts e
+ * authorization-term.ts).
  * Ao publicar uma versão nova lá (F22), acrescente-a aqui com a mesma chave:
  * as antigas ficam, porque continuam valendo para os aceites já feitos.
  */
@@ -21,6 +22,16 @@ export const TERM_TEXTS: Record<string, TermText> = {
     text:
       'Ao assinar, para esta indicação:\n\n' +
       '1. Sou responsável e corresponsável pela veracidade dos dados que informar sobre a pessoa ou a empresa indicada nesta indicação.\n\n2. Declaro que conheço a pessoa indicada (ou quem responde pela empresa indicada) e que ela sabe desta indicação e concorda com ela.\n\n3. Concordo com a política de indicação e de comissionamento da Creditamos.\n\n4. Sei que a Creditamos guarda este aceite, com data, hora, telefone, endereço IP e a assinatura usada, como prova desta indicação.',
+  },
+  'operador-prov-2026-12-16': {
+    kind: 'operator',
+    title: 'Termo de confidencialidade do operador (provisório)',
+    text:
+      'Ao confirmar, para esta proposta:\n\n' +
+      '1. Recebo os dados do cliente desta proposta só para analisar o pedido de crédito no banco em que atuo.\n\n' +
+      '2. Não copio, não repasso e não uso esses dados para nenhum outro fim, nem depois de encerrada a análise.\n\n' +
+      '3. Guardo os dados com sigilo e sigo a Lei Geral de Proteção de Dados (LGPD, Lei nº 13.709/2018).\n\n' +
+      '4. Sei que a Creditamos guarda este aceite, com data, hora, telefone, endereço IP e a assinatura usada, como prova de que recebi estes dados.',
   },
   '1.0-2026-12-09': {
     kind: 'client',

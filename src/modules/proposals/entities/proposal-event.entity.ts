@@ -22,6 +22,12 @@ export const PROPOSAL_EVENT_TYPES = {
   STATUS_CHANGED: 'STATUS_CHANGED',
   /** F16: aviso de etapa enviado ao parceiro ou ao cliente (com número e texto). */
   NOTICE_SENT: 'NOTICE_SENT',
+  /** F21: link do termo de confidencialidade enviado ao operador. */
+  OPERATOR_TERM_SENT: 'OPERATOR_TERM_SENT',
+  /** F21: operador confirmou o termo; os dados do cliente foram liberados para ele. */
+  OPERATOR_TERM_ACCEPTED: 'OPERATOR_TERM_ACCEPTED',
+  /** F21: operador recusou o termo; os dados continuam bloqueados. */
+  OPERATOR_TERM_DECLINED: 'OPERATOR_TERM_DECLINED',
 } as const;
 
 export type ProposalEventType = (typeof PROPOSAL_EVENT_TYPES)[keyof typeof PROPOSAL_EVENT_TYPES];

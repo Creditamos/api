@@ -287,6 +287,21 @@ export function aceite_message(input: AceiteMessageInput): string {
   );
 }
 
+/**
+ * F24: link do aceite no Seguro Saúde. Sem valor: o preço sai da cotação do
+ * corretor; o cliente autoriza o contato e a cotação.
+ */
+export function health_aceite_message(input: Omit<AceiteMessageInput, 'value'>): string {
+  const partner: string = input.partnerName?.trim()
+    ? `${input.partnerName.trim()}, seu parceiro aqui da Creditamos,`
+    : 'Um parceiro da Creditamos';
+  return (
+    `Olá, ${input.clientName}! ${partner} pediu uma cotação de Seguro Saúde para você.\n\n` +
+    'Para seguir, confira os dados e autorize a cotação no link abaixo:\n\n' +
+    input.url
+  );
+}
+
 export function indication_already_registered_message(document: string): string {
   return (
     `O documento ${document} já possui um cadastro ativo na Creditamos. ` +

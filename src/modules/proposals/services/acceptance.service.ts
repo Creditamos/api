@@ -32,6 +32,10 @@ export interface AcceptanceSummary {
   /** O cliente já tem uma assinatura salva, que pode reaproveitar neste aceite. */
   hasSavedSignature: boolean;
   productName: string | null;
+  /** F24: no Seguro Saúde a página não mostra valor nem bem. */
+  productKind: 'CREDIT' | 'HEALTH';
+  /** F24: quantas pessoas a cotação cobre (só a contagem: as idades não vão ao link público). */
+  healthLives: number | null;
   // Sem o banco (F01): o link é público e o cliente não deve saber para qual banco vai.
   requestedAmount: string;
   downPayment: string | null;
@@ -273,6 +277,8 @@ export function buildAcceptanceSummary(proposal: CreditProposal): AcceptanceSumm
         }
       : null,
     productName: proposal.productSubclass?.name ?? proposal.product?.name ?? null,
+    productKind: proposal.healthQuote ? 'HEALTH' : 'CREDIT',
+    healthLives: proposal.healthQuote?.livesCount ?? null,
     requestedAmount: proposal.getRequestedAmount().toString(),
     downPayment: proposal.getDownPayment()?.toString() ?? null,
     assetType: proposal.assetType ?? null,

@@ -1,6 +1,7 @@
 import { Entity, ManyToOne, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
 import { randomUUIDv7 } from 'bun';
 import { Money } from '../../../value-objects/money.vo';
+import type { HealthQuote } from '../../bot-flow/questionnaires/health';
 import { Client } from '../../clients/entities/client.entity';
 import { Operator } from '../../operators/entities/operator.entity';
 import { Product } from '../../products/entities/product.entity';
@@ -118,6 +119,10 @@ export class CreditProposal {
   /** Valor estimado do veículo (mercado ou FIPE); o valor pedido é `requestedAmount`. */
   @Property({ type: 'decimal', precision: 15, scale: 2, nullable: true })
   public vehicleValue?: string;
+
+  /** F24 (D15): respostas do Seguro Saúde para a cotação (sem valor pedido). */
+  @Property({ type: 'json', nullable: true })
+  public healthQuote?: HealthQuote;
 
   @Property({ type: 'decimal', precision: 15, scale: 2, nullable: true })
   public downPayment?: string;

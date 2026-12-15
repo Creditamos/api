@@ -2,7 +2,7 @@ import { Money } from '../../../value-objects/money.vo';
 import type { ClientPersonType } from '../../clients/entities/client-class.entity';
 import type { AssetType } from '../../proposals/entities/credit-proposal.entity';
 
-export type ProductType = 'FINANCIAMENTO' | 'REFINANCIAMENTO';
+export type ProductType = 'FINANCIAMENTO' | 'REFINANCIAMENTO' | 'SAUDE';
 
 const INDIVIDUAL_TOKENS: ReadonlySet<string> = new Set([
   '01',
@@ -222,6 +222,7 @@ export interface BotProductLine {
 export const BOT_PRODUCT_LINES: readonly BotProductLine[] = [
   { code: '1.1', type: 'FINANCIAMENTO', label: 'CDC: Financiamento' },
   { code: '1.7', type: 'REFINANCIAMENTO', label: 'Refinanciamento de veículo' },
+  { code: '2.1', type: 'SAUDE', label: 'Seguro Saúde' },
 ];
 
 /** Linhas do bot habilitadas, na ordem do bot, a partir dos códigos do parceiro. */

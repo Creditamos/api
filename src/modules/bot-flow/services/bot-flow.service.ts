@@ -72,6 +72,7 @@ import {
   cpf_prompt,
   DOWN_PAYMENT_INVALID_MESSAGE,
   DOWN_PAYMENT_PROMPT,
+  health_aceite_message,
   INDICATION_CANCELLED_MESSAGE,
   INVALID_ACCOUNT_MESSAGE,
   INVALID_AGENCY_MESSAGE,
@@ -136,6 +137,20 @@ import {
   VEHICLE_YEAR_PROMPT,
   vehicle_owner_prompt,
 } from '../messages/bot-messages';
+import {
+  buildHealthQuote,
+  HEALTH_QUESTIONNAIRE,
+  type HealthQuote,
+  healthQuoteSummary,
+} from '../questionnaires/health';
+import {
+  type AnswerOutcome,
+  type Answers,
+  answerQuestion,
+  nextQuestion,
+  type Question,
+  type QuestionnaireContext,
+} from '../questionnaires/questionnaire';
 import {
   type BirthDateResult,
   BOT_PRODUCT_LINES,
@@ -248,6 +263,7 @@ const TEMP = {
   agency: 'agency',
   account: 'account',
   accountDigit: 'accountDigit',
+  questionnaire: 'questionnaire',
   operatorProposals: 'operatorProposals',
   activeOperatorProposalId: 'activeOperatorProposalId',
 } as const;
@@ -474,6 +490,8 @@ export class BotFlowService {
         return this.handleAssetType(context);
       case 'AWAITING_LICENSE_PLATE':
         return this.handleLicensePlate(context);
+      case 'AWAITING_QUESTIONNAIRE':
+        return this.handleQuestionnaire(context);
       case 'AWAITING_AMOUNT':
         return this.handleAmount(context);
       case 'AWAITING_DOWN_PAYMENT':
@@ -957,8 +975,53 @@ export class BotFlowService {
     }
 
     session.setTempData('responsibleEmail', email.value);
+    // F24: o Seguro Saúde não tem bem, valor nem conta: segue para as perguntas do produto.
+    if (session.getTempDataKey<ProductType>(TEMP.productType) === 'SAUDE') {
+      this.startQuestionnaire(context);
+      return;
+    }
     session.setCurrentStep('AWAITING_ASSET_TYPE');
     this.reply(outbox, phone, ASSET_TYPE_PROMPT);
+  }
+
+  // ── F24 (D15): perguntas por produto (hoje, só o Seguro Saúde) ───────────
+
+  private questionnaireContext(session: BotSession): QuestionnaireContext {
+    return {
+      corporate: session.getTempDataKey<ClientPersonType>(TEMP.personType) === 'CORPORATE',
+      holderBirthDate: session.getTempDataKey<string>(TEMP.birthDate),
+      now: new Date(),
+    };
+  }
+
+  private startQuestionnaire(context: FlowContext): void {
+    const { session, phone, outbox } = context;
+    const ctx: QuestionnaireContext = this.questionnaireContext(session);
+    const first: Question | null = nextQuestion(HEALTH_QUESTIONNAIRE, {}, ctx);
+    session.setTempData<Answers>(TEMP.questionnaire, {});
+    session.setCurrentStep('AWAITING_QUESTIONNAIRE');
+    if (first) this.reply(outbox, phone, first.prompt({}, ctx));
+  }
+
+  private async handleQuestionnaire(context: FlowContext): Promise<void> {
+    const { session, phone, text, outbox } = context;
+    const ctx: QuestionnaireContext = this.questionnaireContext(session);
+    const answers: Answers = session.getTempDataKey<Answers>(TEMP.questionnaire) ?? {};
+    const outcome: AnswerOutcome = answerQuestion(HEALTH_QUESTIONNAIRE, answers, text, ctx);
+    if (outcome.kind === 'error') {
+      this.reply(outbox, phone, outcome.reply);
+      return;
+    }
+    session.setTempData<Answers>(TEMP.questionnaire, outcome.answers);
+    if (outcome.kind === 'next') {
+      this.reply(outbox, phone, outcome.reply);
+      return;
+    }
+    const quote: HealthQuote = buildHealthQuote(outcome.answers, ctx);
+    this.reply(outbox, phone, healthQuoteSummary(quote, ctx.now));
+    // Sem valor pedido: o preço sai da cotação do corretor.
+    session.setTempData(TEMP.amount, '0');
+    await this.confirmAndPersist(context);
   }
 
   private async handleAssetType(context: FlowContext): Promise<void> {
@@ -1404,6 +1467,12 @@ export class BotFlowService {
     });
 
     // F14: respostas próprias do Refinanciamento.
+    // F24: respostas do Seguro Saúde.
+    if (productType === 'SAUDE') {
+      const answers: Answers | undefined = session.getTempDataKey<Answers>(TEMP.questionnaire);
+      if (answers)
+        proposal.healthQuote = buildHealthQuote(answers, this.questionnaireContext(session));
+    }
     if (productType === 'REFINANCIAMENTO') {
       proposal.vehiclePaidOff = session.getTempDataKey<boolean>(TEMP.vehiclePaidOff) ?? undefined;
       proposal.vehicleOwner = session.getTempDataKey<'CLIENT' | 'RELATIVE'>(TEMP.vehicleOwner);
@@ -1456,13 +1525,19 @@ export class BotFlowService {
     this.reply(
       outbox,
       responsiblePhone,
-      aceite_message({
-        clientName,
-        partnerName: partner.name,
-        productName: line?.name,
-        value: toBrl(requestedAmount.toString()),
-        url: acceptanceUrl(acceptanceToken),
-      }),
+      productType === 'SAUDE'
+        ? health_aceite_message({
+            clientName,
+            partnerName: partner.name,
+            url: acceptanceUrl(acceptanceToken),
+          })
+        : aceite_message({
+            clientName,
+            partnerName: partner.name,
+            productName: line?.name,
+            value: toBrl(requestedAmount.toString()),
+            url: acceptanceUrl(acceptanceToken),
+          }),
     );
   }
 
@@ -1852,7 +1927,9 @@ export class BotFlowService {
     const options: OperatorMenuOption[] = proposals.map((proposal, index) => ({
       index: index + 1,
       clientName: unlocked.has(proposal.id) ? proposal.client.name : lockedProposalLabel(proposal),
-      value: toBrl(proposal.getRequestedAmount().toString()),
+      value: proposal.healthQuote
+        ? 'cotação de saúde'
+        : toBrl(proposal.getRequestedAmount().toString()),
       stage: OPERATOR_STATUS_LABELS[proposal.status],
     }));
 
@@ -1860,6 +1937,16 @@ export class BotFlowService {
   }
 
   private buildOperatorDetail(proposal: CreditProposal): string {
+    // F24: no Seguro Saúde não há valor nem bem; vão as respostas da cotação.
+    if (proposal.healthQuote) {
+      return [
+        `Cliente: ${proposal.client.name}`,
+        `Documento: ${Document.create(proposal.client.documentNumber).getFormatted()}`,
+        `Telefone: ${proposal.client.phone}`,
+        `Fornecedor: ${proposal.supplier?.name ?? '—'}`,
+        healthQuoteSummary(proposal.healthQuote),
+      ].join('\n');
+    }
     const assetLabel: string = proposal.assetType
       ? (ASSET_TYPE_LABELS[proposal.assetType as AssetType] ?? proposal.assetType)
       : '—';
@@ -1938,7 +2025,9 @@ export class BotFlowService {
         ? 'CDC: Financiamento'
         : productType === 'REFINANCIAMENTO'
           ? 'CDC: Refinanciamento'
-          : '—';
+          : productType === 'SAUDE'
+            ? 'Seguro Saúde'
+            : '—';
 
     const lines: string[] = [
       `Produto: ${productLabel}`,

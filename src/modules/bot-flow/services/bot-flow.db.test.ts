@@ -925,4 +925,73 @@ suite('bot flow (Postgres)', () => {
       expect((await say(phone, 'BRA2E19'))[0]).toContain('valor total do bem');
     });
   });
+
+  describe('F24: health insurance questionnaire', () => {
+    async function healthOf(clientCpf: string): Promise<Record<string, unknown> | undefined> {
+      const rows: Record<string, unknown>[] = await harness.orm.em
+        .getConnection()
+        .execute(
+          'SELECT p.requested_amount, p.asset_type, p.health_quote, s.code AS line FROM credit_proposals p JOIN clients c ON c.id = p.client_id LEFT JOIN product_subclasses s ON s.id = p.product_subclass_id WHERE c.document_number = ?',
+          [clientCpf],
+        );
+      return rows[0];
+    }
+
+    it('asks the product questions instead of asset, value and account, and saves the answers', async () => {
+      const phone: string = newPhone();
+      await createPartner('Parceiro Saúde', phone, ['2.1']);
+      const clientCpf: string = cpf(`5${unique().slice(-7)}1`);
+      harness.documents.push(clientCpf);
+      const clientPhone: string = newPhone();
+
+      await startIndication(phone);
+      await say(phone, '1'); // Pessoa Física
+      await say(phone, 'Sara Saude');
+      await say(phone, clientCpf);
+      await say(phone, '05/03/1980');
+      await say(phone, clientPhone);
+      expect((await say(phone, 'sara@example.com'))[0]).toContain('Para quem é o plano?');
+      expect(await step(phone)).toBe('AWAITING_QUESTIONNAIRE');
+      expect((await say(phone, '3'))[0]).toContain('Opção inválida'); // empresa só na PJ
+      expect((await say(phone, '2'))[0]).toContain('cidade e estado');
+      expect((await say(phone, 'Campinas'))[0]).toBeDefined();
+      await say(phone, 'Campinas/SP');
+      await say(phone, '2');
+      expect((await say(phone, '10/10/2015'))[0]).toContain('parentesco');
+      await say(phone, '2'); // Filho(a)
+      await say(phone, '2'); // não tem plano
+      await say(phone, '2'); // apartamento
+      await say(phone, '1'); // aceita coparticipação
+      await say(phone, 'pular');
+      const done: string[] = await say(phone, 'Advogado');
+      expect(done[0]).toContain('Resumo do Seguro Saúde');
+      expect(done[0]).toContain('Filho(a)');
+      expect(done.join('\n')).toContain('Obrigado pela indicação');
+      expect(done.join('\n')).not.toContain('R$');
+
+      const toClient: string[] = harness.sent
+        .filter((m) => m.phone.endsWith(clientPhone.slice(2)))
+        .map((m) => m.text);
+      expect(toClient.join('\n')).toContain('cotação de Seguro Saúde');
+      expect(toClient.join('\n')).not.toContain('R$');
+
+      const row = await healthOf(clientCpf);
+      expect(row).toMatchObject({ requested_amount: '0.00', asset_type: null, line: '2.1' });
+      expect(row?.health_quote).toMatchObject({
+        planFor: 'FAMILY',
+        city: 'Campinas',
+        state: 'SP',
+        livesCount: 2,
+        lives: [
+          { order: 1, relation: 'HOLDER', birthDate: '1980-03-05' },
+          { order: 2, relation: 'CHILD', birthDate: '2015-10-10' },
+        ],
+        currentPlan: null,
+        room: 'PRIVATE',
+        copay: true,
+        hospital: null,
+        profession: 'Advogado',
+      });
+    });
+  });
 });

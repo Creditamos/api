@@ -160,6 +160,29 @@ export const AMOUNT_PROMPT: string = 'Digite o valor total do bem.';
 
 export const DOWN_PAYMENT_PROMPT: string = 'Digite o valor da entrada.';
 
+/** F13: conta corrente do cliente (na PJ, a conta da empresa). */
+export function bank_code_prompt(corporate: boolean): string {
+  return (
+    `Qual o banco da conta corrente ${corporate ? 'da empresa' : 'do cliente'}? ` +
+    'Digite o código do banco, com 3 números.\n' +
+    'Exemplos: 001 Banco do Brasil, 104 Caixa, 237 Bradesco, 341 Itaú, 033 Santander, 260 Nubank.'
+  );
+}
+
+export const INVALID_BANK_CODE_MESSAGE: string =
+  'Código do banco inválido. Digite só os 3 números do código (ex.: 341).';
+
+export const AGENCY_PROMPT: string = 'Digite o número da agência (ex.: 1234 ou 1234-5).';
+
+export const INVALID_AGENCY_MESSAGE: string =
+  'Agência inválida. Digite até 5 números e, se houver, o dígito (ex.: 1234 ou 1234-5).';
+
+export const ACCOUNT_PROMPT: string =
+  'Digite o número da conta corrente com o dígito (ex.: 12345-6).';
+
+export const INVALID_ACCOUNT_MESSAGE: string =
+  'Conta inválida. Digite o número da conta com o dígito (ex.: 12345-6).';
+
 export const DOWN_PAYMENT_INVALID_MESSAGE: string =
   'O Valor Da Entrada Precisa Ser Menor Ou Igual Ao Valor Total Do Crédito. Tente novamente.';
 

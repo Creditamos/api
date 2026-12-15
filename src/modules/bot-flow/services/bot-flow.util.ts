@@ -297,3 +297,32 @@ export function pendingCompanyName(cnpj: string): string {
       : digits;
   return `Razão social a confirmar (CNPJ ${formatted})`;
 }
+
+// ── F13: conta corrente do cliente ───────────────────────────────────────────
+
+/** Código do banco (COMPE) com 3 números: "1" vira "001". Só números. */
+export function parseBankCode(text: string): string | null {
+  const value: string = text.trim();
+  if (!/^\d{1,3}$/.test(value)) return null;
+  const code: string = value.padStart(3, '0');
+  return code === '000' ? null : code;
+}
+
+/** Agência com até 5 números e, se houver, o dígito ("1234" ou "1234-5"). */
+export function parseAgency(text: string): string | null {
+  const value: string = text.replace(/[\s.]/g, '');
+  const match: RegExpExecArray | null = /^(\d{1,5})(?:-([\dxX]))?$/.exec(value);
+  if (!match || /^0+$/.test(match[1])) return null;
+  return match[2] ? `${match[1]}-${match[2].toUpperCase()}` : match[1];
+}
+
+/**
+ * Conta corrente com o dígito: "12345-6", ou "123456" (o último número é o
+ * dígito). Até 12 números antes do dígito.
+ */
+export function parseAccount(text: string): { account: string; digit: string } | null {
+  const value: string = text.replace(/[\s.]/g, '');
+  const match: RegExpExecArray | null = /^(\d{1,12})-?([\dxX])$/.exec(value);
+  if (!match || /^0+$/.test(match[1])) return null;
+  return { account: match[1], digit: match[2].toUpperCase() };
+}

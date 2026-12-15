@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'bun:test';
 import {
   botLinesFor,
+  parseAccount,
+  parseAgency,
   parseAssetType,
+  parseBankCode,
   parseBirthDate,
   parseProductType,
   pickProductLine,
@@ -120,5 +123,34 @@ describe('parseBirthDate (F12)', () => {
   it('refuses anyone under 18, counting the birthday', () => {
     expect(parseBirthDate('15/12/2008', today)).toEqual({ ok: true, value: '2008-12-15' });
     expect(parseBirthDate('16/12/2008', today)).toEqual({ ok: false, reason: 'underage' });
+  });
+});
+
+describe('F13: bank account parsing', () => {
+  it('pads the bank code to 3 digits and refuses anything else', () => {
+    expect(parseBankCode('341')).toBe('341');
+    expect(parseBankCode(' 1 ')).toBe('001');
+    expect(parseBankCode('33')).toBe('033');
+    expect(parseBankCode('000')).toBeNull();
+    expect(parseBankCode('Itaú')).toBeNull();
+    expect(parseBankCode('3410')).toBeNull();
+  });
+
+  it('accepts the agency with or without its digit', () => {
+    expect(parseAgency('1234')).toBe('1234');
+    expect(parseAgency('1234-x')).toBe('1234-X');
+    expect(parseAgency('0001')).toBe('0001');
+    expect(parseAgency('0000')).toBeNull();
+    expect(parseAgency('123456')).toBeNull();
+    expect(parseAgency('ag 12')).toBeNull();
+  });
+
+  it('splits the account and its digit', () => {
+    expect(parseAccount('12345-6')).toEqual({ account: '12345', digit: '6' });
+    expect(parseAccount('1234 56')).toEqual({ account: '12345', digit: '6' });
+    expect(parseAccount('98.765-x')).toEqual({ account: '98765', digit: 'X' });
+    expect(parseAccount('7')).toBeNull();
+    expect(parseAccount('00000-0')).toBeNull();
+    expect(parseAccount('conta 123')).toBeNull();
   });
 });

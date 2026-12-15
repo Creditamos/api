@@ -54,11 +54,14 @@ import {
   PartnerTermAcceptance,
 } from '../entities/partner-term-acceptance.entity';
 import {
+  ACCOUNT_PROMPT,
+  AGENCY_PROMPT,
   AMOUNT_PROMPT,
   ASSET_TYPE_PROMPT,
   aceite_message,
   BIRTH_DATE_INVALID_MESSAGE,
   BIRTH_DATE_UNDERAGE_MESSAGE,
+  bank_code_prompt,
   birth_date_prompt,
   CLIENT_CNPJ_PROMPT,
   CNPJ_LOOKUP_UNAVAILABLE_MESSAGE,
@@ -70,6 +73,9 @@ import {
   DOWN_PAYMENT_INVALID_MESSAGE,
   DOWN_PAYMENT_PROMPT,
   INDICATION_CANCELLED_MESSAGE,
+  INVALID_ACCOUNT_MESSAGE,
+  INVALID_AGENCY_MESSAGE,
+  INVALID_BANK_CODE_MESSAGE,
   INVALID_NUMBER_MESSAGE,
   INVALID_SESSION_MESSAGE,
   indication_already_registered_message,
@@ -122,7 +128,10 @@ import {
   botLinesFor,
   isSkipPlate,
   type ProductType,
+  parseAccount,
+  parseAgency,
   parseAssetType,
+  parseBankCode,
   parseBirthDate,
   parseMoneyInput,
   parsePersonType,
@@ -213,6 +222,10 @@ const TEMP = {
   amount: 'amount',
   partnerTermId: 'partnerTermId',
   downPayment: 'downPayment',
+  bankCode: 'bankCode',
+  agency: 'agency',
+  account: 'account',
+  accountDigit: 'accountDigit',
   operatorProposals: 'operatorProposals',
   activeOperatorProposalId: 'activeOperatorProposalId',
 } as const;
@@ -443,6 +456,12 @@ export class BotFlowService {
         return this.handleAmount(context);
       case 'AWAITING_DOWN_PAYMENT':
         return this.handleDownPayment(context);
+      case 'AWAITING_BANK_CODE':
+        return this.handleBankCode(context);
+      case 'AWAITING_AGENCY':
+        return this.handleAgency(context);
+      case 'AWAITING_ACCOUNT':
+        return this.handleAccount(context);
       case 'CONFIRMATION':
         return this.handleConfirmation(context);
       case 'OPERATOR_SELECT':
@@ -970,7 +989,7 @@ export class BotFlowService {
 
     if (productType === 'REFINANCIAMENTO') {
       session.clearTempDataKey(TEMP.downPayment);
-      await this.confirmAndPersist(context);
+      this.askBankCode(context);
       return;
     }
 
@@ -1002,6 +1021,52 @@ export class BotFlowService {
     }
 
     session.setTempData('downPayment', downPayment.toString());
+    this.askBankCode(context);
+  }
+
+  // ── F13: conta corrente do cliente (na PJ, a da empresa) ───────────────────
+
+  private askBankCode(context: FlowContext): void {
+    const { session, phone, outbox } = context;
+    const corporate: boolean =
+      session.getTempDataKey<ClientPersonType>(TEMP.personType) === 'CORPORATE';
+    session.setCurrentStep('AWAITING_BANK_CODE');
+    this.reply(outbox, phone, bank_code_prompt(corporate));
+  }
+
+  private async handleBankCode(context: FlowContext): Promise<void> {
+    const { session, phone, text, outbox } = context;
+    const code: string | null = parseBankCode(text);
+    if (!code) {
+      this.reply(outbox, phone, INVALID_BANK_CODE_MESSAGE);
+      return;
+    }
+    session.setTempData(TEMP.bankCode, code);
+    session.setCurrentStep('AWAITING_AGENCY');
+    this.reply(outbox, phone, AGENCY_PROMPT);
+  }
+
+  private async handleAgency(context: FlowContext): Promise<void> {
+    const { session, phone, text, outbox } = context;
+    const agency: string | null = parseAgency(text);
+    if (!agency) {
+      this.reply(outbox, phone, INVALID_AGENCY_MESSAGE);
+      return;
+    }
+    session.setTempData(TEMP.agency, agency);
+    session.setCurrentStep('AWAITING_ACCOUNT');
+    this.reply(outbox, phone, ACCOUNT_PROMPT);
+  }
+
+  private async handleAccount(context: FlowContext): Promise<void> {
+    const { session, phone, text, outbox } = context;
+    const parsed = parseAccount(text);
+    if (!parsed) {
+      this.reply(outbox, phone, INVALID_ACCOUNT_MESSAGE);
+      return;
+    }
+    session.setTempData(TEMP.account, parsed.account);
+    session.setTempData(TEMP.accountDigit, parsed.digit);
     await this.confirmAndPersist(context);
   }
 
@@ -1145,6 +1210,12 @@ export class BotFlowService {
       phone: responsiblePhone,
       email: responsibleEmail,
       birthDate: personType === 'INDIVIDUAL' ? birthDate : undefined,
+      // F13: conta corrente informada pelo parceiro.
+      bankCode: session.getTempDataKey<string>(TEMP.bankCode),
+      agency: session.getTempDataKey<string>(TEMP.agency),
+      account: session.getTempDataKey<string>(TEMP.account),
+      accountDigit: session.getTempDataKey<string>(TEMP.accountDigit),
+      accountType: session.getTempDataKey<string>(TEMP.account) ? 'CHECKING' : undefined,
     });
     indicatedClient.masterAgent = partner;
 
@@ -1637,6 +1708,11 @@ export class BotFlowService {
         : []),
       `Tipo do Bem: ${assetLabel}`,
       ...(proposal.licensePlate ? [`Placa: ${proposal.licensePlate}`] : []),
+      ...(proposal.client.bankCode
+        ? [
+            `Conta corrente: banco ${proposal.client.bankCode}, agência ${proposal.client.agency ?? '—'}, conta ${proposal.client.account ?? '—'}${proposal.client.accountDigit ? `-${proposal.client.accountDigit}` : ''}`,
+          ]
+        : []),
     ];
 
     return lines.join('\n');

@@ -426,19 +426,32 @@ suite('bot flow (Postgres)', () => {
       await say(phone, '1'); // caminhão
       await say(phone, 'BRA2E19');
       await say(phone, '150000');
-      const done: string[] = await say(phone, '30000');
+      expect((await say(phone, '30000'))[0]).toContain('banco da conta corrente do cliente');
+      expect((await say(phone, 'Itaú'))[0]).toContain('Código do banco inválido');
+      expect((await say(phone, '341'))[0]).toContain('agência');
+      expect((await say(phone, '12'))[0]).toContain('conta corrente com o dígito');
+      expect((await say(phone, '7'))[0]).toContain('Conta inválida');
+      const done: string[] = await say(phone, '12345-6');
 
       expect(done[0]).toContain('Obrigado pela indicação');
       const link = harness.sent.find((message) => Phone.matches(message.phone, clientPhone));
       expect(link?.text).toContain('Leonardo Parceiro, seu parceiro aqui da Creditamos');
 
-      const rows: { birth_date: string }[] = await harness.orm.em
+      const rows: Record<string, string>[] = await harness.orm.em
         .getConnection()
         .execute(
-          "SELECT to_char(birth_date, 'YYYY-MM-DD') AS birth_date FROM clients WHERE document_number = ?",
+          "SELECT to_char(birth_date, 'YYYY-MM-DD') AS birth_date, bank_code, agency, account, account_digit, account_type FROM clients WHERE document_number = ?",
           [clientCpf],
         );
       expect(rows[0]?.birth_date).toBe('1980-03-05');
+      // F13: conta corrente gravada no cadastro do cliente.
+      expect(rows[0]).toMatchObject({
+        bank_code: '341',
+        agency: '12',
+        account: '12345',
+        account_digit: '6',
+        account_type: 'CHECKING',
+      });
     });
   });
 
@@ -479,7 +492,10 @@ suite('bot flow (Postgres)', () => {
       await say(phone, '1');
       await say(phone, 'BRA2E19');
       await say(phone, '200000');
-      expect((await say(phone, '50000'))[0]).toContain('Obrigado pela indicação');
+      expect((await say(phone, '50000'))[0]).toContain('banco da conta corrente da empresa');
+      await say(phone, '237');
+      await say(phone, '0001-9');
+      expect((await say(phone, '98765-x'))[0]).toContain('Obrigado pela indicação');
     }
 
     async function savedCompany(
@@ -698,7 +714,11 @@ suite('bot flow (Postgres)', () => {
       await say(phone, 'jose@example.com');
       await say(phone, '1');
       await say(phone, 'BRA2E19');
-      expect((await say(phone, '80000'))[0]).toContain('Obrigado pela indicação');
+      // Refinanciamento: sem entrada, a conta vem logo depois do valor (F13).
+      expect((await say(phone, '80000'))[0]).toContain('banco da conta corrente');
+      await say(phone, '1');
+      await say(phone, '1234');
+      expect((await say(phone, '1111-1'))[0]).toContain('Obrigado pela indicação');
 
       const term: PartnerTermAcceptance = await pendingTerm(phone);
       const rows: { id: string; partner_accepted_at: Date; events: string }[] = await harness.orm.em
@@ -730,6 +750,9 @@ suite('bot flow (Postgres)', () => {
       await say(phone, '1');
       await say(phone, 'BRA2E19');
       await say(phone, '80000');
+      await say(phone, '104');
+      await say(phone, '4321');
+      await say(phone, '55555-5');
 
       const term: PartnerTermAcceptance = await pendingTerm(phone);
       expect(term.proposal?.id).toBeTruthy();
@@ -746,7 +769,7 @@ suite('bot flow (Postgres)', () => {
       expect(messages.some((m) => m.direction === 'IN' && m.text === 'Ana Conversa')).toBe(true);
       expect(messages.at(-1)).toMatchObject({ direction: 'OUT' });
       expect(messages.at(-1)?.text).toContain('Obrigado pela indicação');
-      expect(messages.filter((m) => m.direction === 'IN')).toHaveLength(10);
+      expect(messages.filter((m) => m.direction === 'IN')).toHaveLength(13);
       // As mensagens depois da página do termo também entram.
       expect(messages.some((m) => m.direction === 'OUT' && /assin/i.test(m.text))).toBe(true);
       // F10: os comprovantes trazem o termo do parceiro com o texto aceito e a conversa.

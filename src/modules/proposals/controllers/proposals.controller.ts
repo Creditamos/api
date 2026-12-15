@@ -106,6 +106,15 @@ export class ProposalsController {
     return this.proposalsService.create(createProposalDto);
   }
 
+  /** F09: conversa da indicação com o parceiro e os avisos de etapa. */
+  @Get(':id/conversation')
+  @Scope('proposals:read')
+  public async conversation(@Param('id', ParseUUIDPipe) id: string) {
+    const messages = await this.proposalsService.conversation(id);
+    if (!messages) throw new HttpException('Proposal not found', HttpStatus.NOT_FOUND);
+    return messages;
+  }
+
   /** F17: bancos por onde a proposta passou. */
   @Get(':id/bank-attempts')
   @Scope('proposals:read')

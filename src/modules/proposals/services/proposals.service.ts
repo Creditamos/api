@@ -6,6 +6,8 @@ import { randomUUIDv7 } from 'bun';
 import { acceptanceUrl } from '../../../common/config/acceptance.config';
 import { Money } from '../../../value-objects/money.vo';
 import { ProposalStatus } from '../../../value-objects/proposal-status.vo';
+import { BotMessage } from '../../bot-flow/entities/bot-message.entity';
+import { PartnerTermAcceptance } from '../../bot-flow/entities/partner-term-acceptance.entity';
 import { aceite_message } from '../../bot-flow/messages/bot-messages';
 import { toBrl } from '../../bot-flow/services/bot-flow.util';
 import { Client } from '../../clients/entities/client.entity';
@@ -24,6 +26,18 @@ type NewProposalClient = Pick<
   NewProposalClientDto,
   'name' | 'phone' | 'headquarters_id' | 'class_id' | 'subclass_id'
 >;
+
+/** F09: uma mensagem da conversa da indicação (bot) ou um aviso de etapa (F16). */
+export interface ConversationMessage {
+  id: string;
+  at: string;
+  direction: 'IN' | 'OUT';
+  phone: string;
+  text: string;
+  /** `bot`: conversa com o parceiro; `notice`: aviso de etapa ao parceiro ou ao cliente. */
+  kind: 'bot' | 'notice';
+  to?: 'partner' | 'client';
+}
 
 export interface DashboardSummary {
   proposals: number;
@@ -420,6 +434,52 @@ export class ProposalsService {
 
     await this.em.refresh(proposal);
     return proposal;
+  }
+
+  /**
+   * F09: conversa guardada da proposta: as mensagens com o parceiro na
+   * indicação (ligadas pelo termo do parceiro) e os avisos de cada etapa.
+   */
+  public async conversation(id: string): Promise<ConversationMessage[] | null> {
+    const proposal: CreditProposal | null = await this.repo.findOne({ id });
+    if (!proposal) return null;
+
+    const terms: PartnerTermAcceptance[] = await this.em.find(PartnerTermAcceptance, {
+      proposal: id,
+    });
+    const messages: BotMessage[] =
+      terms.length > 0
+        ? await this.em.find(
+            BotMessage,
+            { partnerTerm: { $in: terms.map((term) => term.id) } },
+            { orderBy: { createdAt: 'ASC', id: 'ASC' } },
+          )
+        : [];
+    const notices: ProposalEvent[] = await this.eventRepo.find(
+      { proposal: { id }, type: PROPOSAL_EVENT_TYPES.NOTICE_SENT },
+      { orderBy: { createdAt: 'ASC' } },
+    );
+
+    const items: ConversationMessage[] = [
+      ...messages.map((message) => ({
+        id: message.id,
+        at: message.createdAt.toISOString(),
+        direction: message.direction,
+        phone: message.phone,
+        text: message.text,
+        kind: 'bot' as const,
+      })),
+      ...notices.map((event) => ({
+        id: event.id,
+        at: event.createdAt.toISOString(),
+        direction: 'OUT' as const,
+        phone: String(event.payload?.phone ?? ''),
+        text: String(event.payload?.text ?? ''),
+        kind: 'notice' as const,
+        to: event.payload?.to === 'partner' ? ('partner' as const) : ('client' as const),
+      })),
+    ];
+    return items.sort((a, b) => a.at.localeCompare(b.at));
   }
 
   public async delete(id: string): Promise<boolean> {

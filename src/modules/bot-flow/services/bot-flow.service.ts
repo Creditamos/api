@@ -37,6 +37,7 @@ import {
   type ConsultationOutcome,
 } from '../../whatsapp/entities/consultation-log.entity';
 import { WhatsappProvider } from '../../whatsapp/providers/whatsapp.provider';
+import { BotMessage } from '../entities/bot-message.entity';
 import { BotSession } from '../entities/bot-session.entity';
 import {
   PARTNER_TERM_TTL_MS,
@@ -237,6 +238,7 @@ export class BotFlowService {
     const canonicalPhone: string = Phone.canonical(phone);
     const cleanText: string = text.trim();
     const outbox: OutboundMessage[] = [];
+    const startedAt: Date = new Date();
 
     if (cleanText.length === 0) {
       return;
@@ -260,27 +262,12 @@ export class BotFlowService {
             outbox,
           };
 
-          if (this.isCancelCommand(cleanText, session.currentStep)) {
-            if (
-              session.currentStep === 'OPERATOR_DECISION' ||
-              session.currentStep === 'OPERATOR_REJECT_REASON' ||
-              session.currentStep === 'OPERATOR_DOCUMENTS' ||
-              session.currentStep === 'OPERATOR_APPROVED_AMOUNT'
-            ) {
-              this.logger.log(
-                `Operator command "${cleanText}" during OPERATOR_DECISION, going back to menu`,
-              );
-              session.setCurrentStep('OPERATOR_SELECT');
-              await this.sendOperatorMenu(context);
-              return;
-            }
-
-            session.reset();
-            this.reply(outbox, canonicalPhone, INDICATION_CANCELLED_MESSAGE);
-            return;
-          }
-
-          await this.dispatch(context);
+          // F09: a indicação desta mensagem (o termo do parceiro), antes e depois do passo.
+          const termBefore: string | undefined = session.getTempDataKey<string>(TEMP.partnerTermId);
+          await this.route(context);
+          this.logConversation(em, canonicalPhone, cleanText, startedAt, outbox, {
+            termId: session.getTempDataKey<string>(TEMP.partnerTermId) ?? termBefore,
+          });
         },
         { clear: true },
       );
@@ -289,14 +276,108 @@ export class BotFlowService {
         `Unhandled error processing message from ${canonicalPhone}: ${(error as Error).message}`,
         (error as Error).stack,
       );
+      outbox.length = 0;
       this.reply(
         outbox,
         canonicalPhone,
         'Ocorreu um erro ao processar sua mensagem. Tente novamente ou digite 0 para recomeçar.',
       );
+      await this.logOutsideTransaction(canonicalPhone, cleanText, startedAt, outbox);
     }
 
     await this.flushOutbox(outbox);
+  }
+
+  /** F09: a transação falhou; a mensagem e a resposta de erro ficam guardadas mesmo assim. */
+  private async logOutsideTransaction(
+    phone: string,
+    text: string | null,
+    receivedAt: Date,
+    outbox: OutboundMessage[],
+    termId?: string,
+  ): Promise<void> {
+    try {
+      const em: EntityManager = this.em.fork();
+      this.logConversation(em, phone, text, receivedAt, outbox, { termId });
+      await em.flush();
+    } catch (error: unknown) {
+      this.logger.warn(`Falha ao guardar a conversa de ${phone}: ${(error as Error).message}`);
+    }
+  }
+
+  /** Comandos de cancelar e voltar ao menu; o resto segue o passo da conversa. */
+  private async route(context: FlowContext): Promise<void> {
+    if (this.isCancelCommand(context.text, context.session.currentStep)) {
+      if (
+        context.session.currentStep === 'OPERATOR_DECISION' ||
+        context.session.currentStep === 'OPERATOR_REJECT_REASON' ||
+        context.session.currentStep === 'OPERATOR_DOCUMENTS' ||
+        context.session.currentStep === 'OPERATOR_APPROVED_AMOUNT'
+      ) {
+        this.logger.log(
+          `Operator command "${context.text}" during OPERATOR_DECISION, going back to menu`,
+        );
+        context.session.setCurrentStep('OPERATOR_SELECT');
+        await this.sendOperatorMenu(context);
+        return;
+      }
+
+      context.session.reset();
+      this.reply(context.outbox, context.phone, INDICATION_CANCELLED_MESSAGE);
+      return;
+    }
+
+    await this.dispatch(context);
+  }
+
+  /**
+   * F09: guarda a mensagem recebida e as respostas, ligadas à indicação (termo
+   * do parceiro) quando são da conversa deste telefone.
+   */
+  private logConversation(
+    em: EntityManager,
+    phone: string,
+    text: string | null,
+    receivedAt: Date,
+    outbox: OutboundMessage[],
+    options: { termId?: string },
+  ): void {
+    const term: PartnerTermAcceptance | undefined = options.termId
+      ? em.getReference(PartnerTermAcceptance, options.termId)
+      : undefined;
+    if (text !== null) {
+      em.persist(
+        BotMessage.create({
+          phone,
+          direction: 'IN',
+          text,
+          partnerTerm: term,
+          createdAt: receivedAt,
+        }),
+      );
+    }
+    let at: number = Math.max(Date.now(), receivedAt.getTime() + 1);
+    for (const message of outbox) {
+      const to: string = this.canonicalOrRaw(message.phone);
+      em.persist(
+        BotMessage.create({
+          phone: to,
+          direction: 'OUT',
+          text: message.text,
+          partnerTerm: to === phone ? term : undefined,
+          createdAt: new Date(at),
+        }),
+      );
+      at += 1;
+    }
+  }
+
+  private canonicalOrRaw(phone: string): string {
+    try {
+      return Phone.canonical(phone);
+    } catch {
+      return phone.replace(/\D/g, '');
+    }
   }
 
   private async dispatch(context: FlowContext): Promise<void> {
@@ -504,6 +585,9 @@ export class BotFlowService {
       { clear: true },
     );
 
+    // F09: as mensagens mandadas depois da página do termo também entram na conversa.
+    const sender: string | undefined = outbox[0]?.phone;
+    if (sender) await this.logOutsideTransaction(sender, null, new Date(), outbox, acceptanceId);
     await this.flushOutbox(outbox);
   }
 

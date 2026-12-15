@@ -157,6 +157,7 @@ suite('bot flow (Postgres)', () => {
     for (const phone of harness.phones) {
       await conn.execute('DELETE FROM bot_sessions WHERE phone = ?', [phone]);
       await conn.execute('DELETE FROM consultation_logs WHERE phone = ?', [phone]);
+      await conn.execute('DELETE FROM bot_messages WHERE phone = ?', [phone]);
     }
     await harness.orm.close();
   });
@@ -705,6 +706,43 @@ suite('bot flow (Postgres)', () => {
         term.decidedAt?.getTime() as number,
       );
       expect(rows[0].events).toContain('PARTNER_TERM_ACCEPTED');
+    });
+
+    it('F09: keeps the whole conversation of the indication, tied to the proposal', async () => {
+      const phone: string = newPhone();
+      await createPartner('Parceiro Conversa', phone, ['1.7']);
+      const clientCpf: string = cpf(`3${unique().slice(-7)}7`);
+      harness.documents.push(clientCpf);
+
+      await startIndication(phone);
+      await say(phone, '1');
+      await say(phone, 'Ana Conversa');
+      await say(phone, clientCpf);
+      await say(phone, '01/01/1970');
+      await say(phone, newPhone());
+      await say(phone, 'ana@example.com');
+      await say(phone, '1');
+      await say(phone, 'BRA2E19');
+      await say(phone, '80000');
+
+      const term: PartnerTermAcceptance = await pendingTerm(phone);
+      expect(term.proposal?.id).toBeTruthy();
+      const messages: { direction: string; phone: string; text: string }[] = await harness.orm.em
+        .getConnection()
+        .execute(
+          'SELECT direction, phone, text FROM bot_messages WHERE partner_term_id = ? ORDER BY created_at, id',
+          [term.id],
+        );
+      const local: string = phone.slice(2);
+      // Do "oi" até o "Obrigado pela indicação", na ordem, recebidas e enviadas.
+      expect(messages[0]).toMatchObject({ direction: 'IN', phone: local, text: 'oi' });
+      expect(messages.some((m) => m.direction === 'OUT' && m.text.includes('Parceiro'))).toBe(true);
+      expect(messages.some((m) => m.direction === 'IN' && m.text === 'Ana Conversa')).toBe(true);
+      expect(messages.at(-1)).toMatchObject({ direction: 'OUT' });
+      expect(messages.at(-1)?.text).toContain('Obrigado pela indicação');
+      expect(messages.filter((m) => m.direction === 'IN')).toHaveLength(10);
+      // As mensagens depois da página do termo também entram.
+      expect(messages.some((m) => m.direction === 'OUT' && /assin/i.test(m.text))).toBe(true);
     });
   });
 });

@@ -8,6 +8,7 @@ import { CreditProposal } from '../proposals/entities/credit-proposal.entity';
 import { ProposalEvent } from '../proposals/entities/proposal-event.entity';
 import { ConsultationLog } from '../whatsapp/entities/consultation-log.entity';
 import { WhatsappProvider } from '../whatsapp/providers/whatsapp.provider';
+import { BotMessage } from './entities/bot-message.entity';
 import { BotSession } from './entities/bot-session.entity';
 import { PartnerTermAcceptance } from './entities/partner-term-acceptance.entity';
 import { BotFlowService } from './services/bot-flow.service';
@@ -26,6 +27,7 @@ import { CnpjLookupService } from './services/cnpj-lookup.service';
   imports: [
     MikroOrmModule.forFeature([
       BotSession,
+      BotMessage,
       PartnerTermAcceptance,
       Client,
       ClientClass,

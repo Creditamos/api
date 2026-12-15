@@ -24,6 +24,7 @@ import { UpdateProposalOperatorDto } from '../dto/update-proposal-operator.dto';
 import { UpdateProposalStatusDto } from '../dto/update-proposal-status.dto';
 import { UpdateProposalSupplierDto } from '../dto/update-proposal-supplier.dto';
 import { AcceptanceService } from '../services/acceptance.service';
+import { EvidenceService, type ProposalEvidence } from '../services/evidence.service';
 import {
   type BankAttemptResponse,
   OperatorAssignmentService,
@@ -49,6 +50,7 @@ export class ProposalsController {
     private readonly proposalsService: ProposalsService,
     private readonly acceptanceService: AcceptanceService,
     private readonly assignment: OperatorAssignmentService,
+    private readonly evidence: EvidenceService,
   ) {}
 
   @Get()
@@ -104,6 +106,24 @@ export class ProposalsController {
   @Scope('proposals:create')
   create(@Body() createProposalDto: CreateProposalDto) {
     return this.proposalsService.create(createProposalDto);
+  }
+
+  /** F10: comprovantes da proposta (termos aceitos, números, IPs e conversa). */
+  @Get(':id/evidence')
+  @Scope('proposals:read')
+  public async evidenceOf(@Param('id', ParseUUIDPipe) id: string): Promise<ProposalEvidence> {
+    const found: ProposalEvidence | null = await this.evidence.gather(id);
+    if (!found) throw new HttpException('Proposal not found', HttpStatus.NOT_FOUND);
+    return found;
+  }
+
+  /** F10: assinatura usada pelo parceiro no termo da indicação. */
+  @Get(':id/partner-signature')
+  @Scope('proposals:read')
+  public async partnerSignature(@Param('id', ParseUUIDPipe) id: string): Promise<StreamableFile> {
+    const image: Uint8Array | null = await this.evidence.partnerSignature(id);
+    if (!image) throw new HttpException('Signature not found', HttpStatus.NOT_FOUND);
+    return new StreamableFile(image, { type: 'image/png', length: image.byteLength });
   }
 
   /** F09: conversa da indicação com o parceiro e os avisos de etapa. */

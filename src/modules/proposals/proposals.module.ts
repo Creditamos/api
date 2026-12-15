@@ -20,6 +20,7 @@ import { ProposalBankAttempt } from './entities/proposal-bank-attempt.entity';
 import { ProposalEvent } from './entities/proposal-event.entity';
 import { AcceptanceService } from './services/acceptance.service';
 import { CreditOfferService } from './services/credit-offer.service';
+import { EvidenceService } from './services/evidence.service';
 import { FnaiService } from './services/fnai.service';
 import { OperatorAssignmentService } from './services/operator-assignment.service';
 import { PartnerAcceptanceService } from './services/partner-acceptance.service';
@@ -57,6 +58,7 @@ import { ProposalsService } from './services/proposals.service';
     FnaiService,
     PartnerAcceptanceService,
     OperatorAssignmentService,
+    EvidenceService,
   ],
   exports: [ProposalsService, CreditOfferService],
 })

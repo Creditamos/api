@@ -22,9 +22,15 @@ import { ClientProductLine } from '../../clients/entities/client-product-line.en
 import { ProductLinesService } from '../../clients/services/product-lines.service';
 import { Operator } from '../../operators/entities/operator.entity';
 import { OperatorRoutingService } from '../../operators/services/operator-routing.service';
+import { Product } from '../../products/entities/product.entity';
 import { ProductSubclass } from '../../products/entities/product-subclass.entity';
+import { CreditProposal } from '../../proposals/entities/credit-proposal.entity';
+import { ProposalEvent } from '../../proposals/entities/proposal-event.entity';
+import { EvidenceService } from '../../proposals/services/evidence.service';
 import { PartnerAcceptanceService } from '../../proposals/services/partner-acceptance.service';
+import { ProposalsService } from '../../proposals/services/proposals.service';
 import type { StorageService } from '../../storage/storage.service';
+import { CompanySupplier } from '../../suppliers/entities/company-supplier.entity';
 import { Supplier } from '../../suppliers/supplier.entity';
 import type { WhatsappProvider } from '../../whatsapp/providers/whatsapp.provider';
 import { BotSession } from '../entities/bot-session.entity';
@@ -743,6 +749,34 @@ suite('bot flow (Postgres)', () => {
       expect(messages.filter((m) => m.direction === 'IN')).toHaveLength(10);
       // As mensagens depois da página do termo também entram.
       expect(messages.some((m) => m.direction === 'OUT' && /assin/i.test(m.text))).toBe(true);
+      // F10: os comprovantes trazem o termo do parceiro com o texto aceito e a conversa.
+      const em = harness.orm.em.fork();
+      const proposals = new ProposalsService(
+        em.getRepository(CreditProposal),
+        em.getRepository(Client),
+        em.getRepository(Product),
+        em.getRepository(CompanySupplier),
+        em.getRepository(Supplier),
+        em.getRepository(Operator),
+        em.getRepository(ProposalEvent),
+        null as never,
+        null as never,
+        em,
+        null as never,
+      );
+      const evidence = new EvidenceService(em, proposals, null as never);
+      const proof = await evidence.gather(term.proposal?.id as string);
+      expect(proof?.partner).toMatchObject({
+        name: 'Parceiro Conversa',
+        phone: term.phone,
+        termVersion: 'parceiro-teste',
+        hasSignature: true,
+      });
+      // Versão de teste, fora do registro: o painel avisa que o texto não está guardado.
+      expect(proof?.partner?.term).toBeNull();
+      expect(proof?.client).toMatchObject({ acceptedAt: null });
+      expect(proof?.conversation[0]).toMatchObject({ direction: 'IN', text: 'oi', kind: 'bot' });
+      expect(proof?.conversation.length).toBe(messages.length);
     });
   });
 });

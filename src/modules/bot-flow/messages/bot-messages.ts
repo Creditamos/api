@@ -48,8 +48,24 @@ export const TERM_ACCEPTANCE_PROMPT: string =
 export const TERM_ACCEPTANCE_INVALID_MESSAGE: string =
   'Para continuar, você deve concordar com o termo de aceite enviando 1, ou 0 para cancelar.';
 
-export const PRODUCT_TYPE_PROMPT: string =
-  'Qual será o produto?\n' + '```\n1 - CDC: Financiamento\n2 - CDC: Refinanciamento\n```\n';
+/** F23: menu com as linhas de produto habilitadas para o parceiro. */
+export function product_menu_message(labels: readonly string[]): string {
+  const lines: string = labels.map((label, index) => `${index + 1} - ${label}`).join('\n');
+  return `Qual será o produto?\n\`\`\`\n${lines}\n\`\`\`\n`;
+}
+
+export function product_menu_invalid_message(count: number): string {
+  return `Não entendi. Digite o número do produto, de 1 a ${count}, ou "0" para cancelar.`;
+}
+
+/** F23: com uma linha só, o bot já escolhe e avisa. */
+export function product_chosen_message(label: string): string {
+  return `A indicação será de ${label}.`;
+}
+
+export const NO_PRODUCT_LINES_MESSAGE: string =
+  'Seu cadastro ainda não está habilitado para indicar nenhum produto. ' +
+  'Fale com a Creditamos para liberar os produtos que você pode indicar.';
 
 export const PERSON_TYPE_PROMPT: string =
   'Ah, ótimo!\n\n' +
@@ -90,10 +106,6 @@ export const DOWN_PAYMENT_INVALID_MESSAGE: string =
 
 export const INVALID_NUMBER_MESSAGE: string =
   'Não consegui entender o valor. Digite apenas números. Ex.: 250000,00';
-
-export function product_type_invalid_message(): string {
-  return 'Não entendi. Digite 1 para CDC: Financiamento ou 2 para CDC: Refinanciamento, ou "0" para recomeçar.';
-}
 
 export function person_type_invalid_message(): string {
   return 'Não entendi. Digite 01 para Pessoa Física ou 02 para Pessoa Jurídica, ou "0" para recomeçar.';

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { parseAssetType, parseProductType } from './bot-flow.util';
+import { botLinesFor, parseAssetType, parseProductType, pickProductLine } from './bot-flow.util';
 
 describe('parseProductType', () => {
   it('accepts digits 1 and 2 with or without leading zero', () => {
@@ -69,5 +69,26 @@ describe('parseAssetType', () => {
     expect(parseAssetType('caminhão pesado')).toBeNull();
     expect(parseAssetType('borracha')).toBeNull();
     expect(parseAssetType('')).toBeNull();
+  });
+});
+
+describe('pickProductLine (F23)', () => {
+  it('takes the option number', () => {
+    expect(pickProductLine('2', ['FINANCIAMENTO', 'REFINANCIAMENTO'])).toBe('REFINANCIAMENTO');
+    expect(pickProductLine('1', ['REFINANCIAMENTO'])).toBe('REFINANCIAMENTO');
+  });
+
+  it('refuses numbers outside the menu', () => {
+    expect(pickProductLine('3', ['FINANCIAMENTO', 'REFINANCIAMENTO'])).toBeNull();
+    expect(pickProductLine('0', ['FINANCIAMENTO'])).toBeNull();
+  });
+
+  it('accepts the name only for an enabled line', () => {
+    expect(pickProductLine('Refinanciamento', ['REFINANCIAMENTO'])).toBe('REFINANCIAMENTO');
+    expect(pickProductLine('refinanciamento', ['FINANCIAMENTO'])).toBeNull();
+  });
+
+  it('keeps the bot order and drops lines it cannot handle', () => {
+    expect(botLinesFor(['1.7', '1.3', '1.1']).map((line) => line.code)).toEqual(['1.1', '1.7']);
   });
 });

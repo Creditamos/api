@@ -26,7 +26,9 @@ import {
 } from '../../storage/storage.service';
 import { CreateClientDto } from '../dto/create-client.dto';
 import { UpdateClientDto } from '../dto/update-client.dto';
+import { UpdateProductLinesDto } from '../dto/update-product-lines.dto';
 import { ClientsService } from '../services/clients.service';
+import { ProductLinesService } from '../services/product-lines.service';
 
 interface KycUploadFiles {
   front?: UploadedKycFile[];
@@ -39,6 +41,7 @@ export class ClientsController {
   public constructor(
     private readonly clientsService: ClientsService,
     private readonly storageService: StorageService,
+    private readonly productLinesService: ProductLinesService,
   ) {}
 
   @Get()
@@ -102,6 +105,22 @@ export class ClientsController {
       throw new BadRequestException('Invalid client id');
     }
     return this.clientsService.findDependents(id);
+  }
+
+  /** F23: linhas de produto que o parceiro pode indicar. */
+  @Get(':id/product-lines')
+  @Scope('clients:read')
+  public listProductLines(@Param('id', ParseUUIDPipe) id: string) {
+    return this.productLinesService.list(id);
+  }
+
+  @Put(':id/product-lines')
+  @Scope('clients:update')
+  public replaceProductLines(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateProductLinesDto,
+  ) {
+    return this.productLinesService.replace(id, dto.product_subclass_ids);
   }
 
   @Get(':id')

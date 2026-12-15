@@ -208,3 +208,37 @@ export function toBrl(value: string): string {
   const grouped: string = integer.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   return `R$ ${grouped},${cents}`;
 }
+
+/**
+ * F23: linhas de produto que o bot sabe conduzir, pelo código da subclasse de
+ * produto. O parceiro vê só as que estão habilitadas no cadastro dele.
+ */
+export interface BotProductLine {
+  code: string;
+  type: ProductType;
+  label: string;
+}
+
+export const BOT_PRODUCT_LINES: readonly BotProductLine[] = [
+  { code: '1.1', type: 'FINANCIAMENTO', label: 'CDC: Financiamento' },
+  { code: '1.7', type: 'REFINANCIAMENTO', label: 'Refinanciamento de veículo' },
+];
+
+/** Linhas do bot habilitadas, na ordem do bot, a partir dos códigos do parceiro. */
+export function botLinesFor(codes: readonly string[]): BotProductLine[] {
+  return BOT_PRODUCT_LINES.filter((line) => codes.includes(line.code));
+}
+
+/** Escolha do parceiro no menu: o número da opção ou o nome do produto. */
+export function pickProductLine(
+  input: string,
+  options: readonly ProductType[],
+): ProductType | null {
+  const trimmed: string = input.trim();
+  if (/^\d+$/.test(trimmed)) {
+    const index: number = Number(trimmed);
+    return index >= 1 && index <= options.length ? options[index - 1] : null;
+  }
+  const byName: ProductType | null = parseProductType(trimmed);
+  return byName && options.includes(byName) ? byName : null;
+}

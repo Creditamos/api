@@ -9,6 +9,7 @@ import { Phone } from '../../../value-objects/phone.vo';
 import { ProposalStatus, ProposalStatusEnum } from '../../../value-objects/proposal-status.vo';
 import { Client } from '../../clients/entities/client.entity';
 import { ClientClass, type ClientPersonType } from '../../clients/entities/client-class.entity';
+import { ClientProductLine } from '../../clients/entities/client-product-line.entity';
 import { nextClientCode } from '../../clients/utils/client-code.util';
 import { Operator } from '../../operators/entities/operator.entity';
 import { Product } from '../../products/entities/product.entity';
@@ -43,6 +44,7 @@ import {
   LICENSE_PLATE_INVALID_MESSAGE,
   LICENSE_PLATE_PROMPT,
   NAME_PROMPT,
+  NO_PRODUCT_LINES_MESSAGE,
   type OperatorMenuOption,
   operator_authenticated_message,
   operator_decision_confirmed_message,
@@ -52,10 +54,11 @@ import {
   operator_proposal_unavailable_message,
   PERSON_TYPE_PROMPT,
   PHONE_NOT_REGISTERED_MESSAGE,
-  PRODUCT_TYPE_PROMPT,
   partner_greeting_message,
   person_type_invalid_message,
-  product_type_invalid_message,
+  product_chosen_message,
+  product_menu_invalid_message,
+  product_menu_message,
   proposal_created_message,
   RESPONSIBLE_CPF_PROMPT,
   RESPONSIBLE_EMAIL_PROMPT,
@@ -66,13 +69,15 @@ import {
   TRADE_NAME_PROMPT,
 } from '../messages/bot-messages';
 import {
+  type BotProductLine,
+  botLinesFor,
   isSkipPlate,
   type ProductType,
   parseAssetType,
   parseMoneyInput,
   parsePersonType,
   parsePlate,
-  parseProductType,
+  pickProductLine,
   toBrl,
 } from './bot-flow.util';
 import { buildProposalOutcomeNotifications } from './proposal-outcome.notifier';
@@ -98,6 +103,7 @@ const OPERATOR_DECISIONS: Record<string, OperatorDecisionOption> = {
 const TEMP = {
   personType: 'personType',
   productType: 'productType',
+  productOptions: 'productOptions',
   clientName: 'clientName',
   clientDocument: 'clientDocument',
   responsibleName: 'responsibleName',
@@ -347,8 +353,7 @@ export class BotFlowService {
 
     if (text === '1') {
       session.setTempData<boolean>(TEMP.acceptedTerm, true);
-      session.setCurrentStep('AWAITING_PRODUCT');
-      this.reply(outbox, phone, PRODUCT_TYPE_PROMPT);
+      await this.askProduct(context);
     } else if (text === '2') {
       session.reset();
       this.reply(outbox, phone, 'Indicação cancelada. Digite "0" se quiser recomeçar.');
@@ -357,12 +362,62 @@ export class BotFlowService {
     }
   }
 
+  /**
+   * F23: oferece só as linhas de produto habilitadas para o parceiro. Com uma
+   * só, já escolhe; sem nenhuma, encerra. O banco não é escolhido aqui (F17).
+   */
+  private async askProduct(context: FlowContext): Promise<void> {
+    const { em, session, phone, outbox } = context;
+    const lines: BotProductLine[] = await this.partnerProductLines(em, session.documentNumber);
+
+    if (lines.length === 0) {
+      session.reset();
+      this.reply(outbox, phone, NO_PRODUCT_LINES_MESSAGE);
+      return;
+    }
+
+    if (lines.length === 1) {
+      session.setTempData<ProductType>(TEMP.productType, lines[0].type);
+      session.setCurrentStep('AWAITING_PERSON_TYPE');
+      this.reply(
+        outbox,
+        phone,
+        `${product_chosen_message(lines[0].label)}\n\n${PERSON_TYPE_PROMPT}`,
+      );
+      return;
+    }
+
+    session.setTempData<ProductType[]>(
+      TEMP.productOptions,
+      lines.map((line) => line.type),
+    );
+    session.setCurrentStep('AWAITING_PRODUCT');
+    this.reply(outbox, phone, product_menu_message(lines.map((line) => line.label)));
+  }
+
+  private async partnerProductLines(
+    em: EntityManager,
+    partnerDocument: string | undefined,
+  ): Promise<BotProductLine[]> {
+    if (!partnerDocument) return [];
+    const lines: ClientProductLine[] = await em.find(
+      ClientProductLine,
+      {
+        client: { documentNumber: partnerDocument, isActive: true },
+        productSubclass: { isActive: true },
+      },
+      { populate: ['productSubclass'] },
+    );
+    return botLinesFor(lines.map((line) => line.productSubclass.code));
+  }
+
   private async handleProductType(context: FlowContext): Promise<void> {
     const { session, phone, text, outbox } = context;
+    const options: ProductType[] = session.getTempDataKey<ProductType[]>(TEMP.productOptions) ?? [];
 
-    const productType: ProductType | null = parseProductType(text);
+    const productType: ProductType | null = pickProductLine(text, options);
     if (!productType) {
-      this.reply(outbox, phone, product_type_invalid_message());
+      this.reply(outbox, phone, product_menu_invalid_message(options.length));
       return;
     }
 
@@ -685,13 +740,12 @@ export class BotFlowService {
 
     if (alreadyRegistered) {
       session.clearTempData();
-      session.setCurrentStep('AWAITING_PRODUCT');
       this.reply(
         outbox,
         phone,
         indication_already_registered_message(Document.create(clientDocument).getFormatted()),
       );
-      this.reply(outbox, phone, PRODUCT_TYPE_PROMPT);
+      await this.askProduct(context);
       return;
     }
 

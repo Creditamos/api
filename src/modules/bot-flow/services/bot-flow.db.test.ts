@@ -16,7 +16,10 @@ import { MikroORM } from '@mikro-orm/postgresql';
 import mikroOrmConfig from '../../../mikro-orm.config';
 import { Client } from '../../clients/entities/client.entity';
 import { ClientClass } from '../../clients/entities/client-class.entity';
+import { ClientProductLine } from '../../clients/entities/client-product-line.entity';
+import { ProductLinesService } from '../../clients/services/product-lines.service';
 import { Operator } from '../../operators/entities/operator.entity';
+import { ProductSubclass } from '../../products/entities/product-subclass.entity';
 import { Supplier } from '../../suppliers/supplier.entity';
 import type { WhatsappProvider } from '../../whatsapp/providers/whatsapp.provider';
 import { BotSession } from '../entities/bot-session.entity';
@@ -123,7 +126,12 @@ suite('bot flow (Postgres)', () => {
     return phone;
   }
 
-  async function createPartner(name: string, phone: string): Promise<Client> {
+  /** Parceiro ativo; por padrão habilitado em CDC (1.1) e Refinanciamento (1.7). */
+  async function createPartner(
+    name: string,
+    phone: string,
+    lines: string[] = ['1.1', '1.7'],
+  ): Promise<Client> {
     const em = harness.orm.em.fork();
     const parceiro: ClientClass = await em.findOneOrFail(ClientClass, { code: '2' });
     const document: string = cpf(`9${unique().slice(-7)}1`);
@@ -136,8 +144,19 @@ suite('bot flow (Postgres)', () => {
       phone,
       class: parceiro,
     });
-    await em.persist(partner).flush();
+    em.persist(partner);
+    for (const code of lines) {
+      const subclass: ProductSubclass = await em.findOneOrFail(ProductSubclass, { code });
+      em.persist(ClientProductLine.create(partner, subclass));
+    }
+    await em.flush();
     return partner;
+  }
+
+  /** Passa pela saudação e pelo termo do parceiro, devolvendo as respostas depois do termo. */
+  async function startIndication(phone: string): Promise<string[]> {
+    await say(phone, 'oi');
+    return say(phone, '1');
   }
 
   async function say(phone: string, text: string): Promise<string[]> {
@@ -231,6 +250,70 @@ suite('bot flow (Postgres)', () => {
 
       expect(replies[0]).toContain('Operadora Teste');
       expect(await step(phone)).toBe('OPERATOR_SELECT');
+    });
+  });
+
+  describe('F23: only the product lines enabled for the partner', () => {
+    it('lists the enabled lines and takes the chosen number', async () => {
+      const phone: string = newPhone();
+      await createPartner('Parceiro Dois Produtos', phone);
+
+      const replies: string[] = await startIndication(phone);
+
+      expect(replies.at(-1)).toContain('1 - CDC: Financiamento');
+      expect(replies.at(-1)).toContain('2 - Refinanciamento de veículo');
+      expect(await step(phone)).toBe('AWAITING_PRODUCT');
+
+      const invalid: string[] = await say(phone, '3');
+      expect(invalid[0]).toContain('de 1 a 2');
+
+      await say(phone, '2');
+      expect(await step(phone)).toBe('AWAITING_PERSON_TYPE');
+    });
+
+    it('skips the menu when the partner has a single line', async () => {
+      const phone: string = newPhone();
+      await createPartner('Parceiro Só Refin', phone, ['1.7']);
+
+      const replies: string[] = await startIndication(phone);
+
+      expect(replies.at(-1)).toContain('A indicação será de Refinanciamento de veículo.');
+      expect(await step(phone)).toBe('AWAITING_PERSON_TYPE');
+    });
+
+    it('ends the indication when no line is enabled', async () => {
+      const phone: string = newPhone();
+      await createPartner('Parceiro Sem Produto', phone, []);
+
+      const replies: string[] = await startIndication(phone);
+
+      expect(replies.at(-1)).toContain('não está habilitado para indicar nenhum produto');
+      expect(await step(phone)).toBe('IDLE');
+    });
+
+    it('saves the lines chosen in the panel, replacing the old ones', async () => {
+      const phone: string = newPhone();
+      const partner: Client = await createPartner('Parceiro Painel', phone, ['1.1']);
+      const em = harness.orm.em.fork();
+      const refin: ProductSubclass = await em.findOneOrFail(ProductSubclass, { code: '1.7' });
+      const service: ProductLinesService = new ProductLinesService(harness.orm.em.fork());
+
+      const saved = await service.replace(partner.id, [refin.id]);
+
+      expect(saved.map((line) => line.code)).toEqual(['1.7']);
+      await expect(
+        service.replace(partner.id, ['00000000-0000-7000-8000-000000000000']),
+      ).rejects.toThrow('Linha de produto inexistente ou inativa');
+      expect((await service.list(partner.id)).map((line) => line.code)).toEqual(['1.7']);
+    });
+
+    it('ignores lines the bot does not handle yet', async () => {
+      const phone: string = newPhone();
+      await createPartner('Parceiro Consignado', phone, ['1.3']);
+
+      const replies: string[] = await startIndication(phone);
+
+      expect(replies.at(-1)).toContain('não está habilitado');
     });
   });
 });

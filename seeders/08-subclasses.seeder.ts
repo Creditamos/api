@@ -19,10 +19,10 @@ interface ClientSubclassCatalogItem {
  * PARTNER_SUBCLASS_CODE que habilita o fluxo de parceiro.
  */
 const CLIENT_SUBCLASS_CATALOG: readonly ClientSubclassCatalogItem[] = [
-  { code: '1.1', name: 'Parceiro Vendedor', allowedPersonTypes: ['INDIVIDUAL', 'CORPORATE'] },
+  { code: '1.1', name: 'Parceiro Consultor', allowedPersonTypes: ['INDIVIDUAL', 'CORPORATE'] },
   { code: '1.2', name: 'Parceiro Corretor', allowedPersonTypes: ['INDIVIDUAL', 'CORPORATE'] },
   { code: '1.3', name: 'Parceiro Concessionária', allowedPersonTypes: ['CORPORATE'] },
-  { code: '1.4', name: 'Parceiro Revendedor', allowedPersonTypes: ['CORPORATE'] },
+  { code: '1.4', name: 'Parceiro Locadora', allowedPersonTypes: ['CORPORATE'] },
   { code: '1.5', name: 'Parceiro Lojista', allowedPersonTypes: ['CORPORATE'] },
   { code: '1.6', name: 'Parceiro Transportadora', allowedPersonTypes: ['CORPORATE'] },
   { code: '1.7', name: 'Parceiro Frotista', allowedPersonTypes: ['CORPORATE'] },

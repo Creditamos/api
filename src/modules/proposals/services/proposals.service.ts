@@ -54,6 +54,20 @@ export function parseStatusFilter(status?: string): string[] | undefined {
   return statuses.length > 0 ? [...new Set(statuses)] : undefined;
 }
 
+/**
+ * Detalhe e aba Propostas do cliente (F04): além do básico, o parceiro que
+ * indicou e o representante vinculado a ele (ou ao cliente, sem parceiro).
+ */
+const PROPOSAL_DETAIL_POPULATE = [
+  'client',
+  'client.masterAgent',
+  'product',
+  'supplier',
+  'operator',
+  'partner',
+  'partner.masterAgent',
+] as const;
+
 @Injectable()
 export class ProposalsService {
   public constructor(
@@ -134,7 +148,8 @@ export class ProposalsService {
   }
 
   public async findByClientId(clientId: string): Promise<CreditProposal[]> {
-    return this.repo.find({ client: clientId }, { populate: ['product', 'supplier', 'operator'] });
+    // F04: parceiro que indicou e o representante dele, para a aba Propostas do cliente.
+    return this.repo.find({ client: clientId }, { populate: [...PROPOSAL_DETAIL_POPULATE] });
   }
 
   public async findByStatus(status: string): Promise<CreditProposal[]> {
@@ -144,7 +159,7 @@ export class ProposalsService {
   public async findOne(id: string): Promise<(CreditProposal & { events: ProposalEvent[] }) | null> {
     const proposal: CreditProposal | null = await this.repo.findOne(
       { id },
-      { populate: ['client', 'product', 'supplier', 'operator'] },
+      { populate: [...PROPOSAL_DETAIL_POPULATE] },
     );
 
     if (!proposal) {

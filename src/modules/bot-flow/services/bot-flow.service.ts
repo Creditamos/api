@@ -78,8 +78,10 @@ import {
   INVALID_BANK_CODE_MESSAGE,
   INVALID_NUMBER_MESSAGE,
   INVALID_SESSION_MESSAGE,
+  INVALID_VEHICLE_MODEL_MESSAGE,
   indication_already_registered_message,
   invalid_client_document_message,
+  invalid_vehicle_year_message,
   LICENSE_PLATE_INVALID_MESSAGE,
   LICENSE_PLATE_PROMPT,
   NAME_PROMPT,
@@ -117,9 +119,22 @@ import {
   product_menu_message,
   proposal_code_label,
   proposal_created_message,
+  REFI_LICENSE_PLATE_PROMPT,
+  REFI_NOT_PAID_MESSAGE,
+  REFI_ONLY_PRODUCT_MESSAGE,
+  REFI_OTHER_PRODUCT_MESSAGE,
+  REFI_OVER_90_NOTICE,
+  REFI_REQUESTED_PROMPT,
+  REFI_THIRD_PARTY_MESSAGE,
   RESPONSIBLE_NAME_PROMPT,
+  refi_requested_too_high_message,
   responsible_email_prompt,
   responsible_phone_prompt,
+  VEHICLE_MODEL_PROMPT,
+  VEHICLE_PAID_PROMPT,
+  VEHICLE_VALUE_PROMPT,
+  VEHICLE_YEAR_PROMPT,
+  vehicle_owner_prompt,
 } from '../messages/bot-messages';
 import {
   type BirthDateResult,
@@ -136,6 +151,8 @@ import {
   parseMoneyInput,
   parsePersonType,
   parsePlate,
+  parseVehicleModel,
+  parseVehicleYear,
   pendingCompanyName,
   pickProductLine,
   toBrl,
@@ -223,6 +240,11 @@ const TEMP = {
   partnerTermId: 'partnerTermId',
   downPayment: 'downPayment',
   bankCode: 'bankCode',
+  vehiclePaidOff: 'vehiclePaidOff',
+  vehicleOwner: 'vehicleOwner',
+  vehicleModel: 'vehicleModel',
+  vehicleYear: 'vehicleYear',
+  vehicleValue: 'vehicleValue',
   agency: 'agency',
   account: 'account',
   accountDigit: 'accountDigit',
@@ -456,6 +478,16 @@ export class BotFlowService {
         return this.handleAmount(context);
       case 'AWAITING_DOWN_PAYMENT':
         return this.handleDownPayment(context);
+      case 'AWAITING_VEHICLE_PAID':
+        return this.handleVehiclePaid(context);
+      case 'AWAITING_VEHICLE_OWNER':
+        return this.handleVehicleOwner(context);
+      case 'AWAITING_VEHICLE_MODEL':
+        return this.handleVehicleModel(context);
+      case 'AWAITING_VEHICLE_YEAR':
+        return this.handleVehicleYear(context);
+      case 'AWAITING_VEHICLE_VALUE':
+        return this.handleVehicleValue(context);
       case 'AWAITING_BANK_CODE':
         return this.handleBankCode(context);
       case 'AWAITING_AGENCY':
@@ -939,8 +971,116 @@ export class BotFlowService {
     }
 
     session.setTempData('assetType', assetType);
+    // F14: no Refinanciamento, antes da placa, quitação e titularidade.
+    if (session.getTempDataKey<ProductType>(TEMP.productType) === 'REFINANCIAMENTO') {
+      session.setCurrentStep('AWAITING_VEHICLE_PAID');
+      this.reply(outbox, phone, VEHICLE_PAID_PROMPT);
+      return;
+    }
     session.setCurrentStep('AWAITING_LICENSE_PLATE');
     this.reply(outbox, phone, LICENSE_PLATE_PROMPT);
+  }
+
+  // ── F14 (D07): Refinanciamento, só para veículos quitados ─────────────────
+
+  private async handleVehiclePaid(context: FlowContext): Promise<void> {
+    const { session, phone, text, outbox } = context;
+    const answer: string = text.trim();
+    if (answer === '2') {
+      await this.leaveRefinancing(context, REFI_NOT_PAID_MESSAGE);
+      return;
+    }
+    if (answer !== '1') {
+      this.reply(outbox, phone, VEHICLE_PAID_PROMPT);
+      return;
+    }
+    session.setTempData(TEMP.vehiclePaidOff, true);
+    session.setCurrentStep('AWAITING_VEHICLE_OWNER');
+    this.reply(
+      outbox,
+      phone,
+      vehicle_owner_prompt(
+        session.getTempDataKey<ClientPersonType>(TEMP.personType) === 'CORPORATE',
+      ),
+    );
+  }
+
+  private async handleVehicleOwner(context: FlowContext): Promise<void> {
+    const { session, phone, text, outbox } = context;
+    const answer: string = text.trim();
+    if (answer === '3') {
+      await this.leaveRefinancing(context, REFI_THIRD_PARTY_MESSAGE);
+      return;
+    }
+    if (answer !== '1' && answer !== '2') {
+      this.reply(
+        outbox,
+        phone,
+        vehicle_owner_prompt(
+          session.getTempDataKey<ClientPersonType>(TEMP.personType) === 'CORPORATE',
+        ),
+      );
+      return;
+    }
+    session.setTempData(TEMP.vehicleOwner, answer === '1' ? 'CLIENT' : 'RELATIVE');
+    session.setCurrentStep('AWAITING_LICENSE_PLATE');
+    this.reply(outbox, phone, REFI_LICENSE_PLATE_PROMPT);
+  }
+
+  private async handleVehicleModel(context: FlowContext): Promise<void> {
+    const { session, phone, text, outbox } = context;
+    const model: string | null = parseVehicleModel(text);
+    if (!model) {
+      this.reply(outbox, phone, INVALID_VEHICLE_MODEL_MESSAGE);
+      return;
+    }
+    session.setTempData(TEMP.vehicleModel, model);
+    session.setCurrentStep('AWAITING_VEHICLE_YEAR');
+    this.reply(outbox, phone, VEHICLE_YEAR_PROMPT);
+  }
+
+  private async handleVehicleYear(context: FlowContext): Promise<void> {
+    const { session, phone, text, outbox } = context;
+    const year: number | null = parseVehicleYear(text);
+    if (!year) {
+      this.reply(outbox, phone, invalid_vehicle_year_message(new Date().getFullYear() + 1));
+      return;
+    }
+    session.setTempData(TEMP.vehicleYear, year);
+    session.setCurrentStep('AWAITING_VEHICLE_VALUE');
+    this.reply(outbox, phone, VEHICLE_VALUE_PROMPT);
+  }
+
+  private async handleVehicleValue(context: FlowContext): Promise<void> {
+    const { session, phone, text, outbox } = context;
+    const value: Money | null = parseMoneyInput(text);
+    if (!value || Number(value.toString()) <= 0) {
+      this.reply(outbox, phone, INVALID_NUMBER_MESSAGE);
+      return;
+    }
+    session.setTempData(TEMP.vehicleValue, value.toString());
+    session.setCurrentStep('AWAITING_AMOUNT');
+    this.reply(outbox, phone, REFI_REQUESTED_PROMPT);
+  }
+
+  /**
+   * Veículo não quitado ou de terceiro: a trilha termina sem gravar nada e
+   * volta à escolha de produto (ou encerra, se o parceiro só tem esta linha).
+   */
+  private async leaveRefinancing(context: FlowContext, reason: string): Promise<void> {
+    const { em, session, phone, outbox } = context;
+    const lines: BotProductLine[] = await this.partnerProductLines(em, session.documentNumber);
+    const partnerTermId: string | undefined = session.getTempDataKey<string>(TEMP.partnerTermId);
+    if (!lines.some((line) => line.type !== 'REFINANCIAMENTO')) {
+      session.reset();
+      this.reply(outbox, phone, `${reason} ${REFI_ONLY_PRODUCT_MESSAGE}`);
+      return;
+    }
+    session.clearTempData();
+    // O termo assinado continua valendo para a próxima tentativa.
+    if (partnerTermId) session.setTempData(TEMP.partnerTermId, partnerTermId);
+    this.reply(outbox, phone, `${reason} ${REFI_OTHER_PRODUCT_MESSAGE}`);
+    await this.askProduct(context);
   }
 
   private async handleLicensePlate(context: FlowContext): Promise<void> {
@@ -968,6 +1108,11 @@ export class BotFlowService {
       session.setTempData('licensePlate', plate);
     }
 
+    if (productType === 'REFINANCIAMENTO') {
+      session.setCurrentStep('AWAITING_VEHICLE_MODEL');
+      this.reply(outbox, phone, VEHICLE_MODEL_PROMPT);
+      return;
+    }
     session.setCurrentStep('AWAITING_AMOUNT');
     this.reply(outbox, phone, AMOUNT_PROMPT);
   }
@@ -981,17 +1126,31 @@ export class BotFlowService {
       return;
     }
 
-    session.setTempData('amount', amount.toString());
-
     const productType: ProductType | undefined = session.getTempDataKey<ProductType>(
       TEMP.productType,
     );
 
     if (productType === 'REFINANCIAMENTO') {
+      // F14: quanto o cliente quer receber, até o valor estimado do veículo.
+      const vehicleValue: string | undefined = session.getTempDataKey<string>(TEMP.vehicleValue);
+      const asked: number = Number(amount.toString());
+      const limit: number = Number(vehicleValue ?? '0');
+      if (asked <= 0) {
+        this.reply(outbox, phone, INVALID_NUMBER_MESSAGE);
+        return;
+      }
+      if (vehicleValue && asked > limit) {
+        this.reply(outbox, phone, refi_requested_too_high_message(toBrl(vehicleValue)));
+        return;
+      }
+      session.setTempData('amount', amount.toString());
       session.clearTempDataKey(TEMP.downPayment);
+      if (vehicleValue && asked > limit * 0.9) this.reply(outbox, phone, REFI_OVER_90_NOTICE);
       this.askBankCode(context);
       return;
     }
+
+    session.setTempData('amount', amount.toString());
 
     session.setCurrentStep('AWAITING_DOWN_PAYMENT');
     this.reply(outbox, phone, DOWN_PAYMENT_PROMPT);
@@ -1243,6 +1402,15 @@ export class BotFlowService {
       acceptanceToken,
       partnerAcceptedAt: partnerTerm.decidedAt,
     });
+
+    // F14: respostas próprias do Refinanciamento.
+    if (productType === 'REFINANCIAMENTO') {
+      proposal.vehiclePaidOff = session.getTempDataKey<boolean>(TEMP.vehiclePaidOff) ?? undefined;
+      proposal.vehicleOwner = session.getTempDataKey<'CLIENT' | 'RELATIVE'>(TEMP.vehicleOwner);
+      proposal.vehicleModel = session.getTempDataKey<string>(TEMP.vehicleModel);
+      proposal.vehicleYear = session.getTempDataKey<number>(TEMP.vehicleYear);
+      proposal.vehicleValue = session.getTempDataKey<string>(TEMP.vehicleValue);
+    }
 
     partnerTerm.proposal = proposal;
     em.persist(indicatedClient);
@@ -1708,6 +1876,18 @@ export class BotFlowService {
         : []),
       `Tipo do Bem: ${assetLabel}`,
       ...(proposal.licensePlate ? [`Placa: ${proposal.licensePlate}`] : []),
+      ...(proposal.vehicleModel ? [`Veículo: ${proposal.vehicleModel}`] : []),
+      ...(proposal.vehicleYear ? [`Ano de fabricação: ${proposal.vehicleYear}`] : []),
+      ...(proposal.vehicleOwner
+        ? [
+            `No nome de: ${proposal.vehicleOwner === 'CLIENT' ? (proposal.client.personType === 'CORPORATE' ? 'a empresa' : 'o cliente') : 'parente de 1º grau'}`,
+          ]
+        : []),
+      ...(proposal.vehicleValue
+        ? [
+            `Valor estimado do veículo: ${toBrl(proposal.vehicleValue)} (pedido de ${Math.round((Number(proposal.requestedAmount) / Number(proposal.vehicleValue)) * 100)}%)`,
+          ]
+        : []),
       ...(proposal.client.bankCode
         ? [
             `Conta corrente: banco ${proposal.client.bankCode}, agência ${proposal.client.agency ?? '—'}, conta ${proposal.client.account ?? '—'}${proposal.client.accountDigit ? `-${proposal.client.accountDigit}` : ''}`,

@@ -7,6 +7,8 @@ import {
   parseBankCode,
   parseBirthDate,
   parseProductType,
+  parseVehicleModel,
+  parseVehicleYear,
   pickProductLine,
 } from './bot-flow.util';
 
@@ -152,5 +154,23 @@ describe('F13: bank account parsing', () => {
     expect(parseAccount('7')).toBeNull();
     expect(parseAccount('00000-0')).toBeNull();
     expect(parseAccount('conta 123')).toBeNull();
+  });
+});
+
+describe('F14: refinancing answers', () => {
+  it('accepts years from 1950 to next year', () => {
+    const now = new Date('2026-12-16T12:00:00Z');
+    expect(parseVehicleYear('2019', now)).toBe(2019);
+    expect(parseVehicleYear('1950', now)).toBe(1950);
+    expect(parseVehicleYear('2027', now)).toBe(2027);
+    expect(parseVehicleYear('2028', now)).toBeNull();
+    expect(parseVehicleYear('1949', now)).toBeNull();
+    expect(parseVehicleYear('19', now)).toBeNull();
+  });
+
+  it('keeps the brand and model as typed, trimmed', () => {
+    expect(parseVehicleModel('  Fiat   Strada Freedom ')).toBe('Fiat Strada Freedom');
+    expect(parseVehicleModel('1')).toBeNull();
+    expect(parseVehicleModel('2020')).toBeNull();
   });
 });

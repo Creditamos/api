@@ -101,6 +101,24 @@ export class CreditProposal {
   @Property({ type: 'string', length: 20, nullable: true })
   public licensePlate?: string;
 
+  // ── F14: Refinanciamento (só veículo quitado) ──
+  @Property({ type: 'boolean', nullable: true })
+  public vehiclePaidOff?: boolean;
+
+  /** No nome de quem está o veículo: o cliente (ou a empresa) ou um parente de 1º grau. */
+  @Property({ type: 'string', length: 20, nullable: true })
+  public vehicleOwner?: 'CLIENT' | 'RELATIVE';
+
+  @Property({ type: 'string', length: 120, nullable: true })
+  public vehicleModel?: string;
+
+  @Property({ type: 'smallint', nullable: true })
+  public vehicleYear?: number;
+
+  /** Valor estimado do veículo (mercado ou FIPE); o valor pedido é `requestedAmount`. */
+  @Property({ type: 'decimal', precision: 15, scale: 2, nullable: true })
+  public vehicleValue?: string;
+
   @Property({ type: 'decimal', precision: 15, scale: 2, nullable: true })
   public downPayment?: string;
 

@@ -149,6 +149,62 @@ export const ASSET_TYPE_PROMPT: string =
   'Qual o tipo do bem?\n' +
   '```\n1 - Caminhão\n2 - Carro\n3 - Moto\n4 - Implemento\n5 - Outro\n```';
 
+// ── F14 (D07): trilha do Refinanciamento, só para veículos quitados ──
+
+export const VEHICLE_PAID_PROMPT: string =
+  'O veículo está quitado, sem financiamento, alienação ou bloqueio?\n' +
+  '```\n1 - Sim\n2 - Não\n```';
+
+export const REFI_NOT_PAID_MESSAGE: string =
+  'O Refinanciamento é só para veículos quitados e sem restrições.';
+
+export function vehicle_owner_prompt(corporate: boolean): string {
+  return (
+    'O veículo está no nome de quem?\n' +
+    '```\n' +
+    `1 - ${corporate ? 'Da empresa' : 'Do cliente'}\n` +
+    '2 - De um parente de 1º grau (pai, mãe, filho, cônjuge)\n' +
+    '3 - De outra pessoa ou empresa\n' +
+    '```'
+  );
+}
+
+export const REFI_THIRD_PARTY_MESSAGE: string =
+  'Para o Refinanciamento, o veículo precisa estar no nome do cliente ou de um parente de 1º grau.';
+
+/** Depois de "não quitado" ou "de terceiro": outro produto, se o parceiro tiver. */
+export const REFI_OTHER_PRODUCT_MESSAGE: string = 'Se quiser, podemos seguir com outro produto.';
+
+export const REFI_ONLY_PRODUCT_MESSAGE: string =
+  'Esta indicação foi encerrada. Para fazer outra, mande um oi.';
+
+export const REFI_LICENSE_PLATE_PROMPT: string =
+  'Digite a placa do veículo (padrão Mercosul, ex.: BRA2E19).';
+
+export const VEHICLE_MODEL_PROMPT: string =
+  'Qual a marca e o modelo do veículo? (ex.: Fiat Strada Freedom)';
+
+export const INVALID_VEHICLE_MODEL_MESSAGE: string =
+  'Digite a marca e o modelo do veículo (ex.: Fiat Strada Freedom).';
+
+export const VEHICLE_YEAR_PROMPT: string = 'Qual o ano de fabricação? (ex.: 2019)';
+
+export function invalid_vehicle_year_message(maxYear: number): string {
+  return `Ano inválido. Digite o ano de fabricação com 4 números, entre 1950 e ${maxYear}.`;
+}
+
+export const VEHICLE_VALUE_PROMPT: string =
+  'Qual o valor estimado do veículo? Pode ser o valor de mercado ou da tabela FIPE.';
+
+export const REFI_REQUESTED_PROMPT: string = 'Quanto o cliente quer receber?';
+
+export function refi_requested_too_high_message(vehicleValue: string): string {
+  return `O valor pedido não pode passar do valor estimado do veículo (${vehicleValue}). Tente novamente.`;
+}
+
+export const REFI_OVER_90_NOTICE: string =
+  'Os bancos costumam liberar até 90% do valor do veículo; o valor final depende da análise.';
+
 export const LICENSE_PLATE_PROMPT: string =
   'Digite a placa do veículo (padrão Mercosul, ex.: BRA2E19).\n' +
   'Se o bem não tiver placa, digite "0".';

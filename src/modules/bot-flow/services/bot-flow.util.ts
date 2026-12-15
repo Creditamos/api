@@ -326,3 +326,20 @@ export function parseAccount(text: string): { account: string; digit: string } |
   if (!match || /^0+$/.test(match[1])) return null;
   return { account: match[1], digit: match[2].toUpperCase() };
 }
+
+// ── F14: Refinanciamento ─────────────────────────────────────────────────────
+
+/** Ano de fabricação com 4 números, entre 1950 e o ano que vem. */
+export function parseVehicleYear(text: string, now: Date = new Date()): number | null {
+  const value: string = text.trim();
+  if (!/^\d{4}$/.test(value)) return null;
+  const year: number = Number.parseInt(value, 10);
+  return year >= 1950 && year <= now.getFullYear() + 1 ? year : null;
+}
+
+/** Marca e modelo em texto livre: de 2 a 120 caracteres, com alguma letra. */
+export function parseVehicleModel(text: string): string | null {
+  const value: string = text.trim().replace(/\s+/g, ' ');
+  if (value.length < 2 || value.length > 120 || !/\p{L}/u.test(value)) return null;
+  return value;
+}

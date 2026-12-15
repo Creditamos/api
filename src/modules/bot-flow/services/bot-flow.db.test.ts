@@ -241,6 +241,16 @@ suite('bot flow (Postgres)', () => {
     return (await signTerm(phone)).replies;
   }
 
+  /** F14: quitado, no nome do cliente, placa, modelo, ano e valor estimado. */
+  async function refinancingVehicle(phone: string): Promise<void> {
+    await say(phone, '1');
+    await say(phone, '1');
+    await say(phone, 'BRA2E19');
+    await say(phone, 'Fiat Strada Freedom');
+    await say(phone, '2019');
+    await say(phone, '80000');
+  }
+
   async function say(phone: string, text: string): Promise<string[]> {
     const before: number = harness.sent.length;
     await harness.bot.handleMessage(phone, text);
@@ -713,9 +723,9 @@ suite('bot flow (Postgres)', () => {
       await say(phone, newPhone());
       await say(phone, 'jose@example.com');
       await say(phone, '1');
-      await say(phone, 'BRA2E19');
+      await refinancingVehicle(phone);
       // Refinanciamento: sem entrada, a conta vem logo depois do valor (F13).
-      expect((await say(phone, '80000'))[0]).toContain('banco da conta corrente');
+      expect((await say(phone, '60000'))[0]).toContain('banco da conta corrente');
       await say(phone, '1');
       await say(phone, '1234');
       expect((await say(phone, '1111-1'))[0]).toContain('Obrigado pela indicação');
@@ -748,8 +758,8 @@ suite('bot flow (Postgres)', () => {
       await say(phone, newPhone());
       await say(phone, 'ana@example.com');
       await say(phone, '1');
-      await say(phone, 'BRA2E19');
-      await say(phone, '80000');
+      await refinancingVehicle(phone);
+      await say(phone, '60000');
       await say(phone, '104');
       await say(phone, '4321');
       await say(phone, '55555-5');
@@ -769,7 +779,7 @@ suite('bot flow (Postgres)', () => {
       expect(messages.some((m) => m.direction === 'IN' && m.text === 'Ana Conversa')).toBe(true);
       expect(messages.at(-1)).toMatchObject({ direction: 'OUT' });
       expect(messages.at(-1)?.text).toContain('Obrigado pela indicação');
-      expect(messages.filter((m) => m.direction === 'IN')).toHaveLength(13);
+      expect(messages.filter((m) => m.direction === 'IN')).toHaveLength(18);
       // As mensagens depois da página do termo também entram.
       expect(messages.some((m) => m.direction === 'OUT' && /assin/i.test(m.text))).toBe(true);
       // F10: os comprovantes trazem o termo do parceiro com o texto aceito e a conversa.
@@ -800,6 +810,119 @@ suite('bot flow (Postgres)', () => {
       expect(proof?.client).toMatchObject({ acceptedAt: null });
       expect(proof?.conversation[0]).toMatchObject({ direction: 'IN', text: 'oi', kind: 'bot' });
       expect(proof?.conversation.length).toBe(messages.length);
+    });
+  });
+  describe('F14: refinancing track (paid-off vehicles only)', () => {
+    /** Começa a indicação e escolhe o Refinanciamento até o tipo do bem (Pessoa Física). */
+    async function toVehicle(phone: string, clientCpf: string): Promise<void> {
+      const menu: string = (await startIndication(phone)).join('\n');
+      const refi = /(\d+) - Refinanciamento/.exec(menu);
+      if (refi) await say(phone, refi[1]);
+      await say(phone, '1'); // Pessoa Física
+      await say(phone, 'Rafael Refin');
+      await say(phone, clientCpf);
+      await say(phone, '05/03/1980');
+      await say(phone, newPhone());
+      await say(phone, 'rafael@example.com');
+    }
+
+    async function proposalOf(clientCpf: string): Promise<Record<string, unknown> | undefined> {
+      const rows: Record<string, unknown>[] = await harness.orm.em
+        .getConnection()
+        .execute(
+          'SELECT p.requested_amount, p.down_payment, p.vehicle_paid_off, p.vehicle_owner, p.vehicle_model, p.vehicle_year, p.vehicle_value, p.license_plate FROM credit_proposals p JOIN clients c ON c.id = p.client_id WHERE c.document_number = ?',
+          [clientCpf],
+        );
+      return rows[0];
+    }
+
+    it('walks the whole track, refuses bad answers and warns above 90%', async () => {
+      const phone: string = newPhone();
+      await createPartner('Parceiro Refin', phone, ['1.7']);
+      const clientCpf: string = cpf(`4${unique().slice(-7)}1`);
+      harness.documents.push(clientCpf);
+      await toVehicle(phone, clientCpf);
+
+      expect((await say(phone, '1'))[0]).toContain('está quitado');
+      expect((await say(phone, 'talvez'))[0]).toContain('está quitado');
+      expect((await say(phone, '1'))[0]).toContain('no nome de quem');
+      expect((await say(phone, '2'))[0]).toContain('placa'); // parente de 1º grau segue
+      expect((await say(phone, '0'))[0]).toContain('precisa ter placa');
+      expect((await say(phone, 'BRA2E19'))[0]).toContain('marca e o modelo');
+      expect((await say(phone, 'Fiat Strada Freedom'))[0]).toContain('ano de fabricação');
+      expect((await say(phone, '1949'))[0]).toContain('Ano inválido');
+      expect((await say(phone, '2019'))[0]).toContain('valor estimado do veículo');
+      expect((await say(phone, '50.000,00'))[0]).toContain('Quanto o cliente quer receber');
+      expect((await say(phone, '60000'))[0]).toContain('não pode passar do valor estimado');
+      const over: string[] = await say(phone, '47000');
+      expect(over[0]).toContain('costumam liberar até 90%');
+      expect(over[1]).toContain('banco da conta corrente');
+      await say(phone, '341');
+      await say(phone, '1234');
+      expect((await say(phone, '12345-6'))[0]).toContain('Obrigado pela indicação');
+
+      expect(await proposalOf(clientCpf)).toMatchObject({
+        requested_amount: '47000.00',
+        down_payment: null,
+        vehicle_paid_off: true,
+        vehicle_owner: 'RELATIVE',
+        vehicle_model: 'Fiat Strada Freedom',
+        vehicle_year: 2019,
+        vehicle_value: '50000.00',
+        license_plate: 'BRA2E19',
+      });
+    });
+
+    it('a vehicle that is not paid off ends the track without saving and goes back to the products', async () => {
+      const phone: string = newPhone();
+      await createPartner('Parceiro Duas Linhas', phone, ['1.1', '1.7']);
+      const clientCpf: string = cpf(`4${unique().slice(-7)}2`);
+      harness.documents.push(clientCpf);
+      await toVehicle(phone, clientCpf);
+
+      await say(phone, '1'); // caminhão
+      const replies: string[] = await say(phone, '2');
+      expect(replies[0]).toContain('só para veículos quitados');
+      expect(replies[0]).toContain('outro produto');
+      expect(replies.join('\n')).toContain('Refinanciamento');
+      expect(await proposalOf(clientCpf)).toBeUndefined();
+
+      // O termo assinado continua valendo: a nova indicação segue sem pedir outro.
+      const menu: string = replies.join('\n');
+      const cdc = /(\d+) - CDC/.exec(menu);
+      expect(cdc).not.toBeNull();
+      expect((await say(phone, cdc?.[1] ?? '1'))[0]).not.toContain('/aceite-parceiro/');
+    });
+
+    it('a third-party vehicle ends the track; with only this line, the indication closes', async () => {
+      const phone: string = newPhone();
+      await createPartner('Parceiro Só Refin', phone, ['1.7']);
+      const clientCpf: string = cpf(`4${unique().slice(-7)}3`);
+      harness.documents.push(clientCpf);
+      await toVehicle(phone, clientCpf);
+
+      await say(phone, '1');
+      await say(phone, '1');
+      const replies: string[] = await say(phone, '3');
+      expect(replies[0]).toContain('no nome do cliente ou de um parente de 1º grau');
+      expect(replies[0]).toContain('Esta indicação foi encerrada');
+      expect(await proposalOf(clientCpf)).toBeUndefined();
+    });
+
+    it('the CDC track does not ask the refinancing questions', async () => {
+      const phone: string = newPhone();
+      await createPartner('Parceiro CDC', phone, ['1.1']);
+      const clientCpf: string = cpf(`4${unique().slice(-7)}4`);
+      harness.documents.push(clientCpf);
+      await startIndication(phone);
+      await say(phone, '1');
+      await say(phone, 'Carla Cdc');
+      await say(phone, clientCpf);
+      await say(phone, '05/03/1980');
+      await say(phone, newPhone());
+      await say(phone, 'carla@example.com');
+      await say(phone, '1');
+      expect((await say(phone, 'BRA2E19'))[0]).toContain('valor total do bem');
     });
   });
 });

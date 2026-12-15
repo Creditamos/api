@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'bun:test';
-import { maskAcceptanceDocument, maskAcceptanceEmail } from './acceptance.service';
+import type { CreditProposal } from '../entities/credit-proposal.entity';
+import {
+  buildAcceptanceSummary,
+  maskAcceptanceDocument,
+  maskAcceptanceEmail,
+} from './acceptance.service';
 
 describe('acceptance summary masks', () => {
   it('hides the first and last CPF digits', () => {
@@ -25,5 +30,25 @@ describe('acceptance summary masks', () => {
     expect(maskAcceptanceEmail(null)).toBeNull();
     expect(maskAcceptanceEmail('')).toBeNull();
     expect(maskAcceptanceEmail('@x.com')).toBeNull();
+  });
+});
+
+describe('acceptance summary', () => {
+  it('shows the product but never the bank (F01)', () => {
+    const proposal = {
+      acceptanceToken: 'tok',
+      status: 'AWAITING_ACCEPTANCE',
+      client: { name: 'Maria', personType: 'INDIVIDUAL', documentNumber: '12345678909' },
+      product: { name: 'CDC', supplier: { name: 'Itaú' } },
+      supplier: { name: 'Itaú' },
+      getRequestedAmount: () => ({ toString: () => '100000' }),
+      getDownPayment: () => undefined,
+    } as unknown as CreditProposal;
+
+    const summary = buildAcceptanceSummary(proposal);
+
+    expect(summary.productName).toBe('CDC');
+    expect('supplierName' in summary).toBe(false);
+    expect(JSON.stringify(summary)).not.toContain('Itaú');
   });
 });

@@ -28,7 +28,7 @@ export interface AcceptanceSummary {
   /** O cliente já tem uma assinatura salva, que pode reaproveitar neste aceite. */
   hasSavedSignature: boolean;
   productName: string | null;
-  supplierName: string | null;
+  // Sem o banco (F01): o link é público e o cliente não deve saber para qual banco vai.
   requestedAmount: string;
   downPayment: string | null;
   assetType: string | null;
@@ -105,14 +105,14 @@ export class AcceptanceService {
   public async getByToken(token: string): Promise<AcceptanceSummary | null> {
     const proposal: CreditProposal | null = await this.repo.findOne(
       { acceptanceToken: token },
-      { populate: ['client', 'partner', 'product', 'product.supplier', 'supplier'] },
+      { populate: ['client', 'partner', 'product'] },
     );
 
     if (!proposal) {
       return null;
     }
 
-    return this.toSummary(proposal);
+    return buildAcceptanceSummary(proposal);
   }
 
   /**
@@ -245,34 +245,34 @@ export class AcceptanceService {
     }
     throw new BadRequestException(SIGNATURE_REQUIRED_MESSAGE);
   }
+}
 
-  private toSummary(proposal: CreditProposal): AcceptanceSummary {
-    const assetType: AssetType | undefined = proposal.assetType as AssetType | undefined;
+/** Resumo público do aceite. Não leva o banco (F01). */
+export function buildAcceptanceSummary(proposal: CreditProposal): AcceptanceSummary {
+  const assetType: AssetType | undefined = proposal.assetType as AssetType | undefined;
 
-    return {
-      token: proposal.acceptanceToken ?? '',
-      status: proposal.status,
-      clientName: proposal.client.name,
-      personType: proposal.client.personType as ClientPersonType,
-      clientDocument: maskAcceptanceDocument(proposal.client.documentNumber),
-      clientEmail: maskAcceptanceEmail(proposal.client.email),
-      hasSavedSignature: Boolean(proposal.client.signatureKey),
-      partner: proposal.partner
-        ? {
-            name: proposal.partner.name,
-            document:
-              proposal.partner.documentNumber?.replace(/\D/g, '').length === 14
-                ? maskAcceptanceDocument(proposal.partner.documentNumber)
-                : null,
-          }
-        : null,
-      productName: proposal.product?.name ?? null,
-      supplierName: proposal.supplier?.name ?? proposal.product?.supplier?.name ?? null,
-      requestedAmount: proposal.getRequestedAmount().toString(),
-      downPayment: proposal.getDownPayment()?.toString() ?? null,
-      assetType: proposal.assetType ?? null,
-      assetTypeLabel: assetType ? ASSET_TYPE_LABELS[assetType] : null,
-      licensePlate: proposal.licensePlate ?? null,
-    };
-  }
+  return {
+    token: proposal.acceptanceToken ?? '',
+    status: proposal.status,
+    clientName: proposal.client.name,
+    personType: proposal.client.personType as ClientPersonType,
+    clientDocument: maskAcceptanceDocument(proposal.client.documentNumber),
+    clientEmail: maskAcceptanceEmail(proposal.client.email),
+    hasSavedSignature: Boolean(proposal.client.signatureKey),
+    partner: proposal.partner
+      ? {
+          name: proposal.partner.name,
+          document:
+            proposal.partner.documentNumber?.replace(/\D/g, '').length === 14
+              ? maskAcceptanceDocument(proposal.partner.documentNumber)
+              : null,
+        }
+      : null,
+    productName: proposal.product?.name ?? null,
+    requestedAmount: proposal.getRequestedAmount().toString(),
+    downPayment: proposal.getDownPayment()?.toString() ?? null,
+    assetType: proposal.assetType ?? null,
+    assetTypeLabel: assetType ? ASSET_TYPE_LABELS[assetType] : null,
+    licensePlate: proposal.licensePlate ?? null,
+  };
 }

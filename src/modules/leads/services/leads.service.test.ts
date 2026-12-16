@@ -32,7 +32,7 @@ function build() {
     }),
   };
   // biome-ignore lint/suspicious/noExplicitAny: dublês mínimos dos colaboradores
-  const service = new LeadsService({} as any, storage as any, em as any);
+  const service = new LeadsService({} as any, storage as any, em as any, {} as any);
   return { service, storage, persisted };
 }
 
@@ -96,6 +96,7 @@ describe('documentos privados (L25)', () => {
       { findOne: async () => lead } as never,
       { ...storage, readLeadDocument } as never,
       {} as never,
+      {} as never,
     );
     await expect(docs.getDocument(lead.id, 0)).resolves.toEqual({
       data: bytes,
@@ -107,7 +108,12 @@ describe('documentos privados (L25)', () => {
   });
 
   it('contato inexistente dá 404', async () => {
-    const docs = new LeadsService({ findOne: async () => null } as never, {} as never, {} as never);
+    const docs = new LeadsService(
+      { findOne: async () => null } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
     await expect(docs.getDocument('x', 0)).rejects.toThrow(NotFoundException);
   });
 });

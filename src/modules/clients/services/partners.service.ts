@@ -30,6 +30,10 @@ export interface PartnerSummary {
   /** Indicações do mês corrente (horário de Brasília). */
   indicationsMonth: number;
   lastIndicationAt: string | null;
+  /** F30: cadastros recebidos pelo link de convite do parceiro. */
+  inviteSignups: number;
+  /** F30: desses cadastros, quantos a equipe aprovou como parceiros. */
+  inviteApproved: number;
 }
 
 export interface PartnerIndication {
@@ -62,6 +66,8 @@ interface PartnerRow {
   indications_total: string | number;
   indications_month: string | number;
   last_indication_at: Date | string | null;
+  invite_signups: string | number;
+  invite_approved: string | number;
 }
 
 const iso = (value: Date | string | null): string | null =>
@@ -92,7 +98,10 @@ export class PartnersService {
                    AND p.created_at >= date_trunc('month', now() AT TIME ZONE 'America/Sao_Paulo')
                                        AT TIME ZONE 'America/Sao_Paulo') AS indications_month,
               (SELECT max(p.created_at) FROM credit_proposals p WHERE p.partner_id = c.id)
-                AS last_indication_at
+                AS last_indication_at,
+              (SELECT count(*) FROM leads l WHERE l.inviter_id = c.id) AS invite_signups,
+              (SELECT count(*) FROM leads l WHERE l.inviter_id = c.id AND l.client_id IS NOT NULL)
+                AS invite_approved
          FROM clients c
          JOIN client_classes k ON k.id = c.class_id AND k.code = ?
          LEFT JOIN client_subclasses s ON s.id = c.subclass_id
@@ -136,6 +145,8 @@ export class PartnersService {
       indicationsTotal: Number(row.indications_total),
       indicationsMonth: Number(row.indications_month),
       lastIndicationAt: iso(row.last_indication_at),
+      inviteSignups: Number(row.invite_signups),
+      inviteApproved: Number(row.invite_approved),
     }));
   }
 

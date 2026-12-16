@@ -4,6 +4,12 @@ import { RouteParamtypes } from '@nestjs/common/enums/route-paramtypes.enum';
 import { AuthController } from '../../modules/auth/controllers/auth.controller';
 import { ClassificationsController } from '../../modules/clients/controllers/classifications.controller';
 import { ClientsController } from '../../modules/clients/controllers/clients.controller';
+import { PartnersController } from '../../modules/clients/controllers/partners.controller';
+import {
+  InvitesController,
+  LeadApprovalController,
+  PartnerInvitesController,
+} from '../../modules/invites/controllers/invites.controller';
 import { LeadsController } from '../../modules/leads/controllers/leads.controller';
 import { OperatorsController } from '../../modules/operators/controllers/operators.controller';
 import { ProductsController } from '../../modules/products/controllers/products.controller';
@@ -34,6 +40,10 @@ const CONTROLLERS = [
   ClassificationsController,
   ClientsController,
   LeadsController,
+  PartnersController,
+  PartnerInvitesController,
+  InvitesController,
+  LeadApprovalController,
   OperatorsController,
   ProductsController,
   DashboardController,

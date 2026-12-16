@@ -11,6 +11,15 @@ export function leadDocumentPath(leadId: string, index: number): string {
   return `/api/leads/${leadId}/documents/${index}`;
 }
 
+export interface LeadClientRef {
+  id: string;
+  code: string;
+  name: string;
+}
+
+/** Nomes de clientes ligados ao contato (quem convidou e o parceiro criado). */
+export type LeadClientNames = ReadonlyMap<string, LeadClientRef>;
+
 export interface LeadResponse {
   id: string;
   kind: string;
@@ -25,11 +34,17 @@ export interface LeadResponse {
   documents: LeadDocumentResponse[];
   sourcePage: string | null;
   notes: string | null;
+  /** F30/F31: veio por um link de convite (do parceiro ou da Creditamos). */
+  invited: boolean;
+  /** Parceiro que convidou; `null` no convite da Creditamos e no site. */
+  inviter: LeadClientRef | null;
+  /** Cliente criado na aprovação como parceiro. */
+  client: LeadClientRef | null;
   createdAt: Date;
   updatedAt: Date;
 }
 
-export function toLeadResponse(lead: Lead): LeadResponse {
+export function toLeadResponse(lead: Lead, names: LeadClientNames = new Map()): LeadResponse {
   return {
     id: lead.id,
     kind: lead.kind,
@@ -51,6 +66,9 @@ export function toLeadResponse(lead: Lead): LeadResponse {
     })),
     sourcePage: lead.sourcePage ?? null,
     notes: lead.notes ?? null,
+    invited: !!lead.inviteLinkId,
+    inviter: lead.inviterId ? (names.get(lead.inviterId) ?? null) : null,
+    client: lead.clientId ? (names.get(lead.clientId) ?? null) : null,
     createdAt: lead.createdAt,
     updatedAt: lead.updatedAt,
   };

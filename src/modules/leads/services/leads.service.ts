@@ -2,9 +2,10 @@ import type { EntityRepository } from '@mikro-orm/core';
 import { InjectRepository } from '@mikro-orm/nestjs';
 import { EntityManager } from '@mikro-orm/postgresql';
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { InvitesService, type LeadDuplicate } from '../../invites/services/invites.service';
 import { StorageService, type UploadedKycFile } from '../../storage/storage.service';
 import type { CreateLeadDto } from '../dto/create-lead.dto';
-import { type LeadResponse, toLeadResponse } from '../dto/lead-response.dto';
+import { type LeadClientRef, type LeadResponse, toLeadResponse } from '../dto/lead-response.dto';
 import type { UpdateLeadDto } from '../dto/update-lead.dto';
 import {
   LEAD_KINDS,
@@ -22,6 +23,15 @@ const MAX_FIELDS = 40;
 export interface LeadFilters {
   kind?: string;
   status?: string;
+  /** Id do parceiro que convidou, `creditamos` (convite da Creditamos) ou `any` (qualquer convite). */
+  inviter?: string;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Contato com os avisos de duplicado (CPF/CNPJ ou telefone já cadastrados). */
+export interface LeadDetailResponse extends LeadResponse {
+  duplicates: LeadDuplicate[];
 }
 
 @Injectable()
@@ -32,6 +42,7 @@ export class LeadsService {
     @InjectRepository(Lead) private readonly repo: EntityRepository<Lead>,
     private readonly storage: StorageService,
     private readonly em: EntityManager,
+    private readonly invites: InvitesService,
   ) {}
 
   /**
@@ -44,6 +55,7 @@ export class LeadsService {
     }
     for (const file of files) this.storage.validateDocument(file);
 
+    const invite = dto.invite ? await this.invites.resolveForSignup(dto.invite) : null;
     const fields: LeadField[] = parseFields(dto.fields);
     const labels: Record<string, string> = parseLabels(dto.file_labels);
 
@@ -57,6 +69,8 @@ export class LeadsService {
       message: dto.message,
       fields,
       sourcePage: dto.source,
+      inviteLinkId: invite?.linkId,
+      inviterId: invite?.inviterId ?? undefined,
     });
 
     const documents: LeadDocument[] = [];
@@ -75,6 +89,7 @@ export class LeadsService {
     lead.documents = documents;
 
     await this.em.persist(lead).flush();
+    if (invite) await this.invites.recordSignup(invite.linkId);
     this.logger.log(`Lead ${lead.kind} recebido (${lead.id}) com ${documents.length} arquivo(s)`);
     return lead;
   }
@@ -87,14 +102,43 @@ export class LeadsService {
     if (filters.status && (LEAD_STATUSES as readonly string[]).includes(filters.status)) {
       where.status = filters.status as LeadStatus;
     }
+    if (filters.inviter === 'creditamos') {
+      where.inviteLinkId = { $ne: null };
+      where.inviterId = null;
+    } else if (filters.inviter === 'any') {
+      where.inviteLinkId = { $ne: null };
+    } else if (filters.inviter && UUID.test(filters.inviter)) {
+      where.inviterId = filters.inviter;
+    }
     const leads = await this.repo.find(where, { orderBy: { createdAt: 'DESC' }, limit: 1000 });
-    return leads.map(toLeadResponse);
+    const names = await this.clientNames(leads);
+    return leads.map((lead) => toLeadResponse(lead, names));
   }
 
-  public async findOne(id: string): Promise<LeadResponse> {
+  public async findOne(id: string): Promise<LeadDetailResponse> {
     const lead = await this.repo.findOne({ id });
     if (!lead) throw new NotFoundException('Contato não encontrado');
-    return toLeadResponse(lead);
+    const duplicates: LeadDuplicate[] = lead.clientId
+      ? []
+      : await this.invites.duplicatesOf({ documentNumber: lead.documentNumber, phone: lead.phone });
+    return { ...toLeadResponse(lead, await this.clientNames([lead])), duplicates };
+  }
+
+  /** Código e nome de quem convidou e do parceiro criado, numa consulta só. */
+  private async clientNames(leads: Lead[]): Promise<Map<string, LeadClientRef>> {
+    const ids: string[] = [
+      ...new Set(
+        leads.flatMap((lead) => [lead.inviterId, lead.clientId]).filter((id): id is string => !!id),
+      ),
+    ];
+    if (!ids.length) return new Map();
+    const rows: LeadClientRef[] = await this.em
+      .getConnection()
+      .execute(
+        `select id, code, name from clients where id in (${ids.map(() => '?').join(', ')})`,
+        ids,
+      );
+    return new Map(rows.map((row) => [row.id, { id: row.id, code: row.code, name: row.name }]));
   }
 
   public async update(id: string, dto: UpdateLeadDto): Promise<LeadResponse> {
@@ -103,7 +147,7 @@ export class LeadsService {
     if (dto.status) lead.status = dto.status;
     if (dto.notes !== undefined) lead.notes = dto.notes.trim() || undefined;
     await this.em.flush();
-    return toLeadResponse(lead);
+    return toLeadResponse(lead, await this.clientNames([lead]));
   }
 
   /**

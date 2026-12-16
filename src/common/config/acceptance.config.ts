@@ -22,3 +22,8 @@ export function partnerAcceptanceUrl(token: string): string {
 export function operatorAcceptanceUrl(token: string): string {
   return `${loadAcceptanceConfig().baseUrl}/aceite-operador/${encodeURIComponent(token)}`;
 }
+
+/** F30/F31: página pública do convite para novos parceiros. */
+export function inviteUrl(token: string): string {
+  return `${loadAcceptanceConfig().baseUrl}/convite/${encodeURIComponent(token)}`;
+}

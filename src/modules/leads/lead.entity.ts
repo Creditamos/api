@@ -43,6 +43,8 @@ interface LeadProps {
   message?: string;
   fields: LeadField[];
   sourcePage?: string;
+  inviteLinkId?: string;
+  inviterId?: string;
 }
 
 /**
@@ -91,6 +93,18 @@ export class Lead {
   @Property({ type: 'text', nullable: true })
   public notes?: string;
 
+  /** F30/F31: link de convite pelo qual o cadastro chegou. */
+  @Property({ type: 'uuid', nullable: true })
+  public inviteLinkId?: string | null;
+
+  /** F30: parceiro que convidou (vazio no convite da Creditamos e no site). */
+  @Property({ type: 'uuid', nullable: true })
+  public inviterId?: string | null;
+
+  /** Cliente criado quando a equipe aprova o cadastro como parceiro. */
+  @Property({ type: 'uuid', nullable: true })
+  public clientId?: string | null;
+
   @Property({ type: 'timestamptz', defaultRaw: 'CURRENT_TIMESTAMP' })
   public createdAt: Date = new Date();
 
@@ -110,6 +124,8 @@ export class Lead {
     lead.message = props.message;
     lead.fields = props.fields;
     lead.sourcePage = props.sourcePage;
+    lead.inviteLinkId = props.inviteLinkId ?? null;
+    lead.inviterId = props.inviterId ?? null;
     return lead;
   }
 }

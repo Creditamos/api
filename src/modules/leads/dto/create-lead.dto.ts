@@ -88,6 +88,14 @@ export class CreateLeadDto {
   @MaxLength(200)
   public source?: string;
 
+  /** F30/F31: token do link de convite, quando o cadastro vem da página `/convite/...`. */
+  @ApiPropertyOptional()
+  @Transform(emptyToUndefined)
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  public invite?: string;
+
   /** Armadilha para robôs: campo escondido que pessoas não preenchem. */
   @ApiPropertyOptional({ description: 'Deixe vazio' })
   @IsOptional()

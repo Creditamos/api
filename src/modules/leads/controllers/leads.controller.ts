@@ -60,8 +60,12 @@ export class LeadsController {
   @Get()
   @Scope('leads:read')
   @AdminAuth()
-  public findAll(@Query('kind') kind?: string, @Query('status') status?: string) {
-    return this.leadsService.findAll({ kind, status });
+  public findAll(
+    @Query('kind') kind?: string,
+    @Query('status') status?: string,
+    @Query('inviter') inviter?: string,
+  ) {
+    return this.leadsService.findAll({ kind, status, inviter });
   }
 
   @Get('new-count')

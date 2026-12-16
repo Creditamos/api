@@ -147,7 +147,7 @@ suite('partners (Postgres)', () => {
     });
     expect(byName(`F29 Parceira A ${tag}`)).toMatchObject({
       type: { code: '1.1' },
-      representative: { id: representative.id },
+      representative: { id: representative.id, isPartner: true },
       productLines: [{ code: '1.1' }],
       networkCount: 0,
       indicationsTotal: 2,

@@ -17,7 +17,8 @@ export interface PartnerSummary {
   createdAt: string;
   /** Tipo de parceiro (subclasse), ex.: "1.10 Parceiro Representante". */
   type: { code: string; name: string } | null;
-  representative: { id: string; name: string } | null;
+  /** `isPartner` falso: o representante é um cliente de outra classe (abre em Clientes). */
+  representative: { id: string; name: string; isPartner: boolean } | null;
   /** F23: linhas de produto que ele pode indicar. */
   productLines: { code: string; name: string }[];
   /**
@@ -56,6 +57,7 @@ interface PartnerRow {
   type_name: string | null;
   representative_id: string | null;
   representative_name: string | null;
+  representative_is_partner: boolean | null;
   network_count: string | number;
   indications_total: string | number;
   indications_month: string | number;
@@ -80,6 +82,7 @@ export class PartnersService {
               c.is_active, c.created_at,
               s.code AS type_code, s.name AS type_name,
               r.id AS representative_id, r.name AS representative_name,
+              (r.class_id = k.id) AS representative_is_partner,
               (SELECT count(*) FROM clients n
                  WHERE n.master_agent_id = c.id AND n.is_active AND n.class_id = k.id)
                 AS network_count,
@@ -122,7 +125,11 @@ export class PartnersService {
       createdAt: iso(row.created_at) as string,
       type: row.type_code ? { code: row.type_code, name: row.type_name ?? '' } : null,
       representative: row.representative_id
-        ? { id: row.representative_id, name: row.representative_name ?? '' }
+        ? {
+            id: row.representative_id,
+            name: row.representative_name ?? '',
+            isPartner: row.representative_is_partner === true,
+          }
         : null,
       productLines: linesByPartner.get(row.id) ?? [],
       networkCount: Number(row.network_count),

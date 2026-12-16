@@ -116,23 +116,29 @@ export class RolesService {
     return roleScopes.map((roleScope) => roleScope.scope).filter((s): s is Scope => s != null);
   }
 
+  /**
+   * Troca as permissões do perfil pelas informadas, mexendo só no que mudou.
+   * F34 (PROD-02): remover todas e recriar na mesma gravação dava 409, porque
+   * o ORM insere antes de apagar e a regra perfil + permissão é única.
+   */
   private async replaceScopes(role: Role, scopeIds: string[]): Promise<void> {
-    const existing = await this.roleScopeRepo.find({ role });
-    for (const roleScope of existing) {
-      this.em.remove(roleScope);
-    }
-
-    if (scopeIds.length === 0) return;
-
-    const scopes = await this.scopeRepo.find({ id: { $in: scopeIds } });
-    if (scopes.length !== scopeIds.length) {
+    const wanted: string[] = [...new Set(scopeIds)];
+    const scopes = wanted.length ? await this.scopeRepo.find({ id: { $in: wanted } }) : [];
+    if (scopes.length !== wanted.length) {
       const resolved = new Set(scopes.map((scope) => scope.id));
-      const missing = scopeIds.filter((id) => !resolved.has(id));
+      const missing = wanted.filter((id) => !resolved.has(id));
       throw new BadRequestException(`Scopes not found: ${missing.join(', ')}`);
     }
 
+    const existing = await this.roleScopeRepo.find({ role });
+    const keep = new Set(wanted);
+    const current = new Set<string>();
+    for (const roleScope of existing) {
+      current.add(roleScope.scope.id);
+      if (!keep.has(roleScope.scope.id)) this.em.remove(roleScope);
+    }
     for (const scope of scopes) {
-      this.em.persist(RoleScope.create(role, scope));
+      if (!current.has(scope.id)) this.em.persist(RoleScope.create(role, scope));
     }
   }
 

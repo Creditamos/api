@@ -9,6 +9,7 @@ import {
   MaxLength,
   MinLength,
 } from 'class-validator';
+import { IsValidDocument } from '../../../common/decorators/is-valid-document.decorator';
 import { LEAD_KINDS, type LeadKind, type LeadPersonType } from '../lead.entity';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -59,7 +60,8 @@ export class CreateLeadDto {
   @ApiPropertyOptional({ description: 'CPF ou CNPJ (só dígitos)' })
   @Transform(digits)
   @IsOptional()
-  @Matches(/^(\d{11}|\d{14})$/, { message: 'document must be a CPF or CNPJ' })
+  // F37: confere os dígitos verificadores, como o cadastro de clientes.
+  @IsValidDocument({ message: 'document must be a valid CPF or CNPJ' })
   public document?: string;
 
   @ApiPropertyOptional()

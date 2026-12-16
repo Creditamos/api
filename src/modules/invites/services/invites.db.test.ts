@@ -25,6 +25,10 @@ import { LeadsService } from '../../leads/services/leads.service';
 import { ProductSubclass } from '../../products/entities/product-subclass.entity';
 import { InvitesService } from './invites.service';
 
+const CONSENT: string = JSON.stringify([
+  { name: 'aceite_privacidade', label: 'Li e aceito a Política de Privacidade', value: 'Sim' },
+]);
+
 const DB: string | undefined = process.env.BOT_FLOW_TEST_DB;
 const suite = DB ? describe : describe.skip;
 
@@ -143,7 +147,16 @@ suite('partner invites (Postgres)', () => {
 
     const document: string = cpf(`5${unique().slice(-7)}2`);
     await expect(
-      leads.create({ kind: 'PARTNER', name: 'Velho', phone: '11987650000', invite: oldToken }),
+      leads.create({ kind: 'PARTNER', name: 'Sem aceite', phone: '11987650001', invite: token }),
+    ).rejects.toThrow('privacy consent required');
+    await expect(
+      leads.create({
+        kind: 'PARTNER',
+        name: 'Velho',
+        phone: '11987650000',
+        invite: oldToken,
+        fields: CONSENT,
+      }),
     ).rejects.toThrow('invite expired');
     const lead = await leads.create({
       kind: 'PARTNER',
@@ -152,6 +165,7 @@ suite('partner invites (Postgres)', () => {
       document,
       person_type: 'INDIVIDUAL',
       invite: token,
+      fields: CONSENT,
     });
     leadIds.push(lead.id);
 
@@ -175,6 +189,7 @@ suite('partner invites (Postgres)', () => {
       phone: '11900001111',
       document,
       invite: token,
+      fields: CONSENT,
     });
     leadIds.push(again.id);
     const detail = await leads.findOne(again.id);
@@ -208,6 +223,7 @@ suite('partner invites (Postgres)', () => {
       name: 'F31 Convidado',
       phone: `119${unique().slice(-7)}3`,
       invite: token,
+      fields: CONSENT,
     });
     leadIds.push(lead.id);
     const fromCreditamos = await leads.findAll({ inviter: 'creditamos' });

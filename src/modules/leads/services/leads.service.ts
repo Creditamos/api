@@ -18,6 +18,8 @@ import {
 } from '../lead.entity';
 
 export const LEAD_MAX_FILES = 12;
+/** Campo do aceite da política de privacidade no formulário do convite. */
+export const PRIVACY_FIELD = 'aceite_privacidade';
 const MAX_FIELDS = 40;
 
 export interface LeadFilters {
@@ -57,6 +59,10 @@ export class LeadsService {
 
     const invite = dto.invite ? await this.invites.resolveForSignup(dto.invite) : null;
     const fields: LeadField[] = parseFields(dto.fields);
+    // D16: o cadastro pelo convite exige o aceite da política de privacidade.
+    if (invite && !fields.some((field) => field.name === PRIVACY_FIELD && field.value === 'Sim')) {
+      throw new BadRequestException('privacy consent required');
+    }
     const labels: Record<string, string> = parseLabels(dto.file_labels);
 
     const lead: Lead = Lead.create({

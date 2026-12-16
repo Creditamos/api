@@ -345,7 +345,12 @@ export class ProposalsService {
         product: product ?? undefined,
         requestedAmount: money,
         downPayment: downPayment ?? undefined,
-        status: ProposalStatus.create(data.status ?? 'PENDING').toString(),
+        // F39: com o WhatsApp do responsável, o link de aceite vai junto, então
+        // a proposta nasce aguardando o aceite. Em PENDING a página de aceite
+        // recusava a decisão ("Solicitação já registrada").
+        status: ProposalStatus.create(
+          data.status ?? (data.responsible_phone ? 'AWAITING_ACCEPTANCE' : 'PENDING'),
+        ).toString(),
         assetType: data.asset_type as AssetType | undefined,
         licensePlate: data.license_plate?.toUpperCase(),
         responsibleName: data.responsible_name,

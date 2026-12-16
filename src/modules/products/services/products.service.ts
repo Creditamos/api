@@ -30,6 +30,21 @@ export class ProductsService {
     private readonly em: EntityManager,
   ) {}
 
+  /**
+   * F35 (PROD-03): fornecedor desativado não recebe produto novo, nem na
+   * criação nem na troca de fornecedor da edição.
+   */
+  private async activeSupplier(id: string): Promise<Supplier> {
+    const supplier: Supplier | null = await this.supplierRepo.findOne({ id });
+    if (!supplier) {
+      throw new BadRequestException(`Fornecedor não encontrado: ${id}`);
+    }
+    if (!supplier.isActive) {
+      throw new BadRequestException('Fornecedor inativo: reative-o para cadastrar produtos.');
+    }
+    return supplier;
+  }
+
   public async findAll(active?: boolean): Promise<ProductResponse[]> {
     const filter = active === undefined ? {} : { isActive: active };
     const products = await this.repo.find(filter, {
@@ -72,10 +87,7 @@ export class ProductsService {
   }
 
   public async create(data: CreateProductDto): Promise<ProductResponse> {
-    const supplier = await this.supplierRepo.findOne({ id: data.supplier_id });
-    if (!supplier) {
-      throw new BadRequestException(`Fornecedor não encontrado: ${data.supplier_id}`);
-    }
+    const supplier: Supplier = await this.activeSupplier(data.supplier_id);
 
     const existingCode = await this.repo.findOne({
       supplier,
@@ -127,12 +139,10 @@ export class ProductsService {
       return null;
     }
 
+    // F35: só a troca de fornecedor exige um ativo. O produto de um
+    // fornecedor desativado depois continua editável.
     if (data.supplier_id && data.supplier_id !== product.supplier.id) {
-      const supplier = await this.supplierRepo.findOne({ id: data.supplier_id });
-      if (!supplier) {
-        throw new BadRequestException(`Fornecedor não encontrado: ${data.supplier_id}`);
-      }
-      product.supplier = supplier;
+      product.supplier = await this.activeSupplier(data.supplier_id);
     }
 
     if (data.code && data.code.trim() !== product.code) {

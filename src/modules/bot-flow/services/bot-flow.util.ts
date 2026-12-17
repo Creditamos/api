@@ -344,3 +344,26 @@ export function parseVehicleModel(text: string): string | null {
   if (value.length < 2 || value.length > 120 || !/\p{L}/u.test(value)) return null;
   return value;
 }
+
+/**
+ * F42: celular do cliente para o link de autorização. Só aceita números com
+ * espaço, parênteses, hífen, ponto ou "+"; qualquer letra recusa (antes a letra
+ * era descartada e sobrava o número de outra pessoa). Exige DDD + 9 + 8
+ * números, com ou sem o 55 na frente. Devolve os 11 números ou null.
+ */
+export function parseMobilePhone(text: string): string | null {
+  const value: string = text.trim();
+  if (!/^[\d\s().+-]+$/.test(value)) return null;
+  let digits: string = value.replace(/\D/g, '');
+  if (digits.length === 13 && digits.startsWith('55')) digits = digits.slice(2);
+  if (digits.length !== 11) return null;
+  if (!/^[1-9][1-9]9\d{8}$/.test(digits)) return null;
+  return digits;
+}
+
+/** F43: nome completo com pelo menos 3 letras e sem números. */
+export function isValidPersonName(text: string): boolean {
+  const value: string = text.trim();
+  if (/\d/.test(value)) return false;
+  return (value.match(/\p{L}/gu) ?? []).length >= 3;
+}

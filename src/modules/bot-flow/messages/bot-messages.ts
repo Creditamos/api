@@ -141,6 +141,10 @@ export function responsible_phone_prompt(corporate: boolean): string {
     : 'Digite o telefone (WhatsApp) do cliente, com DDD. É para onde vai o link de autorização.';
 }
 
+/** F42: telefone com letra, curto ou fixo. */
+export const INVALID_PHONE_MESSAGE: string =
+  'Telefone inválido. Digite o DDD e o número do celular, só com números, ex.: 11 98765-4321.';
+
 export function responsible_email_prompt(corporate: boolean): string {
   return corporate ? 'Digite o e-mail do sócio ou administrador.' : 'Digite o e-mail do cliente.';
 }

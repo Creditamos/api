@@ -431,6 +431,11 @@ suite('bot flow (Postgres)', () => {
       const afterDate: string[] = await say(phone, '05/03/1980');
       expect(afterDate[0]).toContain('telefone');
 
+      // F42: letra no meio, número curto ou fixo são recusados.
+      expect((await say(phone, '1198q670324'))[0]).toContain('Telefone inválido');
+      expect((await say(phone, '1133334444'))[0]).toContain('Telefone inválido');
+      expect(await step(phone)).toBe('AWAITING_RESPONSIBLE_PHONE');
+
       await say(phone, clientPhone);
       await say(phone, 'maria@example.com');
       await say(phone, '1'); // caminhão

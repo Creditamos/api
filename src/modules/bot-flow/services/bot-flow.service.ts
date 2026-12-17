@@ -83,6 +83,7 @@ import {
   INVALID_AGENCY_MESSAGE,
   INVALID_BANK_CODE_MESSAGE,
   INVALID_NUMBER_MESSAGE,
+  INVALID_PHONE_MESSAGE,
   INVALID_SESSION_MESSAGE,
   INVALID_VEHICLE_MODEL_MESSAGE,
   indication_already_registered_message,
@@ -168,6 +169,7 @@ import {
   parseAssetType,
   parseBankCode,
   parseBirthDate,
+  parseMobilePhone,
   parseMoneyInput,
   parsePersonType,
   parsePlate,
@@ -955,15 +957,14 @@ export class BotFlowService {
   private async handleResponsiblePhone(context: FlowContext): Promise<void> {
     const { session, phone, text, outbox } = context;
 
-    let responsiblePhone: Phone;
-    try {
-      responsiblePhone = Phone.create(text);
-    } catch {
-      this.reply(outbox, phone, responsible_phone_prompt(this.isCorporateIndication(session)));
+    // F42: com letra ou sem DDD + 9 + 8 números, recusa (o link iria para outra pessoa).
+    const responsiblePhone: string | null = parseMobilePhone(text);
+    if (!responsiblePhone) {
+      this.reply(outbox, phone, INVALID_PHONE_MESSAGE);
       return;
     }
 
-    session.setTempData('responsiblePhone', responsiblePhone.value);
+    session.setTempData('responsiblePhone', responsiblePhone);
     session.setCurrentStep('AWAITING_RESPONSIBLE_EMAIL');
     this.reply(outbox, phone, responsible_email_prompt(this.isCorporateIndication(session)));
   }

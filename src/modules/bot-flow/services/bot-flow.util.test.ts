@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'bun:test';
 import {
   botLinesFor,
+  isValidPersonName,
   parseAccount,
   parseAgency,
   parseAssetType,
   parseBankCode,
   parseBirthDate,
+  parseMobilePhone,
   parseProductType,
   parseVehicleModel,
   parseVehicleYear,
@@ -172,5 +174,33 @@ describe('F14: refinancing answers', () => {
     expect(parseVehicleModel('  Fiat   Strada Freedom ')).toBe('Fiat Strada Freedom');
     expect(parseVehicleModel('1')).toBeNull();
     expect(parseVehicleModel('2020')).toBeNull();
+  });
+});
+
+describe('parseMobilePhone (F42)', () => {
+  it('aceita celular com DDD, com ou sem 55 e máscara', () => {
+    expect(parseMobilePhone('11987654321')).toBe('11987654321');
+    expect(parseMobilePhone('(11) 98765-4321')).toBe('11987654321');
+    expect(parseMobilePhone('+55 11 98765-4321')).toBe('11987654321');
+    expect(parseMobilePhone('5511987654321')).toBe('11987654321');
+  });
+
+  it('recusa letra, número curto, fixo e DDD inválido', () => {
+    expect(parseMobilePhone('1198q670324')).toBeNull();
+    expect(parseMobilePhone('123')).toBeNull();
+    expect(parseMobilePhone('1198765432')).toBeNull();
+    expect(parseMobilePhone('1133334444')).toBeNull();
+    expect(parseMobilePhone('01987654321')).toBeNull();
+    expect(parseMobilePhone('11887654321')).toBeNull();
+  });
+});
+
+describe('isValidPersonName (F43)', () => {
+  it('pede pelo menos 3 letras e nenhum número', () => {
+    expect(isValidPersonName('Bianca Moura Tavares')).toBe(true);
+    expect(isValidPersonName('Ana')).toBe(true);
+    expect(isValidPersonName('-')).toBe(false);
+    expect(isValidPersonName('Oi')).toBe(false);
+    expect(isValidPersonName('Bianca 2')).toBe(false);
   });
 });

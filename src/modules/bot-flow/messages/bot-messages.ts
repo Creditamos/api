@@ -95,6 +95,13 @@ export const PERSON_TYPE_PROMPT: string =
 
 export const NAME_PROMPT: string = 'Perfeito. Agora digite o nome completo do cliente.';
 
+/** F43: nome com menos de 3 letras ou com números. */
+export function invalid_name_message(corporate: boolean): string {
+  return corporate
+    ? 'Nome inválido. Digite o nome completo do sócio ou administrador, só com letras.'
+    : 'Nome inválido. Digite o nome completo do cliente, só com letras.';
+}
+
 export const CLIENT_CNPJ_PROMPT: string = 'Digite o CNPJ da empresa.';
 
 export const CNPJ_NOT_FOUND_MESSAGE: string =
@@ -148,6 +155,13 @@ export const INVALID_PHONE_MESSAGE: string =
 export function responsible_email_prompt(corporate: boolean): string {
   return corporate ? 'Digite o e-mail do sócio ou administrador.' : 'Digite o e-mail do cliente.';
 }
+
+/** F43: e-mail sem @, sem domínio ou com espaço. */
+export const INVALID_EMAIL_MESSAGE: string =
+  'E-mail inválido. Digite o e-mail completo, ex.: nome@empresa.com.br.';
+
+export const INVALID_ASSET_TYPE_MESSAGE: string =
+  'Não entendi. Digite o número do tipo do bem, de 1 a 5, ou "0" para cancelar.';
 
 export const ASSET_TYPE_PROMPT: string =
   'Qual o tipo do bem?\n' +
@@ -253,11 +267,22 @@ export function person_type_invalid_message(): string {
   return 'Não entendi. Digite 01 para Pessoa Física ou 02 para Pessoa Jurídica, ou "0" para recomeçar.';
 }
 
-export function confirmation_message(summary?: string): string {
-  const header = 'Confira os dados da solicitação de crédito:\n\n';
-  const body = summary ? `${summary}\n\n` : '';
-  return header + body + 'Digite *1* para confirmar ou *0* para recomeçar.';
+/** F43: resumo da indicação antes de enviar o link ao cliente. */
+export function confirmation_message(summary: string): string {
+  return (
+    `Confira os dados antes de enviar a indicação:\n\n${summary}\n\n` +
+    '```\n1 - Confirmar e enviar\n2 - Corrigir\n0 - Cancelar\n```'
+  );
 }
+
+export const CONFIRMATION_INVALID_MESSAGE: string =
+  'Não entendi. Digite 1 para confirmar e enviar, 2 para corrigir ou 0 para cancelar.';
+
+/** F43: "Corrigir" refaz os dados do cliente, com o mesmo produto e o mesmo termo. */
+export const CORRECTION_PROMPT: string =
+  'Tudo bem, vamos refazer os dados do cliente.\n\n' +
+  'Qual o tipo do cliente?\n' +
+  '```\n1 - Pessoa Física\n2 - Pessoa Jurídica\n```\n';
 
 export function proposal_created_message(_clientName: string, _value: string): string {
   return 'Obrigado pela indicação, em breve retornaremos.';
@@ -303,6 +328,15 @@ export function health_aceite_message(input: Omit<AceiteMessageInput, 'value'>):
     `Olá, ${input.clientName}! ${partner} pediu uma cotação de Seguro Saúde para você.\n\n` +
     'Para seguir, confira os dados e autorize a cotação no link abaixo:\n\n' +
     input.url
+  );
+}
+
+/** F43: o CPF ou CNPJ já tem cadastro; avisa logo, antes das outras perguntas. */
+export function client_already_registered_message(document: string, kind: 'cpf' | 'cnpj'): string {
+  const label: string = kind === 'cpf' ? 'CPF' : 'CNPJ';
+  return (
+    `O ${label} ${document} já tem cadastro ativo na Creditamos, por isso não pode ser indicado de novo. ` +
+    `Digite outro ${label}, ou "0" para cancelar. Para atualizar o cadastro, fale com nosso time.`
   );
 }
 

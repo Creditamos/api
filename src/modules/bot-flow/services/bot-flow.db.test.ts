@@ -420,6 +420,8 @@ suite('bot flow (Postgres)', () => {
       await startIndication(phone);
       await say(phone, '1'); // CDC
       await say(phone, '1'); // Pessoa Física
+      // F43: nome inválido diz o erro.
+      expect((await say(phone, '-'))[0]).toContain('Nome inválido');
       await say(phone, 'Maria Indicada Souza');
       const afterCpf: string[] = await say(phone, clientCpf);
       expect(afterCpf[0]).toBe('Digite a data de nascimento do cliente (dd/mm/aaaa).');
@@ -437,7 +439,9 @@ suite('bot flow (Postgres)', () => {
       expect(await step(phone)).toBe('AWAITING_RESPONSIBLE_PHONE');
 
       await say(phone, clientPhone);
+      expect((await say(phone, 'maria@'))[0]).toContain('E-mail inválido');
       await say(phone, 'maria@example.com');
+      expect((await say(phone, 'Barco'))[0]).toContain('tipo do bem, de 1 a 5');
       await say(phone, '1'); // caminhão
       await say(phone, 'BRA2E19');
       await say(phone, '150000');
@@ -446,7 +450,14 @@ suite('bot flow (Postgres)', () => {
       expect((await say(phone, '341'))[0]).toContain('agência');
       expect((await say(phone, '12'))[0]).toContain('conta corrente com o dígito');
       expect((await say(phone, '7'))[0]).toContain('Conta inválida');
-      const done: string[] = await say(phone, '12345-6');
+      // F43: resumo e confirmação antes de enviar.
+      const summary: string[] = await say(phone, '12345-6');
+      expect(summary[0]).toContain('Confira os dados antes de enviar a indicação');
+      expect(summary[0]).toContain('Cliente: Maria Indicada Souza');
+      expect(summary[0]).toContain('Conta corrente: banco 341, agência 12, conta 12345-6');
+      expect(await step(phone)).toBe('CONFIRMATION');
+      expect((await say(phone, '9'))[0]).toContain('Não entendi');
+      const done: string[] = await say(phone, '1');
 
       expect(done[0]).toContain('Obrigado pela indicação');
       const link = harness.sent.find((message) => Phone.matches(message.phone, clientPhone));
@@ -467,6 +478,53 @@ suite('bot flow (Postgres)', () => {
         account_digit: '6',
         account_type: 'CHECKING',
       });
+    });
+  });
+
+  describe('F43: summary, correction and early duplicate check', () => {
+    it('warns right after the CPF when the client is already registered', async () => {
+      const phone: string = newPhone();
+      await createPartner('Parceiro Duplicidade', phone);
+      const existing: Client = await createPartner('Cliente Já Cadastrado', newPhone());
+
+      await startIndication(phone);
+      await say(phone, '1'); // CDC
+      await say(phone, '1'); // Pessoa Física
+      await say(phone, 'Cliente Já Cadastrado');
+      const replies: string[] = await say(phone, existing.documentNumber);
+
+      expect(replies[0]).toContain('já tem cadastro ativo na Creditamos');
+      expect(replies[0]).toContain('Digite outro CPF');
+      expect(await step(phone)).toBe('AWAITING_RESPONSIBLE_CPF');
+    });
+
+    it('"2" on the summary goes back to the client data, keeping product and term', async () => {
+      const phone: string = newPhone();
+      await createPartner('Parceiro Corrige', phone);
+      const clientCpf: string = cpf(`7${unique().slice(-7)}3`);
+      harness.documents.push(clientCpf);
+
+      await startIndication(phone);
+      await say(phone, '1'); // CDC
+      await say(phone, '1'); // Pessoa Física
+      await say(phone, 'Nome Errado Silva');
+      await say(phone, clientCpf);
+      await say(phone, '05/03/1980');
+      await say(phone, newPhone());
+      await say(phone, 'errado@example.com');
+      await say(phone, '2'); // carro
+      await say(phone, 'BRA2E19');
+      await say(phone, '50000');
+      await say(phone, '10000');
+      await say(phone, '341');
+      await say(phone, '1234');
+      expect((await say(phone, '12345-6'))[0]).toContain('Nome Errado Silva');
+
+      const correction: string[] = await say(phone, '2');
+      expect(correction[0]).toContain('vamos refazer os dados do cliente');
+      expect(await step(phone)).toBe('AWAITING_PERSON_TYPE');
+      expect((await say(phone, '1'))[0]).toContain('nome completo do cliente');
+      expect((await pendingTerm(phone)).status).toBe('ACCEPTED');
     });
   });
 
@@ -510,7 +568,8 @@ suite('bot flow (Postgres)', () => {
       expect((await say(phone, '50000'))[0]).toContain('banco da conta corrente da empresa');
       await say(phone, '237');
       await say(phone, '0001-9');
-      expect((await say(phone, '98765-x'))[0]).toContain('Obrigado pela indicação');
+      expect((await say(phone, '98765-x'))[0]).toContain('Confira os dados');
+      expect((await say(phone, '1'))[0]).toContain('Obrigado pela indicação');
     }
 
     async function savedCompany(
@@ -733,7 +792,8 @@ suite('bot flow (Postgres)', () => {
       expect((await say(phone, '60000'))[0]).toContain('banco da conta corrente');
       await say(phone, '1');
       await say(phone, '1234');
-      expect((await say(phone, '1111-1'))[0]).toContain('Obrigado pela indicação');
+      expect((await say(phone, '1111-1'))[0]).toContain('Confira os dados');
+      expect((await say(phone, '1'))[0]).toContain('Obrigado pela indicação');
 
       const term: PartnerTermAcceptance = await pendingTerm(phone);
       const rows: { id: string; partner_accepted_at: Date; events: string }[] = await harness.orm.em
@@ -768,6 +828,7 @@ suite('bot flow (Postgres)', () => {
       await say(phone, '104');
       await say(phone, '4321');
       await say(phone, '55555-5');
+      await say(phone, '1'); // confirma o resumo
 
       const term: PartnerTermAcceptance = await pendingTerm(phone);
       expect(term.proposal?.id).toBeTruthy();
@@ -784,7 +845,7 @@ suite('bot flow (Postgres)', () => {
       expect(messages.some((m) => m.direction === 'IN' && m.text === 'Ana Conversa')).toBe(true);
       expect(messages.at(-1)).toMatchObject({ direction: 'OUT' });
       expect(messages.at(-1)?.text).toContain('Obrigado pela indicação');
-      expect(messages.filter((m) => m.direction === 'IN')).toHaveLength(18);
+      expect(messages.filter((m) => m.direction === 'IN')).toHaveLength(19);
       // As mensagens depois da página do termo também entram.
       expect(messages.some((m) => m.direction === 'OUT' && /assin/i.test(m.text))).toBe(true);
       // F10: os comprovantes trazem o termo do parceiro com o texto aceito e a conversa.
@@ -865,7 +926,9 @@ suite('bot flow (Postgres)', () => {
       expect(over[1]).toContain('banco da conta corrente');
       await say(phone, '341');
       await say(phone, '1234');
-      expect((await say(phone, '12345-6'))[0]).toContain('Obrigado pela indicação');
+      const summary: string = (await say(phone, '12345-6'))[0] ?? '';
+      expect(summary).toContain('Valor estimado do veículo');
+      expect((await say(phone, '1'))[0]).toContain('Obrigado pela indicação');
 
       expect(await proposalOf(clientCpf)).toMatchObject({
         requested_amount: '47000.00',
@@ -972,8 +1035,9 @@ suite('bot flow (Postgres)', () => {
       const done: string[] = await say(phone, 'Advogado');
       expect(done[0]).toContain('Resumo do Seguro Saúde');
       expect(done[0]).toContain('Filho(a)');
-      expect(done.join('\n')).toContain('Obrigado pela indicação');
+      expect(done[0]).toContain('Confira os dados antes de enviar');
       expect(done.join('\n')).not.toContain('R$');
+      expect((await say(phone, '1')).join('\n')).toContain('Obrigado pela indicação');
 
       const toClient: string[] = harness.sent
         .filter((m) => m.phone.endsWith(clientPhone.slice(2)))

@@ -72,6 +72,9 @@ import {
   CNPJ_LOOKUP_UNAVAILABLE_MESSAGE,
   CNPJ_NOT_FOUND_MESSAGE,
   COMPANY_CONFIRMATION_INVALID_MESSAGE,
+  CONFIRMATION_INVALID_MESSAGE,
+  CORRECTION_PROMPT,
+  client_already_registered_message,
   company_confirmation_message,
   confirmation_message,
   cpf_prompt,
@@ -81,13 +84,16 @@ import {
   INDICATION_CANCELLED_MESSAGE,
   INVALID_ACCOUNT_MESSAGE,
   INVALID_AGENCY_MESSAGE,
+  INVALID_ASSET_TYPE_MESSAGE,
   INVALID_BANK_CODE_MESSAGE,
+  INVALID_EMAIL_MESSAGE,
   INVALID_NUMBER_MESSAGE,
   INVALID_PHONE_MESSAGE,
   INVALID_SESSION_MESSAGE,
   INVALID_VEHICLE_MODEL_MESSAGE,
   indication_already_registered_message,
   invalid_client_document_message,
+  invalid_name_message,
   invalid_vehicle_year_message,
   LICENSE_PLATE_INVALID_MESSAGE,
   LICENSE_PLATE_PROMPT,
@@ -146,7 +152,6 @@ import {
 import {
   buildHealthQuote,
   HEALTH_QUESTIONNAIRE,
-  type HealthQuote,
   healthQuoteSummary,
 } from '../questionnaires/health';
 import {
@@ -163,6 +168,7 @@ import {
   type BotProductLine,
   botLinesFor,
   isSkipPlate,
+  isValidPersonName,
   type ProductType,
   parseAccount,
   parseAgency,
@@ -186,7 +192,6 @@ const CONSUMIDOR_FINAL_CLASS_CODE: string = '1';
 const PARCEIRO_CLASS_CODE: string = '2';
 const PARTNER_SUBCLASS_CODE: string = '1.11';
 const CANCEL_COMMANDS: string[] = ['0', 'sair', 'cancelar', 'reiniciar', 'menu'];
-const MIN_NAME_LENGTH: number = 3;
 
 /** F16: propostas que o operador acompanha pelo WhatsApp até o crédito liberado. */
 const OPERATOR_OPEN_STATUSES: readonly ProposalStatusEnum[] = [
@@ -821,8 +826,8 @@ export class BotFlowService {
     const { session, phone, text, outbox } = context;
     const name: string = text.trim();
 
-    if (name.length < MIN_NAME_LENGTH) {
-      this.reply(outbox, phone, NAME_PROMPT);
+    if (!isValidPersonName(name)) {
+      this.reply(outbox, phone, invalid_name_message(false));
       return;
     }
 
@@ -839,7 +844,7 @@ export class BotFlowService {
 
   /** F28: CNPJ consultado na Receita; a razão social vem de lá e o parceiro confirma. */
   private async handleClientCnpj(context: FlowContext): Promise<void> {
-    const { session, phone, text, outbox } = context;
+    const { em, session, phone, text, outbox } = context;
 
     let document: Document;
     try {
@@ -851,6 +856,12 @@ export class BotFlowService {
 
     if (!document.isCnpj()) {
       this.reply(outbox, phone, invalid_client_document_message('cnpj'));
+      return;
+    }
+
+    // F43: empresa já cadastrada é avisada antes de consultar a Receita.
+    if (await this.hasActiveClient(em, document.value)) {
+      this.reply(outbox, phone, client_already_registered_message(document.getFormatted(), 'cnpj'));
       return;
     }
 
@@ -900,8 +911,8 @@ export class BotFlowService {
     const { session, phone, text, outbox } = context;
     const name: string = text.trim();
 
-    if (name.length < MIN_NAME_LENGTH) {
-      this.reply(outbox, phone, RESPONSIBLE_NAME_PROMPT);
+    if (!isValidPersonName(name)) {
+      this.reply(outbox, phone, invalid_name_message(true));
       return;
     }
 
@@ -911,7 +922,7 @@ export class BotFlowService {
   }
 
   private async handleResponsibleCpf(context: FlowContext): Promise<void> {
-    const { session, phone, text, outbox } = context;
+    const { em, session, phone, text, outbox } = context;
 
     let document: Document;
     try {
@@ -923,6 +934,12 @@ export class BotFlowService {
 
     if (!document.isCpf()) {
       this.reply(outbox, phone, invalid_client_document_message('cpf'));
+      return;
+    }
+
+    // F43: na PF, o CPF é do cliente; com cadastro ativo, avisa já aqui.
+    if (!this.isCorporateIndication(session) && (await this.hasActiveClient(em, document.value))) {
+      this.reply(outbox, phone, client_already_registered_message(document.getFormatted(), 'cpf'));
       return;
     }
 
@@ -976,7 +993,7 @@ export class BotFlowService {
     try {
       email = Email.create(text);
     } catch {
-      this.reply(outbox, phone, responsible_email_prompt(this.isCorporateIndication(session)));
+      this.reply(outbox, phone, INVALID_EMAIL_MESSAGE);
       return;
     }
 
@@ -1023,11 +1040,9 @@ export class BotFlowService {
       this.reply(outbox, phone, outcome.reply);
       return;
     }
-    const quote: HealthQuote = buildHealthQuote(outcome.answers, ctx);
-    this.reply(outbox, phone, healthQuoteSummary(quote, ctx.now));
     // Sem valor pedido: o preço sai da cotação do corretor.
     session.setTempData(TEMP.amount, '0');
-    await this.confirmAndPersist(context);
+    this.askConfirmation(context);
   }
 
   private async handleAssetType(context: FlowContext): Promise<void> {
@@ -1035,7 +1050,7 @@ export class BotFlowService {
 
     const assetType: string | null = parseAssetType(text);
     if (!assetType) {
-      this.reply(outbox, phone, ASSET_TYPE_PROMPT);
+      this.reply(outbox, phone, INVALID_ASSET_TYPE_MESSAGE);
       return;
     }
 
@@ -1295,19 +1310,45 @@ export class BotFlowService {
     }
     session.setTempData(TEMP.account, parsed.account);
     session.setTempData(TEMP.accountDigit, parsed.digit);
-    await this.confirmAndPersist(context);
+    this.askConfirmation(context);
+  }
+
+  /** F43: resumo e confirmação antes de criar a proposta e mandar o link ao cliente. */
+  private askConfirmation(context: FlowContext): void {
+    const { session, phone, outbox } = context;
+    session.setCurrentStep('CONFIRMATION');
+    this.reply(outbox, phone, confirmation_message(this.buildSummary(session)));
   }
 
   private async handleConfirmation(context: FlowContext): Promise<void> {
     const { session, phone, text, outbox } = context;
 
-    if (text.trim() !== '1') {
-      const summary: string = this.buildSummary(session);
-      this.reply(outbox, phone, confirmation_message(summary));
+    const answer: string = operatorChoice(text);
+
+    if (answer === '1') {
+      await this.confirmAndPersist(context);
       return;
     }
 
-    await this.confirmAndPersist(context);
+    if (answer === '2') {
+      // Fica o produto escolhido e o termo assinado; os dados do cliente são refeitos.
+      const productType: ProductType | undefined = session.getTempDataKey<ProductType>(
+        TEMP.productType,
+      );
+      const productOptions: ProductType[] | undefined = session.getTempDataKey<ProductType[]>(
+        TEMP.productOptions,
+      );
+      const partnerTermId: string | undefined = session.getTempDataKey<string>(TEMP.partnerTermId);
+      session.clearTempData();
+      if (productType) session.setTempData(TEMP.productType, productType);
+      if (productOptions) session.setTempData(TEMP.productOptions, productOptions);
+      if (partnerTermId) session.setTempData(TEMP.partnerTermId, partnerTermId);
+      session.setCurrentStep('AWAITING_PERSON_TYPE');
+      this.reply(outbox, phone, CORRECTION_PROMPT);
+      return;
+    }
+
+    this.reply(outbox, phone, CONFIRMATION_INVALID_MESSAGE);
   }
 
   private async confirmAndPersist(context: FlowContext): Promise<void> {
@@ -1997,66 +2038,80 @@ export class BotFlowService {
 
   // ── Helpers ────────────────────────────────────────────────────────────────
 
+  /** F43: o que o parceiro informou, para conferir antes de enviar. */
   private buildSummary(session: BotSession): string {
-    const personType: ClientPersonType | undefined = session.getTempDataKey<ClientPersonType>(
-      TEMP.personType,
-    );
-    const productType: ProductType | undefined = session.getTempDataKey<ProductType>(
-      TEMP.productType,
-    );
-    const clientName: string | undefined = session.getTempDataKey<string>(TEMP.clientName);
-    const clientDocument: string | undefined = session.getTempDataKey<string>(TEMP.clientDocument);
-    const responsibleName: string | undefined = session.getTempDataKey<string>(
-      TEMP.responsibleName,
-    );
-    const responsibleCpf: string | undefined = session.getTempDataKey<string>(TEMP.responsibleCpf);
-    const responsiblePhone: string | undefined = session.getTempDataKey<string>(
-      TEMP.responsiblePhone,
-    );
-    const responsibleEmail: string | undefined = session.getTempDataKey<string>(
-      TEMP.responsibleEmail,
-    );
-    const assetType: string | undefined = session.getTempDataKey<string>(TEMP.assetType);
-    const licensePlate: string | undefined = session.getTempDataKey<string>(TEMP.licensePlate);
-    const amount: string | undefined = session.getTempDataKey<string>(TEMP.amount);
-    const downPayment: string | undefined = session.getTempDataKey<string>(TEMP.downPayment);
-
-    const documentLabel: string =
-      personType === 'CORPORATE'
-        ? clientDocument
-          ? Document.create(clientDocument).getFormatted()
-          : '—'
-        : responsibleCpf
-          ? Document.create(responsibleCpf).getFormatted()
-          : '—';
-
-    const productLabel: string =
-      productType === 'FINANCIAMENTO'
-        ? 'CDC: Financiamento'
-        : productType === 'REFINANCIAMENTO'
-          ? 'CDC: Refinanciamento'
-          : productType === 'SAUDE'
-            ? 'Seguro Saúde'
-            : '—';
+    const get = <T = string>(key: string): T | undefined => session.getTempDataKey<T>(key);
+    const corporate: boolean = this.isCorporateIndication(session);
+    const productType: ProductType | undefined = get<ProductType>(TEMP.productType);
+    const formatDocument = (value: string | undefined): string =>
+      value ? Document.create(value).getFormatted() : '—';
+    const formatDate = (value: string | undefined): string =>
+      value ? value.split('-').reverse().join('/') : '—';
+    const formatPhone = (value: string | undefined): string => {
+      if (!value) return '—';
+      try {
+        return Phone.create(value).getFormatted();
+      } catch {
+        return value;
+      }
+    };
+    const product: string =
+      BOT_PRODUCT_LINES.find((line) => line.type === productType)?.label ?? '—';
 
     const lines: string[] = [
-      `Produto: ${productLabel}`,
-      `Tipo: ${personType === 'INDIVIDUAL' ? 'Pessoa Física' : 'Pessoa Jurídica'}`,
-      `Cliente: ${clientName ?? '—'}`,
-      `Documento: ${documentLabel}`,
-      ...(responsibleName ? [`Responsável: ${responsibleName}`] : []),
-      `CPF do responsável: ${responsibleCpf ? Document.create(responsibleCpf).getFormatted() : '—'}`,
-      `Telefone: ${responsiblePhone ?? '—'}`,
-      `Email: ${responsibleEmail ?? '—'}`,
-      `Tipo do Bem: ${assetType ? (ASSET_TYPE_LABELS[assetType as AssetType] ?? assetType) : '—'}`,
-      `Placa: ${licensePlate ?? '—'}`,
-      `Valor do crédito: ${amount ? toBrl(amount) : '—'}`,
-      ...(productType === 'FINANCIAMENTO' && downPayment
-        ? [`Valor da entrada: ${toBrl(downPayment)}`]
-        : []),
+      `Produto: ${product}`,
+      ...(corporate
+        ? [
+            `Empresa: ${get(TEMP.clientName) ?? 'a confirmar pela equipe'}`,
+            `CNPJ: ${formatDocument(get(TEMP.clientDocument))}`,
+            `Sócio ou administrador: ${get(TEMP.responsibleName) ?? '—'}`,
+            `CPF do sócio: ${formatDocument(get(TEMP.responsibleCpf))}`,
+          ]
+        : [
+            `Cliente: ${get(TEMP.clientName) ?? '—'}`,
+            `CPF: ${formatDocument(get(TEMP.responsibleCpf))}`,
+          ]),
+      `Nascimento: ${formatDate(get(TEMP.birthDate))}`,
+      `WhatsApp: ${formatPhone(get(TEMP.responsiblePhone))}`,
+      `E-mail: ${get(TEMP.responsibleEmail) ?? '—'}`,
     ];
 
-    return lines.join('\n');
+    if (productType === 'SAUDE') {
+      const answers: Answers | undefined = get<Answers>(TEMP.questionnaire);
+      const ctx: QuestionnaireContext = this.questionnaireContext(session);
+      const health: string = answers
+        ? `\n\n${healthQuoteSummary(buildHealthQuote(answers, ctx), ctx.now)}`
+        : '';
+      return `\`\`\`\n${lines.join('\n')}\n\`\`\`${health}`;
+    }
+
+    const assetType: string | undefined = get(TEMP.assetType);
+    const amount: string | undefined = get(TEMP.amount);
+    lines.push(
+      `Tipo do bem: ${assetType ? (ASSET_TYPE_LABELS[assetType as AssetType] ?? assetType) : '—'}`,
+      `Placa: ${get(TEMP.licensePlate) ?? 'sem placa'}`,
+    );
+    if (productType === 'REFINANCIAMENTO') {
+      const vehicleValue: string | undefined = get(TEMP.vehicleValue);
+      lines.push(
+        `Veículo: ${get(TEMP.vehicleModel) ?? '—'}, ${get<number>(TEMP.vehicleYear) ?? '—'}`,
+        `Valor estimado do veículo: ${vehicleValue ? toBrl(vehicleValue) : '—'}`,
+        `Valor pedido: ${amount ? toBrl(amount) : '—'}`,
+      );
+    } else {
+      const downPayment: string | undefined = get(TEMP.downPayment);
+      lines.push(
+        `Valor do bem: ${amount ? toBrl(amount) : '—'}`,
+        `Entrada: ${downPayment ? toBrl(downPayment) : '—'}`,
+      );
+    }
+    const account: string | undefined = get(TEMP.account);
+    lines.push(
+      `Conta corrente: banco ${get(TEMP.bankCode) ?? '—'}, agência ${get(TEMP.agency) ?? '—'}, ` +
+        `conta ${account ? `${account}-${get(TEMP.accountDigit) ?? ''}` : '—'}`,
+    );
+
+    return `\`\`\`\n${lines.join('\n')}\n\`\`\``;
   }
 
   /** F17: linha de produto (subclasse) da escolha do parceiro no bot. */
@@ -2084,6 +2139,11 @@ export class BotFlowService {
     }
 
     return session;
+  }
+
+  /** F43: já existe cadastro ativo com este CPF ou CNPJ. */
+  private async hasActiveClient(em: EntityManager, documentNumber: string): Promise<boolean> {
+    return (await em.count(Client, { documentNumber, isActive: true })) > 0;
   }
 
   private isPartner(client: Client): boolean {

@@ -828,7 +828,10 @@ suite('bank routing (Postgres)', () => {
     const stale = await operatorTerms().decide(firstTerm.token, 'approve', { signature: PNG });
     await settleAfterResponse();
     expect(stale.outcome).toBe('unavailable');
-    expect((await operatorTerms().getByToken(firstTerm.token))?.status).toBe('REVOKED');
+    expect(await operatorTerms().getByToken(firstTerm.token)).toMatchObject({
+      status: 'REVOKED',
+      closed: false,
+    });
 
     // Link vencido.
     const secondTerm = await pendingTerm(created.id, second.operator?.id ?? '');
@@ -894,6 +897,11 @@ suite('bank routing (Postgres)', () => {
     expect(
       sent.some((m) => m.phone === '5511944443333' && m.text.includes('está em análise')),
     ).toBe(true);
+
+    // F41: proposta cancelada: o link diz que ela foi encerrada, não que mudou de operador.
+    await assignment().advanceStage(created.id, ProposalStatusEnum.CANCELLED, { actor: 'Gestor' });
+    await settleAfterResponse();
+    expect(await operatorTerms().getByToken(secondTerm.token)).toMatchObject({ closed: true });
   });
 
   it('F21: the manager sees an alert when the operator has not signed after 24 h', async () => {

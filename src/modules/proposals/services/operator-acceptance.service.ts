@@ -40,6 +40,8 @@ export interface OperatorAcceptanceSummary {
   productName: string | null;
   value: string;
   hasSavedSignature: boolean;
+  /** F41: a proposta foi encerrada (cancelada, recusada ou concluída), não trocada de operador. */
+  closed: boolean;
 }
 
 export type OperatorDecisionOutcome =
@@ -89,6 +91,7 @@ export class OperatorAcceptanceService {
       productName: proposal.productSubclass?.name ?? proposal.product?.name ?? null,
       value: proposalValueLabel(proposal),
       hasSavedSignature: Boolean(acceptance.operator.signatureKey),
+      closed: !OPERATOR_TERM_OPEN_STATUSES.includes(proposal.status),
     };
   }
 

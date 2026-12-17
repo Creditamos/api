@@ -10,6 +10,7 @@
  * Cada teste cria a própria linha de produto, bancos, operadores e clientes,
  * e apaga tudo no fim.
  */
+import { BotSession } from '../bot-flow/entities/bot-session.entity';
 import 'reflect-metadata';
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { MikroORM } from '@mikro-orm/postgresql';
@@ -566,6 +567,32 @@ suite('bank routing (Postgres)', () => {
       name: 'Produto novo',
     });
     expect(created.linePriority).toBe(3);
+  });
+
+  it('F41: a deactivated operator leaves the menu at the next message', async () => {
+    const subclass = await line();
+    const first = await bank(subclass, 1);
+    const created = await proposal(subclass);
+    await assignment().forwardById(created.id);
+    const phone: string = first.operator?.phone ?? '';
+    botPhones.push(phone);
+    const bot = newBot();
+    const say = async (text: string): Promise<string[]> => {
+      const before: number = sent.length;
+      await bot.handleMessage(phone, text);
+      return sent.slice(before).map((message) => message.text);
+    };
+
+    expect((await say('oi')).join('\n')).toContain('Propostas aguardando decisão');
+    await orm.em
+      .fork()
+      .nativeUpdate(Operator, { id: first.operator?.id ?? '' }, { isActive: false });
+
+    const replies: string[] = await say('1');
+    expect(replies.join('\n')).not.toContain('confirme antes o termo');
+    expect(replies.join('\n')).toContain('Não encontramos este número');
+    const session = await orm.em.fork().findOne(BotSession, { phone: phone.replace(/^55/, '') });
+    expect(session?.currentStep ?? 'IDLE').toBe('IDLE');
   });
 
   it('operator rejects on WhatsApp with a reason, and the next bank receives it', async () => {

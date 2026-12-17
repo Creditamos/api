@@ -469,6 +469,13 @@ export class BotFlowService {
     const step = context.session.currentStep;
     this.logger.log(`Step ${step} for ${context.phone}: "${context.text}"`);
 
+    // F41: operador desativado no meio da conversa não continua no menu.
+    if (step.startsWith('OPERATOR_') && !(await this.operatorStillActive(context))) {
+      this.logger.log(`Operator of ${context.phone} is no longer active, closing the menu`);
+      context.session.reset();
+      return this.handleGreeting(context);
+    }
+
     switch (step) {
       case 'IDLE':
       case 'AWAITING_LINK':
@@ -711,6 +718,17 @@ export class BotFlowService {
         (client: Client) => this.isPartner(client) && Phone.matches(phone, client.phone),
       ) ?? null
     );
+  }
+
+  /** F41: o operador desta conversa continua ativo e com este telefone. */
+  private async operatorStillActive(context: FlowContext): Promise<boolean> {
+    const operatorId: string | undefined = context.session.operatorId;
+    if (!operatorId) return false;
+    const operator: Operator | null = await context.em.findOne(Operator, {
+      id: operatorId,
+      isActive: true,
+    });
+    return !!operator && Phone.matches(context.phone, operator.phone);
   }
 
   private async findOperatorByPhone(em: EntityManager, phone: string): Promise<Operator | null> {

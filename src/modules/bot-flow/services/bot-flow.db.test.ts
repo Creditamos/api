@@ -13,6 +13,7 @@
 import 'reflect-metadata';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test';
 import { MikroORM } from '@mikro-orm/postgresql';
+import { settleAfterResponse } from '../../../common/utils/after-response';
 import mikroOrmConfig from '../../../mikro-orm.config';
 import { Phone } from '../../../value-objects/phone.vo';
 import { BankRoutingService } from '../../bank-routing/bank-routing.service';
@@ -232,6 +233,7 @@ suite('bot flow (Postgres)', () => {
       { ...signature, termVersion: 'parceiro-teste' },
       { ip: '203.0.113.7', userAgent: 'teste' },
     );
+    await settleAfterResponse();
     return { outcome: result.outcome, replies: harness.sent.slice(before).map((m) => m.text) };
   }
 

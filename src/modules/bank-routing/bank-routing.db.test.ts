@@ -13,6 +13,7 @@
 import 'reflect-metadata';
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { MikroORM } from '@mikro-orm/postgresql';
+import { settleAfterResponse } from '../../common/utils/after-response';
 import mikroOrmConfig from '../../mikro-orm.config';
 import { Money } from '../../value-objects/money.vo';
 import { ProposalStatusEnum } from '../../value-objects/proposal-status.vo';
@@ -157,6 +158,7 @@ suite('bank routing (Postgres)', () => {
         : { signature: PNG, termVersion: 'operador-teste' },
       { ip: '10.0.0.1', userAgent: 'teste' },
     );
+    await settleAfterResponse();
     return result.outcome;
   }
 
@@ -772,6 +774,7 @@ suite('bank routing (Postgres)', () => {
     ]);
     // Link já usado não serve de novo.
     const reused = await operatorTerms().decide(terms[0].token, 'approve', { signature: PNG });
+    await settleAfterResponse();
     expect(reused.outcome).toBe('already-accepted');
 
     // Depois do termo, o menu mostra o cliente e a proposta abre com os dados.
@@ -823,6 +826,7 @@ suite('bank routing (Postgres)', () => {
     await assignment().nextBank(created.id, 'Gestor');
     expect(sent.map((m) => m.phone)).toEqual([second.operator?.phone ?? '']);
     const stale = await operatorTerms().decide(firstTerm.token, 'approve', { signature: PNG });
+    await settleAfterResponse();
     expect(stale.outcome).toBe('unavailable');
     expect((await operatorTerms().getByToken(firstTerm.token))?.status).toBe('REVOKED');
 
@@ -836,6 +840,7 @@ suite('bank routing (Postgres)', () => {
     );
     expect((await operatorTerms().getByToken(secondTerm.token))?.status).toBe('EXPIRED');
     const expired = await operatorTerms().decide(secondTerm.token, 'approve', { signature: PNG });
+    await settleAfterResponse();
     expect(expired.outcome).toBe('expired');
     expect((await reload(created.id)).status).toBe('AWAITING_OPERATOR');
 
@@ -879,6 +884,7 @@ suite('bank routing (Postgres)', () => {
     expect(sent.map((m) => m.phone)).toEqual([other.phone ?? '']);
     expect(sent[0].text).toContain('/aceite-operador/');
     const replaced = await operatorTerms().decide(fresh.token, 'approve', { signature: PNG });
+    await settleAfterResponse();
     expect(replaced.outcome).toBe('unavailable');
 
     // O novo operador assina: a proposta vai para "Em análise" com os avisos.

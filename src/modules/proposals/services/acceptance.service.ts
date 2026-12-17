@@ -1,7 +1,8 @@
 import type { EntityRepository } from '@mikro-orm/core';
 import { InjectRepository } from '@mikro-orm/nestjs';
 import { EntityManager } from '@mikro-orm/postgresql';
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { runAfterResponse } from '../../../common/utils/after-response';
 import { ProposalStatus, ProposalStatusEnum } from '../../../value-objects/proposal-status.vo';
 import type { ClientPersonType } from '../../clients/entities/client-class.entity';
 import { StorageService } from '../../storage/storage.service';
@@ -101,6 +102,8 @@ export type AcceptanceDecisionOutcome =
 
 @Injectable()
 export class AcceptanceService {
+  private readonly logger: Logger = new Logger(AcceptanceService.name);
+
   public constructor(
     @InjectRepository(CreditProposal)
     private readonly repo: EntityRepository<CreditProposal>,
@@ -226,7 +229,10 @@ export class AcceptanceService {
       }
     });
 
-    await this.assignment.notifyAll(messages);
+    // F41: a página recebe a resposta já; os avisos saem logo depois.
+    runAfterResponse(this.logger, `Avisos do aceite ${token.slice(0, 8)}`, () =>
+      this.assignment.notifyAll(messages),
+    );
 
     return { token, outcome, status };
   }

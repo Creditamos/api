@@ -1,5 +1,6 @@
 import { EntityManager } from '@mikro-orm/postgresql';
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { runAfterResponse } from '../../../common/utils/after-response';
 import { PartnerTermAcceptance } from '../../bot-flow/entities/partner-term-acceptance.entity';
 import { BotFlowService } from '../../bot-flow/services/bot-flow.service';
 import { StorageService } from '../../storage/storage.service';
@@ -122,14 +123,11 @@ export class PartnerAcceptanceService {
     if (decidedId) {
       // Depois do commit: a conversa do bot segue (ou encerra). Uma falha aqui
       // não desfaz o aceite; o parceiro continua ao mandar uma mensagem.
-      try {
-        await this.botFlow.continueAfterPartnerTerm(decidedId);
-      } catch (error: unknown) {
-        this.logger.error(
-          `Falha ao retomar a conversa depois do termo ${decidedId}`,
-          (error as Error).stack,
-        );
-      }
+      const id: string = decidedId;
+      // F41: depois de responder à página.
+      runAfterResponse(this.logger, `Falha ao retomar a conversa depois do termo ${id}`, () =>
+        this.botFlow.continueAfterPartnerTerm(id),
+      );
     }
 
     return { token, outcome };

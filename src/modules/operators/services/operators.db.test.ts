@@ -12,6 +12,7 @@
 import 'reflect-metadata';
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { MikroORM } from '@mikro-orm/postgresql';
+import { settleAfterResponse } from '../../../common/utils/after-response';
 import mikroOrmConfig from '../../../mikro-orm.config';
 import { Money } from '../../../value-objects/money.vo';
 import { BankRoutingService } from '../../bank-routing/bank-routing.service';
@@ -434,6 +435,7 @@ suite('operators (Postgres)', () => {
     const result = await acceptance().decide(proposal.acceptanceToken ?? '', 'approve', {
       signature: `data:image/png;base64,${Buffer.from([137, 80, 78, 71]).toString('base64')}`,
     });
+    await settleAfterResponse();
     expect(result).toMatchObject({ outcome: 'accepted', status: 'AWAITING_OPERATOR' });
 
     const em = orm.em.fork();
@@ -475,6 +477,7 @@ suite('operators (Postgres)', () => {
     const result = await acceptance().decide(proposal.acceptanceToken ?? '', 'approve', {
       signature: `data:image/png;base64,${Buffer.from([137, 80, 78, 71]).toString('base64')}`,
     });
+    await settleAfterResponse();
     expect(result.status).toBe('AWAITING_OPERATOR');
 
     const em = orm.em.fork();

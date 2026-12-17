@@ -1,6 +1,7 @@
 import { LockMode } from '@mikro-orm/core';
 import { EntityManager } from '@mikro-orm/postgresql';
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { runAfterResponse } from '../../../common/utils/after-response';
 import { ProposalStatusEnum } from '../../../value-objects/proposal-status.vo';
 import { BankRoutingService, type OutgoingMessage } from '../../bank-routing/bank-routing.service';
 import { proposal_code_label } from '../../bot-flow/messages/bot-messages';
@@ -233,17 +234,17 @@ export class OperatorAcceptanceService {
     });
 
     if (decidedId) {
-      await this.assignment.notifyAll(messages);
-      // Depois do commit: o bot manda os dados ao operador. Uma falha aqui não
-      // desfaz o aceite; o operador vê os dados ao abrir a proposta no menu.
-      try {
-        await this.botFlow.continueAfterOperatorTerm(decidedId);
-      } catch (error: unknown) {
-        this.logger.error(
-          `Falha ao avisar o operador depois do termo ${decidedId}`,
-          (error as Error).stack,
-        );
-      }
+      const id: string = decidedId;
+      // F41: depois de responder à página, os avisos e os dados ao operador pelo
+      // bot. Uma falha aqui não desfaz o aceite; o operador vê os dados no menu.
+      runAfterResponse(
+        this.logger,
+        `Falha ao avisar o operador depois do termo ${id}`,
+        async () => {
+          await this.assignment.notifyAll(messages);
+          await this.botFlow.continueAfterOperatorTerm(id);
+        },
+      );
     }
 
     return { token, outcome };

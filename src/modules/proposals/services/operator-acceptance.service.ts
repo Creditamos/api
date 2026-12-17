@@ -5,7 +5,6 @@ import { ProposalStatusEnum } from '../../../value-objects/proposal-status.vo';
 import { BankRoutingService, type OutgoingMessage } from '../../bank-routing/bank-routing.service';
 import { proposal_code_label } from '../../bot-flow/messages/bot-messages';
 import { BotFlowService } from '../../bot-flow/services/bot-flow.service';
-import { toBrl } from '../../bot-flow/services/bot-flow.util';
 import { StorageService } from '../../storage/storage.service';
 import { CreditProposal } from '../entities/credit-proposal.entity';
 import { OperatorTermAcceptance } from '../entities/operator-term-acceptance.entity';
@@ -13,6 +12,7 @@ import { ProposalBankAttempt } from '../entities/proposal-bank-attempt.entity';
 import { PROPOSAL_EVENT_TYPES, ProposalEvent } from '../entities/proposal-event.entity';
 import {
   OPERATOR_TERM_OPEN_STATUSES,
+  proposalValueLabel,
   revokePendingOperatorTerms,
 } from '../operator-terms/operator-terms';
 import {
@@ -86,7 +86,7 @@ export class OperatorAcceptanceService {
       operatorDocument: maskAcceptanceDocument(acceptance.operator.cpf),
       proposalCode: proposal_code_label(proposal.code),
       productName: proposal.productSubclass?.name ?? proposal.product?.name ?? null,
-      value: toBrl(proposal.requestedAmount),
+      value: proposalValueLabel(proposal),
       hasSavedSignature: Boolean(acceptance.operator.signatureKey),
     };
   }

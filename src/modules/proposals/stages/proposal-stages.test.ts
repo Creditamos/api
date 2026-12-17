@@ -76,7 +76,7 @@ describe('F16: stage notices', () => {
   it('fills the line, the requested and approved values and the documents', () => {
     const p = proposal({ approvedAmount: '45000.00', pendingDocuments: 'RG e CNH' });
     expect(stageNotices(p, 'CLIENT_AUTHORIZED')[0].text).toBe(
-      'Olá, Pedro! O cliente Maria autorizou a indicação #0006 (CDC, R$ 50.000,00). ' +
+      'Olá, Pedro! Maria autorizou a indicação #0006 (CDC, R$ 50.000,00). ' +
         'A proposta já está em análise, e vamos te avisar por aqui a cada etapa.',
     );
     expect(stageNotices(p, 'APPROVED')[1].text).toContain('aprovada no valor de R$ 45.000,00');

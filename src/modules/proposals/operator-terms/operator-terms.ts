@@ -85,6 +85,16 @@ export async function revokePendingOperatorTerms(
  * link em aberto e ainda válido é reaproveitado; senão, sai um novo. Quem já
  * confirmou o termo desta proposta recebe só o aviso de que ela voltou.
  */
+/**
+ * F44: valor da proposta nos avisos e na página do operador. A cotação de
+ * Seguro Saúde não tem valor pedido: mostra as vidas, nunca "R$ 0,00".
+ */
+export function proposalValueLabel(proposal: CreditProposal): string {
+  const lives: number | undefined = proposal.healthQuote?.livesCount;
+  if (proposal.healthQuote) return lives ? `${lives} ${lives === 1 ? 'vida' : 'vidas'}` : '';
+  return toBrl(proposal.requestedAmount);
+}
+
 export async function issueOperatorTerm(
   em: EntityManager,
   proposal: CreditProposal,
@@ -98,7 +108,7 @@ export async function issueOperatorTerm(
     operatorName: operator.fullName,
     code: proposal.code,
     productName: proposal.productSubclass?.name ?? proposal.product?.name ?? null,
-    value: toBrl(proposal.requestedAmount),
+    value: proposalValueLabel(proposal),
   };
 
   const accepted: OperatorTermAcceptance | null = await acceptedOperatorTerm(

@@ -528,15 +528,14 @@ export const HEALTH_STAGE_MESSAGES: Partial<
 > = {
   CLIENT_AUTHORIZED: {
     partner: (v) =>
-      `Olá, ${v.parceiro}! O cliente ${v.cliente} autorizou a cotação ${v.codigo} (${v.produto}). ` +
+      `Olá, ${v.parceiro}! ${v.cliente} autorizou a cotação ${v.codigo} (${v.produto}). ` +
       'Um especialista já está cotando, e vamos te avisar por aqui a cada etapa.',
     client: (v) =>
       `Olá, ${v.cliente}! Recebemos sua autorização para a cotação ${v.codigo} (${v.produto}). ` +
       'Agora vamos buscar as melhores opções de plano e avisaremos por aqui a cada etapa.',
   },
   APPROVED: {
-    partner: (v) =>
-      `${v.parceiro}, a cotação ${v.codigo} do cliente ${v.cliente} foi enviada para ele.`,
+    partner: (v) => `${v.parceiro}, a cotação ${v.codigo} foi enviada para ${v.cliente}.`,
     client: (v) =>
       `${v.cliente}, a cotação do seu Seguro Saúde (${v.codigo}) está pronta. ` +
       'O especialista vai te mostrar as opções e tirar suas dúvidas.',
@@ -552,7 +551,7 @@ export const HEALTH_STAGE_MESSAGES: Partial<
 export const STAGE_MESSAGES: Record<ProposalStage, { partner: StageText; client: StageText }> = {
   CLIENT_AUTHORIZED: {
     partner: (v) =>
-      `Olá, ${v.parceiro}! O cliente ${v.cliente} autorizou a indicação ${v.codigo} (${v.produto}, ${v.valor}). ` +
+      `Olá, ${v.parceiro}! ${v.cliente} autorizou a indicação ${v.codigo} (${v.produto}, ${v.valor}). ` +
       'A proposta já está em análise, e vamos te avisar por aqui a cada etapa.',
     client: (v) =>
       `Olá, ${v.cliente}! Recebemos sua autorização para a solicitação ${v.codigo} (${v.produto}, ${v.valor}). ` +
@@ -560,21 +559,20 @@ export const STAGE_MESSAGES: Record<ProposalStage, { partner: StageText; client:
   },
   CLIENT_DECLINED: {
     partner: (v) =>
-      `Olá, ${v.parceiro}. O cliente ${v.cliente} não autorizou a indicação ${v.codigo}, e ela foi encerrada. ` +
+      `Olá, ${v.parceiro}. ${v.cliente} não autorizou a indicação ${v.codigo}, e ela foi encerrada. ` +
       'Se for engano, fale com a gente por aqui.',
     client: (v) =>
       `Tudo certo, ${v.cliente}. A solicitação ${v.codigo} foi cancelada, e nenhum dado seu será consultado.`,
   },
   IN_REVIEW: {
-    partner: (v) =>
-      `${v.parceiro}, a indicação ${v.codigo} do cliente ${v.cliente} está em análise.`,
+    partner: (v) => `${v.parceiro}, a indicação ${v.codigo} (${v.cliente}) está em análise.`,
     client: (v) =>
       `${v.cliente}, sua solicitação ${v.codigo} está em análise. ` +
       'Um especialista da Creditamos pode entrar em contato com você nos próximos dias.',
   },
   PENDING_DOCUMENTS: {
     partner: (v) =>
-      `${v.parceiro}, a indicação ${v.codigo} do cliente ${v.cliente} está aguardando estes documentos: ` +
+      `${v.parceiro}, a indicação ${v.codigo} (${v.cliente}) está aguardando estes documentos: ` +
       `${v.documentos}. Se puder, ajude o cliente a enviar.`,
     client: (v) =>
       `${v.cliente}, para continuar sua solicitação ${v.codigo}, precisamos destes documentos: ${v.documentos}. ` +
@@ -582,7 +580,7 @@ export const STAGE_MESSAGES: Record<ProposalStage, { partner: StageText; client:
   },
   APPROVED: {
     partner: (v) =>
-      `Boa notícia, ${v.parceiro}! A indicação ${v.codigo} do cliente ${v.cliente} foi aprovada no valor de ${v.valorAprovado}.`,
+      `Boa notícia, ${v.parceiro}! A indicação ${v.codigo} (${v.cliente}) foi aprovada no valor de ${v.valorAprovado}.`,
     client: (v) =>
       `Boa notícia, ${v.cliente}! Sua solicitação ${v.codigo} foi aprovada no valor de ${v.valorAprovado}. ` +
       'O especialista vai falar com você sobre os próximos passos do contrato.',
@@ -602,13 +600,13 @@ export const STAGE_MESSAGES: Record<ProposalStage, { partner: StageText; client:
   },
   NOT_APPROVED: {
     partner: (v) =>
-      `${v.parceiro}, infelizmente a indicação ${v.codigo} do cliente ${v.cliente} não foi aprovada desta vez.`,
+      `${v.parceiro}, infelizmente a indicação ${v.codigo} (${v.cliente}) não foi aprovada desta vez.`,
     client: (v) =>
       `${v.cliente}, infelizmente não conseguimos aprovar sua solicitação ${v.codigo} neste momento. ` +
       'Se sua situação mudar, fale com o parceiro que te indicou para tentarmos de novo.',
   },
   CANCELLED: {
-    partner: (v) => `${v.parceiro}, a indicação ${v.codigo} do cliente ${v.cliente} foi cancelada.`,
+    partner: (v) => `${v.parceiro}, a indicação ${v.codigo} (${v.cliente}) foi cancelada.`,
     client: (v) =>
       `${v.cliente}, sua solicitação ${v.codigo} foi cancelada. ` +
       'Se tiver dúvidas, fale com o parceiro que te indicou.',

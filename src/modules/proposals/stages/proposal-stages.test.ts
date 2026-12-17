@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { ProposalStatusEnum } from '../../../value-objects/proposal-status.vo';
-import type { ProposalStage } from '../../bot-flow/messages/bot-messages';
+import { type ProposalStage, STAGE_MESSAGES } from '../../bot-flow/messages/bot-messages';
 import type { CreditProposal } from '../entities/credit-proposal.entity';
 import type { ProposalEvent } from '../entities/proposal-event.entity';
 import { changeStage, operatorStagesFor, type StageNotice, stageNotices } from './proposal-stages';
@@ -200,5 +200,25 @@ describe('F24: health insurance stages', () => {
     expect(p.status).toBe('APPROVED');
     expect(p.approvedAmount).toBeUndefined();
     expect(events[0].payload).not.toHaveProperty('approvedAmount');
+  });
+});
+
+describe('F41: proposal without a partner', () => {
+  it('tells the client to talk to Creditamos, never to a partner', () => {
+    const vars = {
+      cliente: 'Maria',
+      parceiro: 'parceiro',
+      codigo: '#0019',
+      produto: 'CDC',
+      valor: 'R$ 1,00',
+      valorAprovado: 'R$ 1,00',
+      documentos: '',
+    };
+    for (const stage of ['CANCELLED', 'NOT_APPROVED'] as const) {
+      const alone: string = STAGE_MESSAGES[stage].client({ ...vars, semParceiro: true });
+      expect(alone).toContain('fale com a Creditamos por aqui');
+      expect(alone).not.toContain('parceiro');
+      expect(STAGE_MESSAGES[stage].client(vars)).toContain('parceiro que te indicou');
+    }
   });
 });

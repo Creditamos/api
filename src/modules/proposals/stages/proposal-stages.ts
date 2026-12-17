@@ -98,6 +98,7 @@ function stageVars(proposal: CreditProposal): StageMessageVars {
     valor: brl(proposal.requestedAmount),
     valorAprovado: brl(proposal.approvedAmount ?? proposal.requestedAmount),
     documentos: proposal.pendingDocuments?.trim() || 'documentos complementares',
+    semParceiro: !proposal.partner,
   };
 }
 

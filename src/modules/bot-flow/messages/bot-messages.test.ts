@@ -19,7 +19,7 @@ describe('aceite_message (F25)', () => {
     );
   });
 
-  it('falls back to a generic partner and no product', () => {
+  it('without a partner (panel proposal) speaks for Creditamos, not a partner', () => {
     const text: string = aceite_message({
       clientName: 'Maria',
       value: '500,00',
@@ -27,7 +27,7 @@ describe('aceite_message (F25)', () => {
     });
 
     expect(text).toStartWith(
-      'Olá, Maria! Um parceiro da Creditamos fez uma indicação para você obter um crédito no valor de R$ 500,00.',
+      'Olá, Maria! A Creditamos registrou uma solicitação de crédito no valor de R$ 500,00.',
     );
   });
 

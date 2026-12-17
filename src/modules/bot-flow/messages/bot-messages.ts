@@ -290,7 +290,7 @@ export function proposal_created_message(_clientName: string, _value: string): s
 
 export interface AceiteMessageInput {
   clientName: string;
-  /** Nome do parceiro que indicou; sem ele, a mensagem fala de "um parceiro da Creditamos". */
+  /** Nome do parceiro que indicou; sem ele (proposta do painel), fala da própria Creditamos. */
   partnerName?: string | null;
   productName?: string | null;
   value: string;
@@ -304,13 +304,13 @@ export interface AceiteMessageInput {
 export function aceite_message(input: AceiteMessageInput): string {
   const value: string = input.value.trim();
   const formattedValue: string = value.startsWith('R$') ? value : `R$ ${value}`;
-  const partner: string = input.partnerName?.trim()
-    ? `${input.partnerName.trim()}, seu parceiro aqui da Creditamos,`
-    : 'Um parceiro da Creditamos';
   const product: string = input.productName?.trim() ? ` de ${input.productName.trim()}` : '';
+  // F41: proposta do painel (sem parceiro) não fala em indicação de parceiro.
+  const opening: string = input.partnerName?.trim()
+    ? `${input.partnerName.trim()}, seu parceiro aqui da Creditamos, fez uma indicação para você obter um crédito`
+    : 'A Creditamos registrou uma solicitação de crédito';
   return (
-    `Olá, ${input.clientName}! ${partner} fez uma indicação para você obter um crédito` +
-    `${product} no valor de ${formattedValue}.\n\n` +
+    `Olá, ${input.clientName}! ${opening}${product} no valor de ${formattedValue}.\n\n` +
     'Para seguir, confira os dados e autorize a pesquisa no link abaixo:\n\n' +
     input.url
   );
@@ -321,11 +321,11 @@ export function aceite_message(input: AceiteMessageInput): string {
  * corretor; o cliente autoriza o contato e a cotação.
  */
 export function health_aceite_message(input: Omit<AceiteMessageInput, 'value'>): string {
-  const partner: string = input.partnerName?.trim()
-    ? `${input.partnerName.trim()}, seu parceiro aqui da Creditamos,`
-    : 'Um parceiro da Creditamos';
+  const opening: string = input.partnerName?.trim()
+    ? `${input.partnerName.trim()}, seu parceiro aqui da Creditamos, pediu uma cotação de Seguro Saúde para você.`
+    : 'A Creditamos registrou um pedido de cotação de Seguro Saúde para você.';
   return (
-    `Olá, ${input.clientName}! ${partner} pediu uma cotação de Seguro Saúde para você.\n\n` +
+    `Olá, ${input.clientName}! ${opening}\n\n` +
     'Para seguir, confira os dados e autorize a cotação no link abaixo:\n\n' +
     input.url
   );
@@ -515,6 +515,13 @@ export interface StageMessageVars {
   valor: string;
   valorAprovado: string;
   documentos: string;
+  /** F41: proposta sem parceiro (criada no painel) não fala em "parceiro que te indicou". */
+  semParceiro?: boolean;
+}
+
+/** F41: a quem o cliente recorre: o parceiro que indicou ou a própria Creditamos. */
+function contato(v: StageMessageVars): string {
+  return v.semParceiro ? 'fale com a Creditamos por aqui' : 'fale com o parceiro que te indicou';
 }
 
 type StageText = (v: StageMessageVars) => string;
@@ -603,13 +610,13 @@ export const STAGE_MESSAGES: Record<ProposalStage, { partner: StageText; client:
       `${v.parceiro}, infelizmente a indicação ${v.codigo} (${v.cliente}) não foi aprovada desta vez.`,
     client: (v) =>
       `${v.cliente}, infelizmente não conseguimos aprovar sua solicitação ${v.codigo} neste momento. ` +
-      'Se sua situação mudar, fale com o parceiro que te indicou para tentarmos de novo.',
+      `Se sua situação mudar, ${contato(v)} para tentarmos de novo.`,
   },
   CANCELLED: {
     partner: (v) => `${v.parceiro}, a indicação ${v.codigo} (${v.cliente}) foi cancelada.`,
     client: (v) =>
       `${v.cliente}, sua solicitação ${v.codigo} foi cancelada. ` +
-      'Se tiver dúvidas, fale com o parceiro que te indicou.',
+      `Se tiver dúvidas, ${contato(v)}.`,
   },
 };
 

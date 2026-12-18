@@ -220,10 +220,21 @@ export interface BotProductLine {
 }
 
 export const BOT_PRODUCT_LINES: readonly BotProductLine[] = [
-  { code: '1.1', type: 'FINANCIAMENTO', label: 'CDC: Financiamento' },
+  { code: '1.1', type: 'FINANCIAMENTO', label: 'Financiamento (CDC)' },
   { code: '1.7', type: 'REFINANCIAMENTO', label: 'Refinanciamento de veículo' },
   { code: '2.1', type: 'SAUDE', label: 'Seguro Saúde' },
 ];
+
+/**
+ * Nome do produto para o parceiro e o cliente, igual ao do menu do bot (o
+ * nome da subclasse no painel pode ser outro, ex.: "Refinanciamento Veículo").
+ */
+export function productLineLabel(
+  code: string | null | undefined,
+  fallback: string | null | undefined,
+): string | null {
+  return BOT_PRODUCT_LINES.find((line) => line.code === code)?.label ?? fallback ?? null;
+}
 
 /** Linhas do bot habilitadas, na ordem do bot, a partir dos códigos do parceiro. */
 export function botLinesFor(codes: readonly string[]): BotProductLine[] {
@@ -361,9 +372,14 @@ export function parseMobilePhone(text: string): string | null {
   return digits;
 }
 
-/** F43: nome completo com pelo menos 3 letras e sem números. */
+/**
+ * F43: nome completo, sem números: nome e sobrenome (pelo menos duas palavras
+ * com letras, a primeira com 2 letras ou mais). "olá" ou "Bianca" sozinhos não valem.
+ */
 export function isValidPersonName(text: string): boolean {
   const value: string = text.trim();
   if (/\d/.test(value)) return false;
-  return (value.match(/\p{L}/gu) ?? []).length >= 3;
+  const words: string[] = value.split(/\s+/).filter((word) => /\p{L}/u.test(word));
+  if (words.length < 2) return false;
+  return (words[0].match(/\p{L}/gu) ?? []).length >= 2;
 }

@@ -357,7 +357,7 @@ suite('bot flow (Postgres)', () => {
 
       const replies: string[] = await startIndication(phone);
 
-      expect(replies.at(-1)).toContain('1 - CDC: Financiamento');
+      expect(replies.at(-1)).toContain('1 - Financiamento (CDC)');
       expect(replies.at(-1)).toContain('2 - Refinanciamento de veículo');
       expect(await step(phone)).toBe('AWAITING_PRODUCT');
 
@@ -375,6 +375,8 @@ suite('bot flow (Postgres)', () => {
       const replies: string[] = await startIndication(phone);
 
       expect(replies.at(-1)).toContain('A indicação será de Refinanciamento de veículo.');
+      // O bot escolheu sozinho: sem "Ah, ótimo!".
+      expect(replies.at(-1)).not.toContain('Ah, ótimo!');
       expect(await step(phone)).toBe('AWAITING_PERSON_TYPE');
     });
 
@@ -586,6 +588,10 @@ suite('bot flow (Postgres)', () => {
       await say(phone, '0001-9');
       expect((await say(phone, '98765-x'))[0]).toContain('Confira os dados');
       expect((await say(phone, '1'))[0]).toContain('Obrigado pela indicação');
+      // Na PJ o link vai ao sócio: fala com ele e cita a empresa.
+      const link = harness.sent.find((m) => Phone.matches(m.phone, clientPhone))?.text ?? '';
+      expect(link).toStartWith('Olá, João Sócio da Silva!');
+      expect(link).toContain('para a empresa');
     }
 
     async function savedCompany(
@@ -976,7 +982,7 @@ suite('bot flow (Postgres)', () => {
 
       // O termo assinado continua valendo: a nova indicação segue sem pedir outro.
       const menu: string = replies.join('\n');
-      const cdc = /(\d+) - CDC/.exec(menu);
+      const cdc = /(\d+) - Financiamento \(CDC\)/.exec(menu);
       expect(cdc).not.toBeNull();
       expect((await say(phone, cdc?.[1] ?? '1'))[0]).not.toContain('/aceite-parceiro/');
     });

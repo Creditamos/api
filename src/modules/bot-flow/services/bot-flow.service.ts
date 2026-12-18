@@ -124,6 +124,7 @@ import {
   PARTNER_TERM_SIGNED_MESSAGE,
   PARTNER_TERM_SIGNED_RESTART_MESSAGE,
   PERSON_TYPE_PROMPT,
+  PERSON_TYPE_QUESTION,
   PHONE_NOT_REGISTERED_MESSAGE,
   partner_greeting_message,
   partner_term_link_message,
@@ -187,6 +188,7 @@ import {
   parseVehicleYear,
   pendingCompanyName,
   pickProductLine,
+  productLineLabel,
   toBrl,
 } from './bot-flow.util';
 import { type CnpjLookupResult, CnpjLookupService } from './cnpj-lookup.service';
@@ -778,7 +780,7 @@ export class BotFlowService {
       this.reply(
         outbox,
         phone,
-        `${CANCEL_TIP_MESSAGE}\n\n${product_chosen_message(lines[0].label)}\n\n${PERSON_TYPE_PROMPT}`,
+        `${CANCEL_TIP_MESSAGE}\n\n${product_chosen_message(lines[0].label)}\n\n${PERSON_TYPE_QUESTION}`,
       );
       return;
     }
@@ -1598,19 +1600,28 @@ export class BotFlowService {
       phone,
       proposal_created_message(clientName, toBrl(requestedAmount.toString())),
     );
+    // Na PJ o link vai ao sócio: fala com ele e cita a empresa (com o CNPJ,
+    // se a Receita não respondeu e a razão social ainda está a confirmar).
+    const corporate: boolean = personType === 'CORPORATE';
+    const greeting: string = corporate && responsibleName ? responsibleName : clientName;
+    const companyName: string | undefined = corporate
+      ? (storedClientName ?? `de CNPJ ${document.getFormatted()}`)
+      : undefined;
     this.reply(
       outbox,
       responsiblePhone,
       productType === 'SAUDE'
         ? health_aceite_message({
-            clientName,
+            clientName: greeting,
             partnerName: partner.name,
+            companyName,
             url: acceptanceUrl(acceptanceToken),
           })
         : aceite_message({
-            clientName,
+            clientName: greeting,
             partnerName: partner.name,
-            productName: line?.name,
+            productName: productLineLabel(line?.code, line?.name),
+            companyName,
             value: toBrl(requestedAmount.toString()),
             url: acceptanceUrl(acceptanceToken),
           }),
@@ -2100,7 +2111,7 @@ export class BotFlowService {
             `Cliente: ${get(TEMP.clientName) ?? '—'}`,
             `CPF: ${formatDocument(get(TEMP.responsibleCpf))}`,
           ]),
-      `Nascimento: ${formatDate(get(TEMP.birthDate))}`,
+      `${corporate ? 'Nascimento do sócio' : 'Nascimento'}: ${formatDate(get(TEMP.birthDate))}`,
       `WhatsApp: ${formatPhone(get(TEMP.responsiblePhone))}`,
       `E-mail: ${get(TEMP.responsibleEmail) ?? '—'}`,
     ];

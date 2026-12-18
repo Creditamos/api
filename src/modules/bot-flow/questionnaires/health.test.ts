@@ -140,7 +140,7 @@ describe('F24: health questionnaire', () => {
   it('company: partners, employees and dependents, CNPJ age, no profession', () => {
     const ctx = { corporate: true, holderBirthDate: '1975-10-10', now: NOW };
     const first = nextQuestion(HEALTH_QUESTIONNAIRE, {}, ctx)?.prompt({}, ctx) ?? '';
-    expect(first).toContain('3 - Para minha empresa');
+    expect(first).toContain('3 - Para a empresa');
     const { answers, done, replies } = run(ctx, [
       '3',
       'Belo Horizonte/MG',

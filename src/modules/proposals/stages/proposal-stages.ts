@@ -9,7 +9,7 @@ import {
   STAGE_MESSAGES,
   type StageMessageVars,
 } from '../../bot-flow/messages/bot-messages';
-import { toBrl } from '../../bot-flow/services/bot-flow.util';
+import { productLineLabel, toBrl } from '../../bot-flow/services/bot-flow.util';
 import type { CreditProposal } from '../entities/credit-proposal.entity';
 import { PROPOSAL_EVENT_TYPES, ProposalEvent } from '../entities/proposal-event.entity';
 
@@ -94,7 +94,11 @@ function stageVars(proposal: CreditProposal): StageMessageVars {
     cliente: firstName(clientName) || 'cliente',
     parceiro: firstName(proposal.partner?.name) || 'parceiro',
     codigo: proposal_code_label(proposal.code),
-    produto: proposal.productSubclass?.name ?? proposal.product?.name ?? 'crédito',
+    // Mesmo nome do menu do bot (ex.: "Refinanciamento de veículo", não o da subclasse).
+    produto:
+      productLineLabel(proposal.productSubclass?.code, proposal.productSubclass?.name) ??
+      proposal.product?.name ??
+      'crédito',
     valor: brl(proposal.requestedAmount),
     valorAprovado: brl(proposal.approvedAmount ?? proposal.requestedAmount),
     documentos: proposal.pendingDocuments?.trim() || 'documentos complementares',

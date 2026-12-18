@@ -194,9 +194,9 @@ function lifeQuestions(answers: Answers): Question[] {
 
 const PLAN_PROMPT = (ctx: QuestionnaireContext): string =>
   menu('Para quem é o plano?', [
-    'Só para mim',
-    'Para mim e minha família',
-    ...(ctx.corporate ? ['Para minha empresa (CNPJ ou MEI)'] : []),
+    'Só para o cliente',
+    'Para o cliente e a família',
+    ...(ctx.corporate ? ['Para a empresa (CNPJ ou MEI)'] : []),
   ]);
 
 const CITY_PROMPT = 'Em qual cidade e estado o plano será usado? (ex.: Campinas/SP)';

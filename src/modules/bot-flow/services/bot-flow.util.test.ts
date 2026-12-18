@@ -198,7 +198,10 @@ describe('parseMobilePhone (F42)', () => {
 describe('isValidPersonName (F43)', () => {
   it('pede pelo menos 3 letras e nenhum número', () => {
     expect(isValidPersonName('Bianca Moura Tavares')).toBe(true);
-    expect(isValidPersonName('Ana')).toBe(true);
+    expect(isValidPersonName('Ana Lu')).toBe(true);
+    expect(isValidPersonName('João da Silva')).toBe(true);
+    expect(isValidPersonName('Ana')).toBe(false);
+    expect(isValidPersonName('olá')).toBe(false);
     expect(isValidPersonName('-')).toBe(false);
     expect(isValidPersonName('Oi')).toBe(false);
     expect(isValidPersonName('Bianca 2')).toBe(false);

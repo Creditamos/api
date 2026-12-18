@@ -92,18 +92,19 @@ export const NO_PRODUCT_LINES_MESSAGE: string =
   'Seu cadastro ainda não está habilitado para indicar nenhum produto. ' +
   'Fale com a Creditamos para liberar os produtos que você pode indicar.';
 
-export const PERSON_TYPE_PROMPT: string =
-  'Ah, ótimo!\n\n' +
-  'Agora me diga o tipo do cliente que vamos atender:\n' +
-  '1 - Pessoa Física\n2 - Pessoa Jurídica';
+export const PERSON_TYPE_QUESTION: string =
+  'Agora me diga o tipo do cliente que vamos atender:\n1 - Pessoa Física\n2 - Pessoa Jurídica';
+
+/** Depois de o parceiro escolher o produto. Com um produto só, vai sem o "Ah, ótimo!". */
+export const PERSON_TYPE_PROMPT: string = `Ah, ótimo!\n\n${PERSON_TYPE_QUESTION}`;
 
 export const NAME_PROMPT: string = 'Perfeito. Agora digite o nome completo do cliente.';
 
 /** F43: nome com menos de 3 letras ou com números. */
 export function invalid_name_message(corporate: boolean): string {
   return corporate
-    ? 'Nome inválido. Digite o nome completo do sócio ou administrador, só com letras.'
-    : 'Nome inválido. Digite o nome completo do cliente, só com letras.';
+    ? 'Nome inválido. Digite o nome completo do sócio ou administrador, com nome e sobrenome, só com letras.'
+    : 'Nome inválido. Digite o nome completo do cliente, com nome e sobrenome, só com letras.';
 }
 
 export const CLIENT_CNPJ_PROMPT: string = 'Digite o CNPJ da empresa.';
@@ -301,28 +302,48 @@ export function proposal_created_message(_clientName: string, _value: string): s
 }
 
 export interface AceiteMessageInput {
+  /** Quem recebe: o cliente (PF) ou o sócio ou administrador (PJ). */
   clientName: string;
   /** Nome do parceiro que indicou; sem ele (proposta do painel), fala da própria Creditamos. */
   partnerName?: string | null;
   productName?: string | null;
+  /** PJ: a empresa indicada (razão social, ou "de CNPJ …" se a Receita não respondeu). */
+  companyName?: string | null;
   value: string;
   url: string;
+}
+
+function aceiteOpening(
+  input: { partnerName?: string | null },
+  act: string,
+  fallback: string,
+): string {
+  return input.partnerName?.trim()
+    ? `${input.partnerName.trim()}, seu parceiro aqui da Creditamos, ${act}`
+    : fallback;
+}
+
+function aceiteTarget(companyName?: string | null): string {
+  return companyName?.trim() ? `para a empresa ${companyName.trim()}` : 'para você';
 }
 
 /**
  * Link do aceite para o cliente (F25). Leva o nome do parceiro, o produto e o
  * valor, e nunca o banco (F01): a autorização vale para pesquisar em vários bancos.
+ * Na PJ, fala com o sócio e cita a empresa.
  */
 export function aceite_message(input: AceiteMessageInput): string {
   const value: string = input.value.trim();
   const formattedValue: string = value.startsWith('R$') ? value : `R$ ${value}`;
   const product: string = input.productName?.trim() ? ` de ${input.productName.trim()}` : '';
   // F41: proposta do painel (sem parceiro) não fala em indicação de parceiro.
-  const opening: string = input.partnerName?.trim()
-    ? `${input.partnerName.trim()}, seu parceiro aqui da Creditamos, fez uma indicação para você obter um crédito`
-    : 'A Creditamos registrou uma solicitação de crédito';
+  const opening: string = aceiteOpening(
+    input,
+    `fez uma indicação${product}`,
+    `A Creditamos registrou uma solicitação${product}`,
+  );
   return (
-    `Olá, ${input.clientName}! ${opening}${product} no valor de ${formattedValue}.\n\n` +
+    `Olá, ${input.clientName}! ${opening} ${aceiteTarget(input.companyName)}, no valor de ${formattedValue}.\n\n` +
     'Para seguir, confira os dados e autorize a pesquisa no link abaixo:\n\n' +
     input.url
   );
@@ -333,17 +354,18 @@ export function aceite_message(input: AceiteMessageInput): string {
  * corretor; o cliente autoriza o contato e a cotação.
  */
 export function health_aceite_message(input: Omit<AceiteMessageInput, 'value'>): string {
-  const opening: string = input.partnerName?.trim()
-    ? `${input.partnerName.trim()}, seu parceiro aqui da Creditamos, pediu uma cotação de Seguro Saúde para você.`
-    : 'A Creditamos registrou um pedido de cotação de Seguro Saúde para você.';
+  const opening: string = aceiteOpening(
+    input,
+    'pediu uma cotação de Seguro Saúde',
+    'A Creditamos registrou um pedido de cotação de Seguro Saúde',
+  );
   return (
-    `Olá, ${input.clientName}! ${opening}\n\n` +
+    `Olá, ${input.clientName}! ${opening} ${aceiteTarget(input.companyName)}.\n\n` +
     'Para seguir, confira os dados e autorize a cotação no link abaixo:\n\n' +
     input.url
   );
 }
 
-/** F43: o CPF ou CNPJ já tem cadastro; avisa logo, antes das outras perguntas. */
 export function client_already_registered_message(document: string, kind: 'cpf' | 'cnpj'): string {
   const label: string = kind === 'cpf' ? 'CPF' : 'CNPJ';
   return (

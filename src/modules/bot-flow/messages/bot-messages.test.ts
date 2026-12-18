@@ -6,6 +6,21 @@ import {
 } from './bot-messages';
 
 describe('aceite_message (F25)', () => {
+  it('PJ: talks to the partner of the company and names the company', () => {
+    const text: string = aceite_message({
+      clientName: 'João Sócio da Silva',
+      partnerName: 'Rodrigo',
+      productName: 'Refinanciamento de veículo',
+      companyName: 'FROTA DELTA TRANSPORTES LTDA',
+      value: 'R$ 370.000,00',
+      url: 'u',
+    });
+    expect(text).toStartWith(
+      'Olá, João Sócio da Silva! Rodrigo, seu parceiro aqui da Creditamos, fez uma indicação de ' +
+        'Refinanciamento de veículo para a empresa FROTA DELTA TRANSPORTES LTDA, no valor de R$ 370.000,00.',
+    );
+  });
+
   it('names the client, the partner, the product and the value', () => {
     const text: string = aceite_message({
       clientName: 'Maria',
@@ -16,8 +31,8 @@ describe('aceite_message (F25)', () => {
     });
 
     expect(text).toBe(
-      'Olá, Maria! Leonardo, seu parceiro aqui da Creditamos, fez uma indicação para você ' +
-        'obter um crédito de CDC no valor de R$ 100.000,00.\n\n' +
+      'Olá, Maria! Leonardo, seu parceiro aqui da Creditamos, fez uma indicação de CDC ' +
+        'para você, no valor de R$ 100.000,00.\n\n' +
         'Para seguir, confira os dados e autorize a pesquisa no link abaixo:\n\n' +
         'https://creditamos.com.br/aceite/tok',
     );
@@ -31,7 +46,7 @@ describe('aceite_message (F25)', () => {
     });
 
     expect(text).toStartWith(
-      'Olá, Maria! A Creditamos registrou uma solicitação de crédito no valor de R$ 500,00.',
+      'Olá, Maria! A Creditamos registrou uma solicitação para você, no valor de R$ 500,00.',
     );
   });
 

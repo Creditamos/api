@@ -31,6 +31,8 @@ export type BotStep =
   | 'AWAITING_AGENCY'
   | 'AWAITING_ACCOUNT'
   | 'CONFIRMATION'
+  /** F49: no resumo, o parceiro escolhe o que corrigir. */
+  | 'AWAITING_CORRECTION_FIELD'
   | 'OPERATOR_SELECT'
   | 'OPERATOR_DECISION'
   /** F17: o operador recusou e informa o motivo. */

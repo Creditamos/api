@@ -53,7 +53,7 @@ import {
 } from '../../whatsapp/entities/consultation-log.entity';
 import { WhatsappProvider } from '../../whatsapp/providers/whatsapp.provider';
 import { BotMessage } from '../entities/bot-message.entity';
-import { BotSession } from '../entities/bot-session.entity';
+import { BotSession, type BotStep } from '../entities/bot-session.entity';
 import {
   PARTNER_TERM_TTL_MS,
   PartnerTermAcceptance,
@@ -71,6 +71,7 @@ import {
   birth_date_prompt,
   CANCEL_TIP_MESSAGE,
   CLIENT_CNPJ_PROMPT,
+  CLIENT_NAME_EDIT_PROMPT,
   CNPJ_LOOKUP_UNAVAILABLE_MESSAGE,
   CNPJ_NOT_FOUND_MESSAGE,
   COMPANY_CONFIRMATION_INVALID_MESSAGE,
@@ -79,6 +80,8 @@ import {
   client_already_registered_message,
   company_confirmation_message,
   confirmation_message,
+  correction_menu_invalid_message,
+  correction_menu_message,
   cpf_prompt,
   DOWN_PAYMENT_PROMPT,
   down_payment_too_high_message,
@@ -284,11 +287,20 @@ const TEMP = {
   questionnaire: 'questionnaire',
   operatorProposals: 'operatorProposals',
   activeOperatorProposalId: 'activeOperatorProposalId',
+  editing: 'editing',
 } as const;
 
 interface OutboundMessage {
   phone: string;
   text: string;
+}
+
+/** F49: um item do menu "O que você quer corrigir?". */
+interface EditItem {
+  key: string;
+  label: string;
+  /** Passos que fazem parte do item; ao sair deles, o bot volta ao resumo. */
+  steps: readonly BotStep[];
 }
 
 interface FlowContext {
@@ -418,7 +430,171 @@ export class BotFlowService {
       return;
     }
 
+    const editing: string | undefined = context.session.getTempDataKey<string>(TEMP.editing);
+    const sentBefore: number = context.outbox.length;
     await this.dispatch(context);
+    this.finishEditIfDone(context, editing, sentBefore);
+  }
+
+  /**
+   * F49: corrigindo um item do resumo, quando a resposta sai dos passos do
+   * item (o bot ia para a próxima pergunta do fluxo), descarta essa pergunta e
+   * volta ao resumo. Avisos dados antes dela (ex.: o de 90% no Refinanciamento)
+   * ficam.
+   */
+  private finishEditIfDone(
+    context: FlowContext,
+    editing: string | undefined,
+    sentBefore: number,
+  ): void {
+    const { session, outbox } = context;
+    if (!editing || session.getTempDataKey<string>(TEMP.editing) !== editing) return;
+    const step: BotStep = session.currentStep;
+    if (step === 'CONFIRMATION' || step === 'IDLE') return;
+    const item: EditItem | undefined = this.editItems(session).find((i) => i.key === editing);
+    if (item?.steps.includes(step)) return;
+    if (outbox.length > sentBefore) outbox.pop();
+    this.askConfirmation(context);
+  }
+
+  /**
+   * F49: o que dá para corrigir no resumo, na ordem das perguntas. O último
+   * item ("Refazer tudo") é tratado à parte.
+   */
+  private editItems(session: BotSession): EditItem[] {
+    const corporate: boolean = this.isCorporateIndication(session);
+    const product: ProductType | undefined = session.getTempDataKey<ProductType>(TEMP.productType);
+    const items: EditItem[] = corporate
+      ? [
+          {
+            key: 'company',
+            label: 'Empresa (CNPJ)',
+            steps: ['AWAITING_CLIENT_CNPJ', 'AWAITING_COMPANY_CONFIRMATION'],
+          },
+          { key: 'name', label: 'Nome do sócio', steps: ['AWAITING_RESPONSIBLE_NAME'] },
+          { key: 'cpf', label: 'CPF do sócio', steps: ['AWAITING_RESPONSIBLE_CPF'] },
+          { key: 'birth', label: 'Nascimento do sócio', steps: ['AWAITING_BIRTH_DATE'] },
+          { key: 'phone', label: 'WhatsApp do sócio', steps: ['AWAITING_RESPONSIBLE_PHONE'] },
+          { key: 'email', label: 'E-mail do sócio', steps: ['AWAITING_RESPONSIBLE_EMAIL'] },
+        ]
+      : [
+          { key: 'name', label: 'Nome do cliente', steps: ['AWAITING_NAME'] },
+          { key: 'cpf', label: 'CPF', steps: ['AWAITING_RESPONSIBLE_CPF'] },
+          { key: 'birth', label: 'Data de nascimento', steps: ['AWAITING_BIRTH_DATE'] },
+          { key: 'phone', label: 'WhatsApp', steps: ['AWAITING_RESPONSIBLE_PHONE'] },
+          { key: 'email', label: 'E-mail', steps: ['AWAITING_RESPONSIBLE_EMAIL'] },
+        ];
+    if (product === 'SAUDE') {
+      items.push({ key: 'plan', label: 'Plano e pessoas', steps: ['AWAITING_QUESTIONNAIRE'] });
+      return items;
+    }
+    if (product === 'REFINANCIAMENTO') {
+      items.push(
+        {
+          key: 'asset',
+          label: 'Veículo',
+          steps: [
+            'AWAITING_ASSET_TYPE',
+            'AWAITING_VEHICLE_PAID',
+            'AWAITING_VEHICLE_OWNER',
+            'AWAITING_LICENSE_PLATE',
+            'AWAITING_VEHICLE_MODEL',
+            'AWAITING_VEHICLE_YEAR',
+          ],
+        },
+        {
+          key: 'values',
+          label: 'Valor estimado e valor pedido',
+          steps: ['AWAITING_VEHICLE_VALUE', 'AWAITING_AMOUNT'],
+        },
+      );
+    } else {
+      items.push(
+        {
+          key: 'asset',
+          label: 'Tipo do bem e placa',
+          steps: ['AWAITING_ASSET_TYPE', 'AWAITING_LICENSE_PLATE'],
+        },
+        {
+          key: 'values',
+          label: 'Valor do bem e entrada',
+          steps: ['AWAITING_AMOUNT', 'AWAITING_DOWN_PAYMENT'],
+        },
+      );
+    }
+    items.push({
+      key: 'account',
+      label: 'Conta corrente',
+      steps: ['AWAITING_BANK_CODE', 'AWAITING_AGENCY', 'AWAITING_ACCOUNT'],
+    });
+    return items;
+  }
+
+  /** F49: começa a correção de um item: a primeira pergunta dele. */
+  private startEdit(context: FlowContext, item: EditItem): void {
+    const { session, phone, outbox } = context;
+    const corporate: boolean = this.isCorporateIndication(session);
+    session.setTempData(TEMP.editing, item.key);
+    if (item.key === 'plan') {
+      this.startQuestionnaire(context);
+      return;
+    }
+    const refinancing: boolean =
+      session.getTempDataKey<ProductType>(TEMP.productType) === 'REFINANCIAMENTO';
+    const first: Record<string, [BotStep, string]> = {
+      company: ['AWAITING_CLIENT_CNPJ', CLIENT_CNPJ_PROMPT],
+      name: corporate
+        ? ['AWAITING_RESPONSIBLE_NAME', RESPONSIBLE_NAME_PROMPT]
+        : ['AWAITING_NAME', CLIENT_NAME_EDIT_PROMPT],
+      cpf: ['AWAITING_RESPONSIBLE_CPF', cpf_prompt(corporate)],
+      birth: ['AWAITING_BIRTH_DATE', birth_date_prompt(corporate)],
+      phone: ['AWAITING_RESPONSIBLE_PHONE', responsible_phone_prompt(corporate)],
+      email: ['AWAITING_RESPONSIBLE_EMAIL', responsible_email_prompt(corporate)],
+      asset: ['AWAITING_ASSET_TYPE', ASSET_TYPE_PROMPT],
+      values: refinancing
+        ? ['AWAITING_VEHICLE_VALUE', VEHICLE_VALUE_PROMPT]
+        : ['AWAITING_AMOUNT', AMOUNT_PROMPT],
+      account: ['AWAITING_BANK_CODE', bank_code_prompt(corporate)],
+    };
+    const [step, prompt] = first[item.key];
+    session.setCurrentStep(step);
+    this.reply(outbox, phone, prompt);
+  }
+
+  /** F49: escolha no menu "O que você quer corrigir?". */
+  private async handleCorrectionField(context: FlowContext): Promise<void> {
+    const { session, phone, text, outbox } = context;
+    const items: EditItem[] = this.editItems(session);
+    const count: number = items.length + 1;
+    const answer: string = operatorChoice(text);
+    const index: number = /^\d+$/.test(answer) ? Number(answer) : 0;
+    if (index < 1 || index > count) {
+      this.reply(outbox, phone, correction_menu_invalid_message(count));
+      return;
+    }
+    if (index === count) {
+      this.restartClientData(context);
+      return;
+    }
+    this.startEdit(context, items[index - 1]);
+  }
+
+  /** "Refazer tudo": fica o produto escolhido e o termo assinado; os dados do cliente são refeitos. */
+  private restartClientData(context: FlowContext): void {
+    const { session, phone, outbox } = context;
+    const productType: ProductType | undefined = session.getTempDataKey<ProductType>(
+      TEMP.productType,
+    );
+    const productOptions: ProductType[] | undefined = session.getTempDataKey<ProductType[]>(
+      TEMP.productOptions,
+    );
+    const partnerTermId: string | undefined = session.getTempDataKey<string>(TEMP.partnerTermId);
+    session.clearTempData();
+    if (productType) session.setTempData(TEMP.productType, productType);
+    if (productOptions) session.setTempData(TEMP.productOptions, productOptions);
+    if (partnerTermId) session.setTempData(TEMP.partnerTermId, partnerTermId);
+    session.setCurrentStep('AWAITING_PERSON_TYPE');
+    this.reply(outbox, phone, CORRECTION_PROMPT);
   }
 
   /**
@@ -539,6 +715,8 @@ export class BotFlowService {
         return this.handleAccount(context);
       case 'CONFIRMATION':
         return this.handleConfirmation(context);
+      case 'AWAITING_CORRECTION_FIELD':
+        return this.handleCorrectionField(context);
       case 'OPERATOR_SELECT':
         return this.handleOperatorSelect(context);
       case 'OPERATOR_DECISION':
@@ -1027,6 +1205,11 @@ export class BotFlowService {
     }
 
     session.setTempData('responsibleEmail', email.value);
+    // F49: corrigindo o e-mail, volta ao resumo sem refazer as perguntas do plano.
+    if (session.getTempDataKey<string>(TEMP.editing)) {
+      this.askConfirmation(context);
+      return;
+    }
     // F24: o Seguro Saúde não tem bem, valor nem conta: segue para as perguntas do produto.
     if (session.getTempDataKey<ProductType>(TEMP.productType) === 'SAUDE') {
       this.startQuestionnaire(context);
@@ -1347,6 +1530,7 @@ export class BotFlowService {
   /** F43: resumo e confirmação antes de criar a proposta e mandar o link ao cliente. */
   private askConfirmation(context: FlowContext): void {
     const { session, phone, outbox } = context;
+    session.clearTempDataKey(TEMP.editing);
     session.setCurrentStep('CONFIRMATION');
     this.reply(outbox, phone, confirmation_message(this.buildSummary(session)));
   }
@@ -1362,20 +1546,16 @@ export class BotFlowService {
     }
 
     if (answer === '2') {
-      // Fica o produto escolhido e o termo assinado; os dados do cliente são refeitos.
-      const productType: ProductType | undefined = session.getTempDataKey<ProductType>(
-        TEMP.productType,
+      // F49: escolhe o que corrigir; o último item refaz tudo.
+      session.setCurrentStep('AWAITING_CORRECTION_FIELD');
+      this.reply(
+        outbox,
+        phone,
+        correction_menu_message([
+          ...this.editItems(session).map((item) => item.label),
+          'Refazer tudo',
+        ]),
       );
-      const productOptions: ProductType[] | undefined = session.getTempDataKey<ProductType[]>(
-        TEMP.productOptions,
-      );
-      const partnerTermId: string | undefined = session.getTempDataKey<string>(TEMP.partnerTermId);
-      session.clearTempData();
-      if (productType) session.setTempData(TEMP.productType, productType);
-      if (productOptions) session.setTempData(TEMP.productOptions, productOptions);
-      if (partnerTermId) session.setTempData(TEMP.partnerTermId, partnerTermId);
-      session.setCurrentStep('AWAITING_PERSON_TYPE');
-      this.reply(outbox, phone, CORRECTION_PROMPT);
       return;
     }
 

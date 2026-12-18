@@ -538,7 +538,35 @@ suite('bot flow (Postgres)', () => {
       expect(summary).toContain('Nome Errado Silva');
       expect(summary).toContain('Entrada: sem entrada');
 
-      const correction: string[] = await say(phone, '2');
+      // F49: "2" mostra o que corrigir; o último item refaz tudo.
+      const menu: string = (await say(phone, '2'))[0] ?? '';
+      expect(menu).toContain('O que você quer corrigir?');
+      expect(menu).toContain('1 - Nome do cliente');
+      expect(menu).toContain('7 - Valor do bem e entrada');
+      expect(menu).toContain('9 - Refazer tudo');
+      expect((await say(phone, '12'))[0]).toContain('de 1 a 9');
+
+      // Só o e-mail: uma pergunta e volta ao resumo, com o resto igual.
+      expect((await say(phone, '5'))[0]).toBe('Digite o e-mail do cliente.');
+      expect((await say(phone, 'certo@'))[0]).toContain('E-mail inválido');
+      const afterEmail: string = (await say(phone, 'certo@example.com'))[0] ?? '';
+      expect(afterEmail).toContain('Confira os dados antes de enviar');
+      expect(afterEmail).toContain('E-mail: certo@example.com');
+      expect(afterEmail).toContain('Nome Errado Silva');
+      expect(await step(phone)).toBe('CONFIRMATION');
+
+      // Valores: valor do bem e entrada, depois resumo (sem perguntar a conta de novo).
+      await say(phone, '2');
+      expect((await say(phone, '7'))[0]).toBe('Digite o valor total do bem.');
+      await say(phone, '80000');
+      const afterValues: string = (await say(phone, '20000'))[0] ?? '';
+      expect(afterValues).toContain('Valor do bem: R$ 80.000,00');
+      expect(afterValues).toContain('Entrada: R$ 20.000,00');
+      expect(afterValues).toContain('Conta corrente: banco 341');
+
+      // Refazer tudo: volta ao tipo de cliente, com o mesmo produto e o mesmo termo.
+      await say(phone, '2');
+      const correction: string[] = await say(phone, '9');
       expect(correction[0]).toContain('vamos refazer os dados do cliente');
       expect(await step(phone)).toBe('AWAITING_PERSON_TYPE');
       expect((await say(phone, '1'))[0]).toContain('nome completo do cliente');
@@ -625,6 +653,41 @@ suite('bot flow (Postgres)', () => {
         name: 'TRANSPORTES TESTE LTDA',
         birth: '1975-10-10',
       });
+    });
+
+    it('F49: corrects only the company from the summary, keeping the partner data', async () => {
+      const phone: string = newPhone();
+      const first: string = cnpj(`5${unique()}0001`);
+      const second: string = cnpj(`6${unique()}0001`);
+      harness.documents.push(first, second);
+      harness.receita.set(first, { status: 'found', name: 'PRIMEIRA EMPRESA LTDA' });
+      harness.receita.set(second, { status: 'found', name: 'NOVA EMPRESA LTDA' });
+      await toCnpjStep(phone);
+      await say(phone, first);
+      await say(phone, '1');
+      await say(phone, 'João Sócio da Silva');
+      await say(phone, cpf(`5${unique().slice(-7)}5`));
+      await say(phone, '10/10/1975');
+      await say(phone, newPhone());
+      await say(phone, 'socio@example.com');
+      await say(phone, '1');
+      await say(phone, 'BRA2E19');
+      await say(phone, '200000');
+      await say(phone, '50000');
+      await say(phone, '237');
+      await say(phone, '0001-9');
+      expect((await say(phone, '98765-x'))[0]).toContain('Empresa: PRIMEIRA EMPRESA LTDA');
+
+      const menu: string = (await say(phone, '2'))[0] ?? '';
+      expect(menu).toContain('1 - Empresa (CNPJ)');
+      expect(menu).toContain('2 - Nome do sócio');
+      expect((await say(phone, '1'))[0]).toBe('Digite o CNPJ da empresa.');
+      expect((await say(phone, second))[0]).toContain('É a empresa NOVA EMPRESA LTDA?');
+      const summary: string = (await say(phone, '1'))[0] ?? '';
+      expect(summary).toContain('Empresa: NOVA EMPRESA LTDA');
+      expect(summary).toContain('Sócio ou administrador: João Sócio da Silva');
+      expect((await say(phone, '1'))[0]).toContain('Obrigado pela indicação');
+      expect((await savedCompany(second))?.name).toBe('NOVA EMPRESA LTDA');
     });
 
     it('asks the CNPJ again when the partner says it is not the company', async () => {
@@ -1061,6 +1124,14 @@ suite('bot flow (Postgres)', () => {
       expect(done[0]).toContain('Filho(a)');
       expect(done[0]).toContain('Confira os dados antes de enviar');
       expect(done.join('\n')).not.toContain('R$');
+
+      // F49: corrigir só o e-mail não refaz as perguntas do plano.
+      expect((await say(phone, '2'))[0]).toContain('6 - Plano e pessoas');
+      expect((await say(phone, '5'))[0]).toBe('Digite o e-mail do cliente.');
+      const edited: string = (await say(phone, 'nova@example.com'))[0] ?? '';
+      expect(edited).toContain('E-mail: nova@example.com');
+      expect(edited).toContain('Resumo do Seguro Saúde');
+      expect(edited).toContain('Filho(a)');
       expect((await say(phone, '1')).join('\n')).toContain('Obrigado pela indicação');
 
       const toClient: string[] = harness.sent

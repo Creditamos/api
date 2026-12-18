@@ -288,6 +288,18 @@ export function confirmation_message(summary: string): string {
   );
 }
 
+/** F49: "2 - Corrigir" no resumo: o que corrigir, conforme o produto e o tipo de cliente. */
+export function correction_menu_message(labels: readonly string[]): string {
+  const lines: string = labels.map((label, index) => `${index + 1} - ${label}`).join('\n');
+  return `O que você quer corrigir?\n${lines}`;
+}
+
+export function correction_menu_invalid_message(count: number): string {
+  return `Não entendi. Digite o número do que quer corrigir, de 1 a ${count}.`;
+}
+
+export const CLIENT_NAME_EDIT_PROMPT: string = 'Digite o nome completo do cliente.';
+
 export const CONFIRMATION_INVALID_MESSAGE: string =
   'Não entendi. Digite 1 para confirmar e enviar, 2 para corrigir ou 0 para cancelar.';
 

@@ -422,7 +422,10 @@ suite('bot flow (Postgres)', () => {
       const clientCpf: string = cpf(`6${unique().slice(-7)}4`);
       harness.documents.push(clientCpf);
 
-      await startIndication(phone);
+      // D20: o "0" é explicado uma vez, no começo da indicação.
+      expect((await startIndication(phone)).join('\n')).toContain(
+        'Se quiser cancelar a indicação, é só digitar 0 a qualquer momento.',
+      );
       await say(phone, '1'); // CDC
       await say(phone, '1'); // Pessoa Física
       // F43: nome inválido diz o erro.
@@ -449,7 +452,12 @@ suite('bot flow (Postgres)', () => {
       expect((await say(phone, 'Barco'))[0]).toContain('tipo do bem, de 1 a 5');
       await say(phone, '1'); // caminhão
       await say(phone, 'BRA2E19');
+      expect((await say(phone, '0,00'))[0]).toContain('maior que zero');
       await say(phone, '150000');
+      // D20: entrada igual ao valor do bem não deixa nada para financiar.
+      expect((await say(phone, '150000'))[0]).toContain(
+        'A entrada precisa ser menor que o valor do bem',
+      );
       expect((await say(phone, '30000'))[0]).toContain('banco da conta corrente do cliente');
       expect((await say(phone, 'Itaú'))[0]).toContain('Código do banco inválido');
       expect((await say(phone, '341'))[0]).toContain('agência');
@@ -520,10 +528,13 @@ suite('bot flow (Postgres)', () => {
       await say(phone, '2'); // carro
       await say(phone, 'BRA2E19');
       await say(phone, '50000');
-      await say(phone, '10000');
+      // D20: sem entrada.
+      expect((await say(phone, 'SEM ENTRADA'))[0]).toContain('banco da conta corrente');
       await say(phone, '341');
       await say(phone, '1234');
-      expect((await say(phone, '12345-6'))[0]).toContain('Nome Errado Silva');
+      const summary: string = (await say(phone, '12345-6'))[0] ?? '';
+      expect(summary).toContain('Nome Errado Silva');
+      expect(summary).toContain('Entrada: sem entrada');
 
       const correction: string[] = await say(phone, '2');
       expect(correction[0]).toContain('vamos refazer os dados do cliente');
@@ -916,7 +927,9 @@ suite('bot flow (Postgres)', () => {
       await toVehicle(phone, clientCpf);
 
       expect((await say(phone, '1'))[0]).toContain('está quitado');
-      expect((await say(phone, 'talvez'))[0]).toContain('está quitado');
+      expect((await say(phone, 'talvez'))[0]).toContain(
+        'Não entendi. Digite 1 se o veículo estiver quitado',
+      );
       expect((await say(phone, '1'))[0]).toContain('no nome de quem');
       expect((await say(phone, '2'))[0]).toContain('placa'); // parente de 1º grau segue
       expect((await say(phone, '0'))[0]).toContain('precisa ter placa');
@@ -1076,6 +1089,8 @@ suite('bot flow (Postgres)', () => {
     expect(everySent.length).toBeGreaterThan(100);
     for (const text of everySent) {
       expect(text).not.toContain('```');
+      // D20: o "0" só aparece no aviso do começo da indicação.
+      expect(text).not.toContain('"0"');
       expect(text).not.toMatch(/\*[^\s*][^*]*\*/);
     }
   });

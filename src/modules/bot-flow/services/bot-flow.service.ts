@@ -62,12 +62,14 @@ import {
   ACCOUNT_PROMPT,
   AGENCY_PROMPT,
   AMOUNT_PROMPT,
+  AMOUNT_ZERO_MESSAGE,
   ASSET_TYPE_PROMPT,
   aceite_message,
   BIRTH_DATE_INVALID_MESSAGE,
   BIRTH_DATE_UNDERAGE_MESSAGE,
   bank_code_prompt,
   birth_date_prompt,
+  CANCEL_TIP_MESSAGE,
   CLIENT_CNPJ_PROMPT,
   CNPJ_LOOKUP_UNAVAILABLE_MESSAGE,
   CNPJ_NOT_FOUND_MESSAGE,
@@ -78,8 +80,8 @@ import {
   company_confirmation_message,
   confirmation_message,
   cpf_prompt,
-  DOWN_PAYMENT_INVALID_MESSAGE,
   DOWN_PAYMENT_PROMPT,
+  down_payment_too_high_message,
   health_aceite_message,
   INDICATION_CANCELLED_MESSAGE,
   INVALID_ACCOUNT_MESSAGE,
@@ -144,6 +146,8 @@ import {
   responsible_email_prompt,
   responsible_phone_prompt,
   VEHICLE_MODEL_PROMPT,
+  VEHICLE_OWNER_INVALID_MESSAGE,
+  VEHICLE_PAID_INVALID_MESSAGE,
   VEHICLE_PAID_PROMPT,
   VEHICLE_VALUE_PROMPT,
   VEHICLE_YEAR_PROMPT,
@@ -365,7 +369,7 @@ export class BotFlowService {
       this.reply(
         outbox,
         canonicalPhone,
-        'Ocorreu um erro ao processar sua mensagem. Tente novamente ou digite 0 para recomeçar.',
+        'Ocorreu um erro ao processar sua mensagem. Tente de novo em instantes.',
       );
       await this.logOutsideTransaction(canonicalPhone, cleanText, startedAt, outbox);
     }
@@ -774,7 +778,7 @@ export class BotFlowService {
       this.reply(
         outbox,
         phone,
-        `${product_chosen_message(lines[0].label)}\n\n${PERSON_TYPE_PROMPT}`,
+        `${CANCEL_TIP_MESSAGE}\n\n${product_chosen_message(lines[0].label)}\n\n${PERSON_TYPE_PROMPT}`,
       );
       return;
     }
@@ -784,7 +788,12 @@ export class BotFlowService {
       lines.map((line) => line.type),
     );
     session.setCurrentStep('AWAITING_PRODUCT');
-    this.reply(outbox, phone, product_menu_message(lines.map((line) => line.label)));
+    // D20: o "0" é explicado uma vez, aqui, no começo da indicação.
+    this.reply(
+      outbox,
+      phone,
+      `${CANCEL_TIP_MESSAGE}\n\n${product_menu_message(lines.map((line) => line.label))}`,
+    );
   }
 
   private async partnerProductLines(
@@ -1093,7 +1102,7 @@ export class BotFlowService {
       return;
     }
     if (answer !== '1') {
-      this.reply(outbox, phone, VEHICLE_PAID_PROMPT);
+      this.reply(outbox, phone, VEHICLE_PAID_INVALID_MESSAGE);
       return;
     }
     session.setTempData(TEMP.vehiclePaidOff, true);
@@ -1115,13 +1124,7 @@ export class BotFlowService {
       return;
     }
     if (answer !== '1' && answer !== '2') {
-      this.reply(
-        outbox,
-        phone,
-        vehicle_owner_prompt(
-          session.getTempDataKey<ClientPersonType>(TEMP.personType) === 'CORPORATE',
-        ),
-      );
+      this.reply(outbox, phone, VEHICLE_OWNER_INVALID_MESSAGE);
       return;
     }
     session.setTempData(TEMP.vehicleOwner, answer === '1' ? 'CLIENT' : 'RELATIVE');
@@ -1252,6 +1255,11 @@ export class BotFlowService {
       return;
     }
 
+    if (Number(amount.toString()) <= 0) {
+      this.reply(outbox, phone, AMOUNT_ZERO_MESSAGE);
+      return;
+    }
+
     session.setTempData('amount', amount.toString());
 
     session.setCurrentStep('AWAITING_DOWN_PAYMENT');
@@ -1269,15 +1277,18 @@ export class BotFlowService {
     }
 
     const amount: Money = Money.create(amountRaw);
-    const downPayment: Money | null = parseMoneyInput(text);
+    // D20: "SEM ENTRADA" (ou "0", "não tem") é entrada zero.
+    const noDownPayment: boolean = /^(0|sem entrada|nao tem|não tem|nenhuma?)$/i.test(text.trim());
+    const downPayment: Money | null = noDownPayment ? Money.create('0') : parseMoneyInput(text);
 
     if (!downPayment) {
       this.reply(outbox, phone, INVALID_NUMBER_MESSAGE);
       return;
     }
 
-    if (downPayment.isGreaterThan(amount)) {
-      this.reply(outbox, phone, DOWN_PAYMENT_INVALID_MESSAGE);
+    // Entrada igual ao valor do bem não deixa nada para financiar.
+    if (Number(downPayment.toString()) >= Number(amount.toString())) {
+      this.reply(outbox, phone, down_payment_too_high_message(toBrl(amount.toString())));
       return;
     }
 
@@ -2120,7 +2131,7 @@ export class BotFlowService {
       const downPayment: string | undefined = get(TEMP.downPayment);
       lines.push(
         `Valor do bem: ${amount ? toBrl(amount) : '—'}`,
-        `Entrada: ${downPayment ? toBrl(downPayment) : '—'}`,
+        `Entrada: ${downPayment && Number(downPayment) > 0 ? toBrl(downPayment) : 'sem entrada'}`,
       );
     }
     const account: string | undefined = get(TEMP.account);

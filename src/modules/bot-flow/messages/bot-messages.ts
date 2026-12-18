@@ -6,6 +6,10 @@ export const PHONE_NOT_REGISTERED_MESSAGE: string =
   'Chame a gente pelo WhatsApp que está no seu cadastro de parceiro. Se ainda não é parceiro, ' +
   'fale com nosso time em creditamos.com.br.';
 
+/** D20: o "0" é explicado uma vez, no começo da indicação, e não nas mensagens de erro. */
+export const CANCEL_TIP_MESSAGE: string =
+  'Se quiser cancelar a indicação, é só digitar 0 a qualquer momento.';
+
 export const INDICATION_CANCELLED_MESSAGE: string =
   'Indicação cancelada. Quando quiser começar outra, é só mandar um oi.';
 
@@ -76,7 +80,7 @@ export function product_menu_message(labels: readonly string[]): string {
 }
 
 export function product_menu_invalid_message(count: number): string {
-  return `Não entendi. Digite o número do produto, de 1 a ${count}, ou "0" para cancelar.`;
+  return `Não entendi. Digite só o número do produto, de 1 a ${count}.`;
 }
 
 /** F23: com uma linha só, o bot já escolhe e avisa. */
@@ -161,7 +165,7 @@ export const INVALID_EMAIL_MESSAGE: string =
   'E-mail inválido. Digite o e-mail completo, ex.: nome@empresa.com.br.';
 
 export const INVALID_ASSET_TYPE_MESSAGE: string =
-  'Não entendi. Digite o número do tipo do bem, de 1 a 5, ou "0" para cancelar.';
+  'Não entendi. Digite só o número do tipo do bem, de 1 a 5.';
 
 export const ASSET_TYPE_PROMPT: string =
   'Qual o tipo do bem?\n' + '1 - Caminhão\n2 - Carro\n3 - Moto\n4 - Implemento\n5 - Outro';
@@ -221,14 +225,29 @@ export const REFI_OVER_90_NOTICE: string =
 
 export const LICENSE_PLATE_PROMPT: string =
   'Digite a placa do veículo (padrão Mercosul, ex.: BRA2E19).\n' +
-  'Se o bem não tiver placa, digite "0".';
+  'Se o bem não tiver placa, digite SEM PLACA.';
 
 export const LICENSE_PLATE_INVALID_MESSAGE: string =
-  'Placa inválida. Digite a placa no padrão Mercosul (ex.: BRA2E19), ou "0" se o bem não tiver placa.';
+  'Placa inválida. A placa tem 7 caracteres, como BRA2E19 ou ABC1234. Se o bem não tiver placa, digite SEM PLACA.';
 
 export const AMOUNT_PROMPT: string = 'Digite o valor total do bem.';
 
-export const DOWN_PAYMENT_PROMPT: string = 'Digite o valor da entrada.';
+export const DOWN_PAYMENT_PROMPT: string =
+  'Digite o valor da entrada. Se não tiver entrada, digite SEM ENTRADA.';
+
+export const AMOUNT_ZERO_MESSAGE: string =
+  'O valor do bem precisa ser maior que zero. Digite o valor, ex.: 250000,00';
+
+/** D20: a entrada tem de ser menor que o valor do bem (senão não há o que financiar). */
+export function down_payment_too_high_message(assetValue: string): string {
+  return `A entrada precisa ser menor que o valor do bem (${assetValue}). Digite a entrada de novo.`;
+}
+
+export const VEHICLE_PAID_INVALID_MESSAGE: string =
+  'Não entendi. Digite 1 se o veículo estiver quitado ou 2 se não estiver.';
+
+export const VEHICLE_OWNER_INVALID_MESSAGE: string =
+  'Não entendi. Digite 1, 2 ou 3, conforme o nome em que o veículo está.';
 
 /** F13: conta corrente do cliente (na PJ, a conta da empresa). */
 export function bank_code_prompt(corporate: boolean): string {
@@ -253,14 +272,11 @@ export const ACCOUNT_PROMPT: string =
 export const INVALID_ACCOUNT_MESSAGE: string =
   'Conta inválida. Digite o número da conta com o dígito (ex.: 12345-6).';
 
-export const DOWN_PAYMENT_INVALID_MESSAGE: string =
-  'O Valor Da Entrada Precisa Ser Menor Ou Igual Ao Valor Total Do Crédito. Tente novamente.';
-
 export const INVALID_NUMBER_MESSAGE: string =
   'Não consegui entender o valor. Digite apenas números. Ex.: 250000,00';
 
 export function person_type_invalid_message(): string {
-  return 'Não entendi. Digite 01 para Pessoa Física ou 02 para Pessoa Jurídica, ou "0" para recomeçar.';
+  return 'Não entendi. Digite 1 para Pessoa Física ou 2 para Pessoa Jurídica.';
 }
 
 /** F43: resumo da indicação antes de enviar o link ao cliente. */
@@ -339,7 +355,7 @@ export function client_already_registered_message(document: string, kind: 'cpf' 
 export function indication_already_registered_message(document: string): string {
   return (
     `O documento ${document} já possui um cadastro ativo na Creditamos. ` +
-    'Fale com nosso time para atualizar os dados ou digite "0" para recomeçar.'
+    'Fale com nosso time para atualizar os dados.'
   );
 }
 
@@ -380,15 +396,14 @@ export interface OperatorMenuOption {
 export function operator_authenticated_message(name: string): string {
   return (
     `Olá, ${name}! Seu acesso como operador regional está sendo usado para revisar ` +
-    'as propostas de crédito aguardando decisão.'
+    'as propostas de crédito aguardando decisão.\n\n' +
+    'Para voltar ao menu de propostas ou sair, é só digitar 0 a qualquer momento.'
   );
 }
 
 export function operator_menu_message(options: OperatorMenuOption[]): string {
   if (options.length === 0) {
-    return (
-      'No momento você não tem propostas aguardando a sua decisão. ' + 'Digite "0" para encerrar.'
-    );
+    return 'No momento você não tem propostas aguardando a sua decisão.';
   }
 
   const lines: string[] = options.map(
@@ -399,12 +414,12 @@ export function operator_menu_message(options: OperatorMenuOption[]): string {
   return (
     'Propostas aguardando decisão:\n' +
     lines.join('\n') +
-    '\n\nDigite o número da proposta que deseja revisar (ou "0" para encerrar).'
+    '\n\nDigite o número da proposta que deseja revisar.'
   );
 }
 
 export function operator_invalid_proposal_index_message(): string {
-  return 'Número inválido. Digite um dos números listados acima (ou "0" para encerrar).';
+  return 'Número inválido. Digite um dos números listados acima.';
 }
 
 export function operator_proposal_unavailable_message(): string {
@@ -417,8 +432,7 @@ export function operator_proposal_unavailable_message(): string {
 /** F17: motivo da recusa do banco (a lista curta da F17). */
 export const OPERATOR_REJECT_REASON_MESSAGE: string =
   'Qual o motivo da recusa?\n' +
-  '1 - Score\n2 - Renda\n3 - Documentação\n4 - Política do banco\n5 - Outro\n' +
-  'Ou digite "0" para voltar ao menu.';
+  '1 - Score\n2 - Renda\n3 - Documentação\n4 - Política do banco\n5 - Outro';
 
 /** F17: recusa registrada; a proposta segue para o próximo banco ou é recusada de vez. */
 export function operator_rejection_confirmed_message(reason: string, final: boolean): string {
@@ -480,7 +494,7 @@ export function operator_term_required_message(
   return (
     `Para ver os dados do cliente da proposta${label ? ` ${label}` : ''}, confirme antes o termo de confidencialidade:\n\n` +
     `${url}\n\n` +
-    'Assim que você confirmar, os dados chegam aqui. Digite outro número para abrir outra proposta (ou "0" para encerrar).'
+    'Assim que você confirmar, os dados chegam aqui. Digite outro número para abrir outra proposta.'
   );
 }
 
@@ -645,18 +659,17 @@ export function operator_stage_menu_message(
   options: OperatorStageOption[],
 ): string {
   const lines: string = options.map((option) => `${option.key} - ${option.label}`).join('\n');
-  return `${detail}\n\nRegistre a etapa:\n` + lines + '\n' + 'Ou digite "0" para voltar ao menu.';
+  return `${detail}\n\nRegistre a etapa:\n${lines}`;
 }
 
 export const OPERATOR_DOCUMENTS_MESSAGE: string =
-  'Quais documentos estão pendentes? Digite a lista em uma mensagem (ex.: comprovante de renda, CNH).\n' +
-  'Ou digite "0" para voltar ao menu.';
+  'Quais documentos estão pendentes? Digite a lista em uma mensagem (ex.: comprovante de renda, CNH).';
 
 export const OPERATOR_APPROVED_AMOUNT_MESSAGE: string =
-  'Qual o valor aprovado? Digite só o valor (ex.: 45.000,00).\nOu digite "0" para voltar ao menu.';
+  'Qual o valor aprovado? Digite só o valor (ex.: 45.000,00).';
 
 export const OPERATOR_INVALID_AMOUNT_MESSAGE: string =
-  'Valor inválido. Digite o valor aprovado, ex.: 45.000,00. Ou "0" para voltar ao menu.';
+  'Valor inválido. Digite o valor aprovado, ex.: 45.000,00.';
 
 export function operator_stage_confirmed_message(label: string, notified: boolean): string {
   return notified

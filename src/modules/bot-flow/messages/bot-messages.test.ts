@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'bun:test';
-import { aceite_message, operator_term_link_message } from './bot-messages';
+import {
+  aceite_message,
+  invalid_client_document_message,
+  operator_term_link_message,
+} from './bot-messages';
 
 describe('aceite_message (F25)', () => {
   it('names the client, the partner, the product and the value', () => {
@@ -61,5 +65,36 @@ describe('operator_term_link_message (F21)', () => {
         'https://creditamos.com.br/aceite-operador/abc',
     );
     expect(text).not.toContain('pré-aprovada');
+  });
+});
+
+describe('invalid_client_document_message (D20)', () => {
+  it('diz o que está errado no CNPJ e pede de novo, sem falar em recomeçar', () => {
+    // O CNPJ do teste de 17/12, com um dígito trocado (7 no lugar do 8).
+    expect(invalid_client_document_message('cnpj', '54779715000140')).toBe(
+      'Esse CNPJ não existe: algum número foi digitado errado. Confira e digite de novo.',
+    );
+    expect(invalid_client_document_message('cnpj', '5477981500014')).toBe(
+      'O CNPJ tem 14 números, e você digitou 13. Confira e digite de novo.',
+    );
+    expect(invalid_client_document_message('cnpj', '265.306.228-37')).toContain(
+      'Isso parece um CPF',
+    );
+    expect(invalid_client_document_message('cnpj', 'abc')).toContain('só tem números');
+    for (const text of ['54779715000140', '123', 'abc']) {
+      expect(invalid_client_document_message('cnpj', text)).not.toContain('"0"');
+    }
+  });
+
+  it('faz o mesmo com o CPF', () => {
+    expect(invalid_client_document_message('cpf', '123.456.789-00')).toContain(
+      'Esse CPF não existe',
+    );
+    expect(invalid_client_document_message('cpf', '54779815000140')).toContain(
+      'Isso parece um CNPJ',
+    );
+    expect(invalid_client_document_message('cpf', '1234')).toBe(
+      'O CPF tem 11 números, e você digitou 4. Confira e digite de novo.',
+    );
   });
 });

@@ -105,7 +105,7 @@ export function invalid_name_message(corporate: boolean): string {
 export const CLIENT_CNPJ_PROMPT: string = 'Digite o CNPJ da empresa.';
 
 export const CNPJ_NOT_FOUND_MESSAGE: string =
-  'Não encontramos esse CNPJ na Receita Federal. Confira e digite de novo, ou "0" para cancelar.';
+  'Não encontramos esse CNPJ na Receita Federal. Confira os números e digite de novo.';
 
 export const CNPJ_LOOKUP_UNAVAILABLE_MESSAGE: string =
   'Não consegui consultar a Receita Federal agora. Vamos seguir, e a razão social é confirmada ' +
@@ -336,7 +336,7 @@ export function client_already_registered_message(document: string, kind: 'cpf' 
   const label: string = kind === 'cpf' ? 'CPF' : 'CNPJ';
   return (
     `O ${label} ${document} já tem cadastro ativo na Creditamos, por isso não pode ser indicado de novo. ` +
-    `Digite outro ${label}, ou "0" para cancelar. Para atualizar o cadastro, fale com nosso time.`
+    `Digite outro ${label}. Para atualizar o cadastro, fale com nosso time.`
   );
 }
 
@@ -347,12 +347,29 @@ export function indication_already_registered_message(document: string): string 
   );
 }
 
-export function invalid_client_document_message(expected: 'cpf' | 'cnpj'): string {
-  const hint: string =
-    expected === 'cnpj'
-      ? 'Digite um CNPJ válido (somente números).'
-      : 'Digite um CPF válido (somente números).';
-  return `${hint} Digite "0" para recomeçar.`;
+/**
+ * CPF ou CNPJ que não vale, dizendo o que está errado (D20): letra, CPF no
+ * lugar do CNPJ (e o contrário), números a mais ou a menos, ou um dígito
+ * trocado. Pede de novo, sem falar em recomeçar.
+ */
+export function invalid_client_document_message(expected: 'cpf' | 'cnpj', text = ''): string {
+  const label: string = expected === 'cnpj' ? 'CNPJ' : 'CPF';
+  const size: number = expected === 'cnpj' ? 14 : 11;
+  const example: string = expected === 'cnpj' ? '12.345.678/0001-90' : '123.456.789-09';
+  const digits: string = text.replace(/\D/g, '');
+  if (/[a-zA-ZÀ-ÿ]/.test(text)) {
+    return `O ${label} só tem números. Digite os ${size} números, com ou sem pontos (ex.: ${example}).`;
+  }
+  if (expected === 'cnpj' && digits.length === 11) {
+    return `Isso parece um CPF. Aqui precisamos do CNPJ da empresa, com 14 números (ex.: ${example}).`;
+  }
+  if (expected === 'cpf' && digits.length === 14) {
+    return `Isso parece um CNPJ. Aqui precisamos do CPF, com 11 números (ex.: ${example}).`;
+  }
+  if (digits.length !== size) {
+    return `O ${label} tem ${size} números, e você digitou ${digits.length}. Confira e digite de novo.`;
+  }
+  return `Esse ${label} não existe: algum número foi digitado errado. Confira e digite de novo.`;
 }
 
 export interface OperatorMenuOption {

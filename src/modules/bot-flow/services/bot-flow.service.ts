@@ -868,12 +868,12 @@ export class BotFlowService {
     try {
       document = Document.create(text);
     } catch {
-      this.reply(outbox, phone, invalid_client_document_message('cnpj'));
+      this.reply(outbox, phone, invalid_client_document_message('cnpj', text));
       return;
     }
 
     if (!document.isCnpj()) {
-      this.reply(outbox, phone, invalid_client_document_message('cnpj'));
+      this.reply(outbox, phone, invalid_client_document_message('cnpj', text));
       return;
     }
 
@@ -946,12 +946,12 @@ export class BotFlowService {
     try {
       document = Document.create(text);
     } catch {
-      this.reply(outbox, phone, invalid_client_document_message('cpf'));
+      this.reply(outbox, phone, invalid_client_document_message('cpf', text));
       return;
     }
 
     if (!document.isCpf()) {
-      this.reply(outbox, phone, invalid_client_document_message('cpf'));
+      this.reply(outbox, phone, invalid_client_document_message('cpf', text));
       return;
     }
 

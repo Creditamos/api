@@ -148,8 +148,8 @@ export const BIRTH_DATE_UNDERAGE_MESSAGE: string =
 /** Telefone para onde vai o link de autorização: do cliente (PF) ou do sócio (PJ, F28). */
 export function responsible_phone_prompt(corporate: boolean): string {
   return corporate
-    ? 'Digite o telefone (WhatsApp) do sócio ou administrador, com DDD. É para onde vai o link de autorização.'
-    : 'Digite o telefone (WhatsApp) do cliente, com DDD. É para onde vai o link de autorização.';
+    ? 'Digite o telefone (WhatsApp) do sócio ou administrador, com DDD.'
+    : 'Digite o telefone (WhatsApp) do cliente, com DDD.';
 }
 
 /** F42: telefone com letra, curto ou fixo. */

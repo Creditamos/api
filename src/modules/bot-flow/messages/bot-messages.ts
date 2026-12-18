@@ -72,7 +72,7 @@ export const PARTNER_TERM_MISSING_MESSAGE: string =
 /** F23: menu com as linhas de produto habilitadas para o parceiro. */
 export function product_menu_message(labels: readonly string[]): string {
   const lines: string = labels.map((label, index) => `${index + 1} - ${label}`).join('\n');
-  return `Qual será o produto?\n\`\`\`\n${lines}\n\`\`\`\n`;
+  return `Qual será o produto?\n${lines}`;
 }
 
 export function product_menu_invalid_message(count: number): string {
@@ -91,7 +91,7 @@ export const NO_PRODUCT_LINES_MESSAGE: string =
 export const PERSON_TYPE_PROMPT: string =
   'Ah, ótimo!\n\n' +
   'Agora me diga o tipo do cliente que vamos atender:\n' +
-  '```\n1 - Pessoa Física\n2 - Pessoa Jurídica\n```\n';
+  '1 - Pessoa Física\n2 - Pessoa Jurídica';
 
 export const NAME_PROMPT: string = 'Perfeito. Agora digite o nome completo do cliente.';
 
@@ -113,7 +113,7 @@ export const CNPJ_LOOKUP_UNAVAILABLE_MESSAGE: string =
 
 /** F28: a razão social vem da Receita e o parceiro confirma. */
 export function company_confirmation_message(name: string): string {
-  return `É a empresa *${name}*?\n\`\`\`\n1 - Sim\n2 - Não\n\`\`\`\n`;
+  return `É a empresa ${name}?\n1 - Sim\n2 - Não`;
 }
 
 export const COMPANY_CONFIRMATION_INVALID_MESSAGE: string =
@@ -164,14 +164,12 @@ export const INVALID_ASSET_TYPE_MESSAGE: string =
   'Não entendi. Digite o número do tipo do bem, de 1 a 5, ou "0" para cancelar.';
 
 export const ASSET_TYPE_PROMPT: string =
-  'Qual o tipo do bem?\n' +
-  '```\n1 - Caminhão\n2 - Carro\n3 - Moto\n4 - Implemento\n5 - Outro\n```';
+  'Qual o tipo do bem?\n' + '1 - Caminhão\n2 - Carro\n3 - Moto\n4 - Implemento\n5 - Outro';
 
 // ── F14 (D07): trilha do Refinanciamento, só para veículos quitados ──
 
 export const VEHICLE_PAID_PROMPT: string =
-  'O veículo está quitado, sem financiamento, alienação ou bloqueio?\n' +
-  '```\n1 - Sim\n2 - Não\n```';
+  'O veículo está quitado, sem financiamento, alienação ou bloqueio?\n' + '1 - Sim\n2 - Não';
 
 export const REFI_NOT_PAID_MESSAGE: string =
   'O Refinanciamento é só para veículos quitados e sem restrições.';
@@ -179,11 +177,9 @@ export const REFI_NOT_PAID_MESSAGE: string =
 export function vehicle_owner_prompt(corporate: boolean): string {
   return (
     'O veículo está no nome de quem?\n' +
-    '```\n' +
     `1 - ${corporate ? 'Da empresa' : 'Do cliente'}\n` +
     '2 - De um parente de 1º grau (pai, mãe, filho, cônjuge)\n' +
-    '3 - De outra pessoa ou empresa\n' +
-    '```'
+    '3 - De outra pessoa ou empresa'
   );
 }
 
@@ -271,7 +267,7 @@ export function person_type_invalid_message(): string {
 export function confirmation_message(summary: string): string {
   return (
     `Confira os dados antes de enviar a indicação:\n\n${summary}\n\n` +
-    '```\n1 - Confirmar e enviar\n2 - Corrigir\n0 - Cancelar\n```'
+    '1 - Confirmar e enviar\n2 - Corrigir\n0 - Cancelar'
   );
 }
 
@@ -282,7 +278,7 @@ export const CONFIRMATION_INVALID_MESSAGE: string =
 export const CORRECTION_PROMPT: string =
   'Tudo bem, vamos refazer os dados do cliente.\n\n' +
   'Qual o tipo do cliente?\n' +
-  '```\n1 - Pessoa Física\n2 - Pessoa Jurídica\n```\n';
+  '1 - Pessoa Física\n2 - Pessoa Jurídica';
 
 export function proposal_created_message(_clientName: string, _value: string): string {
   return 'Obrigado pela indicação, em breve retornaremos.';
@@ -401,9 +397,9 @@ export function operator_menu_message(options: OperatorMenuOption[]): string {
   );
 
   return (
-    'Propostas aguardando decisão:\n```\n' +
+    'Propostas aguardando decisão:\n' +
     lines.join('\n') +
-    '\n```\n\nDigite o número da proposta que deseja revisar (ou "0" para encerrar).'
+    '\n\nDigite o número da proposta que deseja revisar (ou "0" para encerrar).'
   );
 }
 
@@ -421,7 +417,7 @@ export function operator_proposal_unavailable_message(): string {
 /** F17: motivo da recusa do banco (a lista curta da F17). */
 export const OPERATOR_REJECT_REASON_MESSAGE: string =
   'Qual o motivo da recusa?\n' +
-  '```\n1 - Score\n2 - Renda\n3 - Documentação\n4 - Política do banco\n5 - Outro\n```\n' +
+  '1 - Score\n2 - Renda\n3 - Documentação\n4 - Política do banco\n5 - Outro\n' +
   'Ou digite "0" para voltar ao menu.';
 
 /** F17: recusa registrada; a proposta segue para o próximo banco ou é recusada de vez. */
@@ -649,13 +645,7 @@ export function operator_stage_menu_message(
   options: OperatorStageOption[],
 ): string {
   const lines: string = options.map((option) => `${option.key} - ${option.label}`).join('\n');
-  return (
-    `${detail}\n\nRegistre a etapa:\n` +
-    '```\n' +
-    lines +
-    '\n```\n' +
-    'Ou digite "0" para voltar ao menu.'
-  );
+  return `${detail}\n\nRegistre a etapa:\n` + lines + '\n' + 'Ou digite "0" para voltar ao menu.';
 }
 
 export const OPERATOR_DOCUMENTS_MESSAGE: string =

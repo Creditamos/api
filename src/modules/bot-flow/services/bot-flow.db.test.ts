@@ -85,6 +85,8 @@ export interface Harness {
 }
 
 export const harness = {} as Harness;
+/** F46: tudo o que o bot mandou no arquivo inteiro (harness.sent é zerado em cada teste). */
+const everySent: string[] = [];
 
 suite('bot flow (Postgres)', () => {
   beforeAll(async () => {
@@ -100,6 +102,7 @@ suite('bot flow (Postgres)', () => {
     const whatsapp = {
       sendMessage: async (phone: string, text: string) => {
         harness.sent.push({ phone, text });
+        everySent.push(text);
       },
     } as unknown as WhatsappProvider;
     harness.receita = new Map();
@@ -594,7 +597,7 @@ suite('bot flow (Postgres)', () => {
       await toCnpjStep(phone);
 
       const confirm: string[] = await say(phone, document);
-      expect(confirm[0]).toContain('É a empresa *TRANSPORTES TESTE LTDA*?');
+      expect(confirm[0]).toContain('É a empresa TRANSPORTES TESTE LTDA?');
       expect(confirm[0]).not.toContain('Razão Social');
 
       expect((await say(phone, 'talvez'))[0]).toContain('Digite 1 se for essa empresa');
@@ -1065,5 +1068,15 @@ suite('bot flow (Postgres)', () => {
         profession: 'Advogado',
       });
     });
+  });
+
+  // F46: o WhatsApp mostra bloco de código em letra de máquina de escrever.
+  // Roda por último e confere tudo o que o bot mandou nos testes acima.
+  it('F46: no message uses a code block or bold, only the normal WhatsApp font', () => {
+    expect(everySent.length).toBeGreaterThan(100);
+    for (const text of everySent) {
+      expect(text).not.toContain('```');
+      expect(text).not.toMatch(/\*[^\s*][^*]*\*/);
+    }
   });
 });

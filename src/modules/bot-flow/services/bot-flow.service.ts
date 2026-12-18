@@ -2100,7 +2100,7 @@ export class BotFlowService {
       const health: string = answers
         ? `\n\n${healthQuoteSummary(buildHealthQuote(answers, ctx), ctx.now)}`
         : '';
-      return `\`\`\`\n${lines.join('\n')}\n\`\`\`${health}`;
+      return `${lines.join('\n')}${health}`;
     }
 
     const assetType: string | undefined = get(TEMP.assetType);
@@ -2129,7 +2129,7 @@ export class BotFlowService {
         `conta ${account ? `${account}-${get(TEMP.accountDigit) ?? ''}` : '—'}`,
     );
 
-    return `\`\`\`\n${lines.join('\n')}\n\`\`\``;
+    return lines.join('\n');
   }
 
   /** F17: linha de produto (subclasse) da escolha do parceiro no bot. */

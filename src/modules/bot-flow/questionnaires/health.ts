@@ -78,7 +78,7 @@ const SKIP_WORDS: ReadonlySet<string> = new Set([
 ]);
 
 const menu = (title: string, options: string[]): string =>
-  `${title}\n\`\`\`\n${options.map((option, index) => `${index + 1} - ${option}`).join('\n')}\n\`\`\``;
+  `${title}\n${options.map((option, index) => `${index + 1} - ${option}`).join('\n')}`;
 
 function pick<T>(text: string, values: T[], prompt: string): ParseResult {
   const index: number = Number(text.trim());
@@ -373,5 +373,5 @@ export function healthQuoteSummary(quote: HealthQuote, now: Date = new Date()): 
     `Preferência: ${quote.hospital ?? 'nenhuma'}`,
     ...(quote.profession ? [`Profissão: ${quote.profession}`] : []),
   ];
-  return `Resumo do Seguro Saúde:\n\`\`\`\n${lines.join('\n')}\n\`\`\``;
+  return `Resumo do Seguro Saúde:\n${lines.join('\n')}`;
 }

@@ -1,6 +1,9 @@
 import { Entity, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
 import { randomUUIDv7 } from 'bun';
 
+/** F52: chave da sessão com os arquivos do documento do veículo ainda não enviados. */
+export const VEHICLE_DOCUMENTS_KEY: string = 'vehicleDocuments';
+
 export type BotStep =
   | 'IDLE'
   | 'AWAITING_LINK'
@@ -19,6 +22,8 @@ export type BotStep =
   | 'AWAITING_RESPONSIBLE_EMAIL'
   | 'AWAITING_ASSET_TYPE'
   | 'AWAITING_VEHICLE_PAID'
+  /** F52: foto ou PDF do documento do veículo (Refinanciamento). */
+  | 'AWAITING_VEHICLE_DOCUMENT'
   | 'AWAITING_VEHICLE_OWNER'
   | 'AWAITING_LICENSE_PLATE'
   | 'AWAITING_VEHICLE_MODEL'

@@ -18,6 +18,15 @@ export const ASSET_TYPE_LABELS: Record<AssetType, string> = {
   '05': 'Outro',
 };
 
+/** F52: arquivo do documento do veículo enviado pelo parceiro no WhatsApp. */
+export interface VehicleDocument {
+  key: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  at: string;
+}
+
 interface CreditProposalProps {
   client: Client;
   product?: Product;
@@ -119,6 +128,10 @@ export class CreditProposal {
   /** Valor estimado do veículo (mercado ou FIPE); o valor pedido é `requestedAmount`. */
   @Property({ type: 'decimal', precision: 15, scale: 2, nullable: true })
   public vehicleValue?: string;
+
+  /** F52: fotos ou PDF do documento do veículo; arquivos privados em `proposals/<id>/`. */
+  @Property({ type: 'json', nullable: true })
+  public vehicleDocuments?: VehicleDocument[];
 
   /** F24 (D15): respostas do Seguro Saúde para a cotação (sem valor pedido). */
   @Property({ type: 'json', nullable: true })

@@ -106,6 +106,7 @@ suite('bank routing (Postgres)', () => {
       whatsapp,
       { lookup: async () => ({ status: 'unavailable' }) } as unknown as CnpjLookupService,
       new BankRoutingService(new OperatorRoutingService()),
+      storage,
     );
 
   /** PNG de 1×1, como a página manda a assinatura desenhada. */

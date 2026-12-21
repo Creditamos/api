@@ -216,7 +216,45 @@ export class StorageService {
     return this.saveLocal(pdf, key);
   }
 
-  /** Lê a cotação pelo `key` que {@link saveProposalDocument} devolveu. */
+  /**
+   * F52: documento do veículo (foto ou PDF, até 10 MB) mandado pelo WhatsApp, em
+   * `proposals/<id>/`. O tipo vem do conteúdo, não do que o remetente informou.
+   * Privado: guarde o `key` e leia com {@link readProposalDocument}.
+   */
+  public async saveVehicleDocument(buffer: Buffer, proposalId: string): Promise<StoredFile> {
+    const mimetype: string | null = buffer.subarray(0, 5).equals(PDF_MAGIC)
+      ? 'application/pdf'
+      : imageTypeFromBytes(buffer);
+    if (!mimetype) throw new BadRequestException('Envie uma foto ou um PDF.');
+    const file: UploadedKycFile = { buffer, mimetype, size: buffer.length, originalname: '' };
+    this.assertValidFile(file);
+    const key: string = posix.join(
+      'proposals',
+      proposalId,
+      `documento-veiculo-${randomUUIDv7()}.${EXT_BY_MIME[mimetype]}`,
+    );
+    return this.config.driver === 's3' ? this.saveToS3(file, key) : this.saveLocal(file, key);
+  }
+
+  /** F52: apaga um arquivo de `proposals/` de uma indicação que não foi enviada. Nunca lança. */
+  public async deleteProposalFile(key: string): Promise<void> {
+    const prefix: string =
+      this.config.driver === 's3' && this.config.s3Prefix ? `${this.config.s3Prefix}/` : '';
+    if (!key.startsWith(`${prefix}proposals/`) || key.split('/').includes('..')) return;
+    try {
+      if (this.config.driver === 's3') {
+        await new S3Client({ bucket: this.config.s3Bucket, region: this.config.s3Region }).delete(
+          key,
+        );
+        return;
+      }
+      await unlink(resolve(this.config.localDir, key));
+    } catch (error) {
+      this.logger.warn(`Failed to delete ${key}: ${(error as Error).message}`);
+    }
+  }
+
+  /** Lê a cotação (ou o documento do veículo) pelo `key` que o envio devolveu. */
   public async readProposalDocument(key: string, proposalId: string): Promise<Uint8Array> {
     const prefix: string =
       this.config.driver === 's3' && this.config.s3Prefix ? `${this.config.s3Prefix}/` : '';

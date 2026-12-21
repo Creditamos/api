@@ -2,6 +2,7 @@ import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable, Logger } from '@nestjs/common';
 import type { Queue } from 'bullmq';
 import { RATE_LIMIT_MESSAGE } from '../../bot-flow/messages/bot-messages';
+import type { InboundMedia } from '../../whatsapp/adapters/evolution-payload.adapter';
 import { WhatsappProvider } from '../../whatsapp/providers/whatsapp.provider';
 import { MESSAGE_PROCESSING_QUEUE } from '../queue.constants';
 import { PhoneRateLimiterService } from './phone-rate-limiter.service';
@@ -10,6 +11,8 @@ export interface EnqueuedMessage {
   phone: string;
   message: string;
   externalId?: string;
+  /** F52: foto ou PDF; o bot decide se o passo aceita arquivo. */
+  media?: InboundMedia;
 }
 
 @Injectable()

@@ -1,7 +1,14 @@
 import { Entity, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
 import { randomUUIDv7 } from 'bun';
 
-export type ConsultationOutcome = 'GRANTED' | 'DENIED' | 'NOT_FOUND' | 'INVALID' | 'REST_LOOKUP';
+export type ConsultationOutcome =
+  | 'GRANTED'
+  | 'DENIED'
+  | 'NOT_FOUND'
+  | 'INVALID'
+  | 'REST_LOOKUP'
+  /** F54: o parceiro tentou indicar um CPF ou CNPJ já cadastrado. */
+  | 'DUPLICATE';
 
 interface ConsultationLogProps {
   phone?: string;

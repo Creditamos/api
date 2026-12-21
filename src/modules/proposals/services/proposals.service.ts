@@ -172,6 +172,21 @@ export class ProposalsService {
     return { name: proposal.quoteDocumentName ?? 'cotacao.pdf', bytes };
   }
 
+  /** F52: um arquivo do documento do veículo, ou null se não houver. */
+  public async vehicleDocument(
+    id: string,
+    index: number,
+  ): Promise<{ name: string; mimeType: string; bytes: Uint8Array } | null> {
+    const proposal: CreditProposal | null = await this.repo.findOne({ id });
+    const document = proposal?.vehicleDocuments?.[index];
+    if (!proposal || !document) return null;
+    return {
+      name: document.name,
+      mimeType: document.mimeType,
+      bytes: await this.storage.readProposalDocument(document.key, proposal.id),
+    };
+  }
+
   /**
    * Lista as propostas da mais nova para a mais antiga. `status` e `limit` são opcionais
    * (o Painel usa `limit=6` para "Propostas recentes" sem baixar a lista inteira).

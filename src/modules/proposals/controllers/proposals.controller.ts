@@ -175,6 +175,22 @@ export class ProposalsController {
     });
   }
 
+  /** F52: arquivo do documento do veículo (foto ou PDF), pela posição na lista. */
+  @Get(':id/vehicle-documents/:index')
+  @Scope('proposals:read')
+  public async vehicleDocument(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('index', ParseIntPipe) index: number,
+  ): Promise<StreamableFile> {
+    const document = await this.proposalsService.vehicleDocument(id, index);
+    if (!document) throw new HttpException('Document not found', HttpStatus.NOT_FOUND);
+    return new StreamableFile(document.bytes, {
+      type: document.mimeType,
+      length: document.bytes.byteLength,
+      disposition: `inline; filename="${encodeURIComponent(document.name)}"`,
+    });
+  }
+
   /** F09: conversa da indicação com o parceiro e os avisos de etapa. */
   @Get(':id/conversation')
   @Scope('proposals:read')

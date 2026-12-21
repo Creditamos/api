@@ -3,6 +3,7 @@ import { AdminAuth } from '../../../common/decorators/admin-auth.decorator';
 import { Scope } from '../../../common/decorators/scope.decorator';
 import { parseActiveFilter } from '../../../common/utils/active-filter.util';
 import {
+  type PartnerBotActivity,
   type PartnerIndication,
   type PartnerSummary,
   PartnersService,
@@ -31,5 +32,12 @@ export class PartnersController {
   @Scope('clients:read')
   public indications(@Param('id', ParseUUIDPipe) id: string): Promise<PartnerIndication[]> {
     return this.partners.indications(id);
+  }
+
+  /** F54: conversa do bot e tentativas do parceiro. Pede `proposals:read`, como a conversa da proposta. */
+  @Get(':id/bot-activity')
+  @Scope('proposals:read')
+  public botActivity(@Param('id', ParseUUIDPipe) id: string): Promise<PartnerBotActivity> {
+    return this.partners.botActivity(id);
   }
 }

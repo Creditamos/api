@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { EntityManager } from '@mikro-orm/postgresql';
 import { Injectable, Logger } from '@nestjs/common';
+import { randomUUIDv7 } from 'bun';
 import {
   acceptanceUrl,
   operatorAcceptanceUrl,
@@ -26,6 +27,7 @@ import {
   ASSET_TYPE_LABELS,
   type AssetType,
   CreditProposal,
+  type VehicleDocument,
 } from '../../proposals/entities/credit-proposal.entity';
 import { OperatorTermAcceptance } from '../../proposals/entities/operator-term-acceptance.entity';
 import {
@@ -40,6 +42,7 @@ import {
   acceptedOperatorTerm,
   acceptedProposalIds,
   issueOperatorTerm,
+  proposalValueLabel,
 } from '../../proposals/operator-terms/operator-terms';
 import {
   HEALTH_STAGE_LABELS,
@@ -47,13 +50,15 @@ import {
   operatorStagesFor,
   type StageInput,
 } from '../../proposals/stages/proposal-stages';
+import { StorageService } from '../../storage/storage.service';
+import type { InboundMedia } from '../../whatsapp/adapters/evolution-payload.adapter';
 import {
   ConsultationLog,
   type ConsultationOutcome,
 } from '../../whatsapp/entities/consultation-log.entity';
-import { WhatsappProvider } from '../../whatsapp/providers/whatsapp.provider';
+import { type DownloadedMedia, WhatsappProvider } from '../../whatsapp/providers/whatsapp.provider';
 import { BotMessage } from '../entities/bot-message.entity';
-import { BotSession, type BotStep } from '../entities/bot-session.entity';
+import { BotSession, type BotStep, VEHICLE_DOCUMENTS_KEY } from '../entities/bot-session.entity';
 import {
   PARTNER_TERM_TTL_MS,
   PartnerTermAcceptance,
@@ -105,6 +110,7 @@ import {
   NAME_PROMPT,
   NO_PRODUCT_LINES_MESSAGE,
   OPERATOR_APPROVED_AMOUNT_MESSAGE,
+  OPERATOR_DOCUMENT_FAILED_MESSAGE,
   OPERATOR_DOCUMENTS_MESSAGE,
   OPERATOR_INVALID_AMOUNT_MESSAGE,
   OPERATOR_REJECT_REASON_MESSAGE,
@@ -138,26 +144,24 @@ import {
   product_menu_message,
   proposal_code_label,
   proposal_created_message,
-  REFI_LICENSE_PLATE_PROMPT,
   REFI_NOT_PAID_MESSAGE,
   REFI_ONLY_PRODUCT_MESSAGE,
   REFI_OTHER_PRODUCT_MESSAGE,
-  REFI_OVER_90_NOTICE,
-  REFI_REQUESTED_PROMPT,
-  REFI_THIRD_PARTY_MESSAGE,
   RESPONSIBLE_NAME_PROMPT,
-  refi_requested_too_high_message,
   responsible_email_prompt,
   responsible_phone_prompt,
   SUPPORT_REQUESTED_MESSAGE,
   support_request_message,
+  VEHICLE_DOCUMENT_DOWNLOAD_FAILED_MESSAGE,
+  VEHICLE_DOCUMENT_INVALID_MESSAGE,
+  VEHICLE_DOCUMENT_MISSING_MESSAGE,
+  VEHICLE_DOCUMENT_PROMPT,
   VEHICLE_MODEL_PROMPT,
-  VEHICLE_OWNER_INVALID_MESSAGE,
   VEHICLE_PAID_INVALID_MESSAGE,
   VEHICLE_PAID_PROMPT,
-  VEHICLE_VALUE_PROMPT,
   VEHICLE_YEAR_PROMPT,
-  vehicle_owner_prompt,
+  vehicle_document_added_message,
+  vehicle_document_limit_message,
 } from '../messages/bot-messages';
 import {
   buildHealthQuote,
@@ -204,6 +208,20 @@ const PARCEIRO_CLASS_CODE: string = '2';
 const PARTNER_SUBCLASS_CODE: string = '1.11';
 /** F50: o parceiro cancela com X (antes era 0, que confundia com "sem placa" e "sem entrada"). */
 const CANCEL_COMMANDS: string[] = ['x', 'sair', 'cancelar', 'reiniciar', 'menu'];
+/** F52: frente, verso e alguma página a mais. */
+const MAX_VEHICLE_DOCUMENTS: number = 5;
+/** F52: passos que o Refinanciamento deixou de ter; uma conversa parada neles vai para o documento. */
+const REFI_REMOVED_STEPS: BotStep[] = [
+  'AWAITING_VEHICLE_OWNER',
+  'AWAITING_LICENSE_PLATE',
+  'AWAITING_VEHICLE_MODEL',
+  'AWAITING_VEHICLE_YEAR',
+  'AWAITING_VEHICLE_VALUE',
+  'AWAITING_AMOUNT',
+  'AWAITING_BANK_CODE',
+  'AWAITING_AGENCY',
+  'AWAITING_ACCOUNT',
+];
 /** No fluxo do operador, o 0 continua voltando ao menu de propostas. */
 const OPERATOR_BACK_COMMANDS: string[] = ['0', ...CANCEL_COMMANDS];
 const OPERATOR_STEPS: string[] = [
@@ -301,11 +319,16 @@ const TEMP = {
   editing: 'editing',
   /** F51: CPF ou CNPJ já cadastrado que o parceiro acabou de digitar ("cpf:…" ou "cnpj:…"). */
   duplicateDocument: 'duplicateDocument',
+  /** F52: arquivos do documento do veículo e o id da proposta que vai recebê-los. */
+  vehicleDocuments: VEHICLE_DOCUMENTS_KEY,
+  draftProposalId: 'draftProposalId',
 } as const;
 
 interface OutboundMessage {
   phone: string;
   text: string;
+  /** F52: envia o arquivo; `text` fica só no registro da conversa. */
+  file?: { document: VehicleDocument; proposalId: string };
 }
 
 /** F49: um item do menu "O que você quer corrigir?". */
@@ -316,11 +339,21 @@ interface EditItem {
   steps: readonly BotStep[];
 }
 
+function vehicleDocumentsOf(session: BotSession): VehicleDocument[] {
+  return session.getTempDataKey<VehicleDocument[]>(VEHICLE_DOCUMENTS_KEY) ?? [];
+}
+
+function filesLabel(count: number): string {
+  return count === 1 ? '1 arquivo' : `${count} arquivos`;
+}
+
 interface FlowContext {
   em: EntityManager;
   session: BotSession;
   phone: string;
   text: string;
+  /** F52: foto ou arquivo desta mensagem. */
+  media?: InboundMedia;
   outbox: OutboundMessage[];
 }
 
@@ -348,17 +381,25 @@ export class BotFlowService {
     private readonly whatsappProvider: WhatsappProvider,
     private readonly cnpjLookup: CnpjLookupService,
     private readonly banks: BankRoutingService,
+    private readonly storage: StorageService,
   ) {}
 
-  public async handleMessage(phone: string, text: string): Promise<void> {
+  public async handleMessage(phone: string, text: string, media?: InboundMedia): Promise<void> {
     const canonicalPhone: string = Phone.canonical(phone);
     const cleanText: string = text.trim();
     const outbox: OutboundMessage[] = [];
     const startedAt: Date = new Date();
 
-    if (cleanText.length === 0) {
+    if (cleanText.length === 0 && !media) {
       return;
     }
+    // F09/F52: o arquivo aparece na conversa guardada só como registro do envio.
+    const logText: string = [
+      media ? (media.kind === 'image' ? '[Foto enviada]' : '[Arquivo enviado]') : '',
+      cleanText,
+    ]
+      .filter(Boolean)
+      .join(' ');
 
     try {
       await this.em.transactional(
@@ -367,6 +408,10 @@ export class BotFlowService {
             .getConnection()
             .execute('SELECT pg_advisory_xact_lock(hashtext(?))', [canonicalPhone]);
 
+          // Foto ou arquivo sem legenda fora de hora continua ignorado, como antes da F52.
+          const accepted: boolean = !!media && (await this.expectsFile(em, canonicalPhone));
+          if (media && !accepted && cleanText.length === 0) return;
+
           const session: BotSession = await this.acquireSession(em, canonicalPhone);
           session.setExpiresAt(new Date(Date.now() + SESSION_TTL_MS));
 
@@ -374,14 +419,15 @@ export class BotFlowService {
             em,
             session,
             phone: canonicalPhone,
-            text: cleanText,
+            text: accepted ? '' : cleanText,
+            media: accepted ? media : undefined,
             outbox,
           };
 
           // F09: a indicação desta mensagem (o termo do parceiro), antes e depois do passo.
           const termBefore: string | undefined = session.getTempDataKey<string>(TEMP.partnerTermId);
           await this.route(context);
-          this.logConversation(em, canonicalPhone, cleanText, startedAt, outbox, {
+          this.logConversation(em, canonicalPhone, logText, startedAt, outbox, {
             termId: session.getTempDataKey<string>(TEMP.partnerTermId) ?? termBefore,
           });
         },
@@ -398,7 +444,7 @@ export class BotFlowService {
         canonicalPhone,
         'Ocorreu um erro ao processar sua mensagem. Tente de novo em instantes.',
       );
-      await this.logOutsideTransaction(canonicalPhone, cleanText, startedAt, outbox);
+      await this.logOutsideTransaction(canonicalPhone, logText, startedAt, outbox);
     }
 
     await this.flushOutbox(outbox);
@@ -434,6 +480,7 @@ export class BotFlowService {
     }
 
     if (CANCEL_COMMANDS.includes(command)) {
+      await this.discardVehicleDocuments(context.session);
       context.session.reset();
       this.reply(context.outbox, context.phone, INDICATION_CANCELLED_MESSAGE);
       return;
@@ -501,36 +548,34 @@ export class BotFlowService {
       items.push(
         {
           key: 'asset',
-          label: 'Veículo',
-          steps: [
-            'AWAITING_ASSET_TYPE',
-            'AWAITING_VEHICLE_PAID',
-            'AWAITING_VEHICLE_OWNER',
-            'AWAITING_LICENSE_PLATE',
-            'AWAITING_VEHICLE_MODEL',
-            'AWAITING_VEHICLE_YEAR',
-          ],
+          label: 'Tipo do veículo e quitação',
+          steps: ['AWAITING_ASSET_TYPE', 'AWAITING_VEHICLE_PAID'],
         },
         {
-          key: 'values',
-          label: 'Valor estimado e valor pedido',
-          steps: ['AWAITING_VEHICLE_VALUE', 'AWAITING_AMOUNT'],
+          key: 'document',
+          label: 'Documento do veículo',
+          steps: ['AWAITING_VEHICLE_DOCUMENT'],
         },
       );
-    } else {
-      items.push(
-        {
-          key: 'asset',
-          label: 'Tipo do bem e placa',
-          steps: ['AWAITING_ASSET_TYPE', 'AWAITING_LICENSE_PLATE'],
-        },
-        {
-          key: 'values',
-          label: 'Valor do bem e entrada',
-          steps: ['AWAITING_AMOUNT', 'AWAITING_DOWN_PAYMENT'],
-        },
-      );
+      return items;
     }
+    items.push(
+      {
+        key: 'asset',
+        label: 'Tipo, placa, modelo e ano do bem',
+        steps: [
+          'AWAITING_ASSET_TYPE',
+          'AWAITING_LICENSE_PLATE',
+          'AWAITING_VEHICLE_MODEL',
+          'AWAITING_VEHICLE_YEAR',
+        ],
+      },
+      {
+        key: 'values',
+        label: 'Valor do bem e entrada',
+        steps: ['AWAITING_AMOUNT', 'AWAITING_DOWN_PAYMENT'],
+      },
+    );
     items.push({
       key: 'account',
       label: 'Conta corrente',
@@ -548,8 +593,6 @@ export class BotFlowService {
       this.startQuestionnaire(context);
       return;
     }
-    const refinancing: boolean =
-      session.getTempDataKey<ProductType>(TEMP.productType) === 'REFINANCIAMENTO';
     const first: Record<string, [BotStep, string]> = {
       company: ['AWAITING_CLIENT_CNPJ', CLIENT_CNPJ_PROMPT],
       name: corporate
@@ -560,9 +603,8 @@ export class BotFlowService {
       phone: ['AWAITING_RESPONSIBLE_PHONE', responsible_phone_prompt(corporate)],
       email: ['AWAITING_RESPONSIBLE_EMAIL', responsible_email_prompt(corporate)],
       asset: ['AWAITING_ASSET_TYPE', ASSET_TYPE_PROMPT],
-      values: refinancing
-        ? ['AWAITING_VEHICLE_VALUE', VEHICLE_VALUE_PROMPT]
-        : ['AWAITING_AMOUNT', AMOUNT_PROMPT],
+      values: ['AWAITING_AMOUNT', AMOUNT_PROMPT],
+      document: ['AWAITING_VEHICLE_DOCUMENT', VEHICLE_DOCUMENT_PROMPT],
       account: ['AWAITING_BANK_CODE', bank_code_prompt(corporate)],
     };
     const [step, prompt] = first[item.key];
@@ -582,6 +624,7 @@ export class BotFlowService {
       return;
     }
     if (index === count) {
+      await this.discardVehicleDocuments(session);
       this.restartClientData(context);
       return;
     }
@@ -667,6 +710,14 @@ export class BotFlowService {
       return this.handleGreeting(context);
     }
 
+    if (
+      REFI_REMOVED_STEPS.includes(step) &&
+      context.session.getTempDataKey<ProductType>(TEMP.productType) === 'REFINANCIAMENTO'
+    ) {
+      this.askVehicleDocument(context);
+      return;
+    }
+
     switch (step) {
       case 'IDLE':
       case 'AWAITING_LINK':
@@ -708,14 +759,12 @@ export class BotFlowService {
         return this.handleDownPayment(context);
       case 'AWAITING_VEHICLE_PAID':
         return this.handleVehiclePaid(context);
-      case 'AWAITING_VEHICLE_OWNER':
-        return this.handleVehicleOwner(context);
+      case 'AWAITING_VEHICLE_DOCUMENT':
+        return this.handleVehicleDocument(context);
       case 'AWAITING_VEHICLE_MODEL':
         return this.handleVehicleModel(context);
       case 'AWAITING_VEHICLE_YEAR':
         return this.handleVehicleYear(context);
-      case 'AWAITING_VEHICLE_VALUE':
-        return this.handleVehicleValue(context);
       case 'AWAITING_BANK_CODE':
         return this.handleBankCode(context);
       case 'AWAITING_AGENCY':
@@ -1080,6 +1129,7 @@ export class BotFlowService {
     // F43: empresa já cadastrada é avisada antes de consultar a Receita.
     if (await this.hasActiveClient(em, document.value)) {
       session.setTempData(TEMP.duplicateDocument, `cnpj:${document.value}`);
+      await this.logConsultation(em, phone, document.value, 'DUPLICATE');
       this.reply(
         outbox,
         phone,
@@ -1166,6 +1216,7 @@ export class BotFlowService {
     // F43: na PF, o CPF é do cliente; com cadastro ativo, avisa já aqui.
     if (!this.isCorporateIndication(session) && (await this.hasActiveClient(em, document.value))) {
       session.setTempData(TEMP.duplicateDocument, `cpf:${document.value}`);
+      await this.logConsultation(em, phone, document.value, 'DUPLICATE');
       this.reply(
         outbox,
         phone,
@@ -1292,7 +1343,7 @@ export class BotFlowService {
     }
 
     session.setTempData('assetType', assetType);
-    // F14: no Refinanciamento, antes da placa, quitação e titularidade.
+    // F14/F52: no Refinanciamento, só a quitação e, depois, o documento do veículo.
     if (session.getTempDataKey<ProductType>(TEMP.productType) === 'REFINANCIAMENTO') {
       session.setCurrentStep('AWAITING_VEHICLE_PAID');
       this.reply(outbox, phone, VEHICLE_PAID_PROMPT);
@@ -1316,30 +1367,114 @@ export class BotFlowService {
       return;
     }
     session.setTempData(TEMP.vehiclePaidOff, true);
-    session.setCurrentStep('AWAITING_VEHICLE_OWNER');
-    this.reply(
-      outbox,
-      phone,
-      vehicle_owner_prompt(
-        session.getTempDataKey<ClientPersonType>(TEMP.personType) === 'CORPORATE',
-      ),
+    this.askVehicleDocument(context);
+  }
+
+  // ── F52: documento do veículo (foto ou PDF) ───────────────────────────────
+
+  /** Substitui titular, placa, modelo, ano, valores e conta: o operador trata o resto. */
+  private askVehicleDocument(context: FlowContext): void {
+    const { session, phone, outbox } = context;
+    for (const key of [
+      TEMP.vehicleOwner,
+      TEMP.licensePlate,
+      TEMP.vehicleModel,
+      TEMP.vehicleYear,
+      TEMP.vehicleValue,
+      TEMP.downPayment,
+      TEMP.bankCode,
+      TEMP.agency,
+      TEMP.account,
+      TEMP.accountDigit,
+    ])
+      session.clearTempDataKey(key);
+    session.setTempData(TEMP.amount, '0');
+    session.setCurrentStep('AWAITING_VEHICLE_DOCUMENT');
+    this.reply(outbox, phone, VEHICLE_DOCUMENT_PROMPT);
+  }
+
+  /** O passo atual aceita arquivo? No resumo, chega o verso ou outra página do documento. */
+  private async expectsFile(em: EntityManager, phone: string): Promise<boolean> {
+    const session: BotSession | null = await em.findOne(BotSession, { phone });
+    return (
+      session?.currentStep === 'AWAITING_VEHICLE_DOCUMENT' ||
+      (session?.currentStep === 'CONFIRMATION' &&
+        session.getTempDataKey<ProductType>(TEMP.productType) === 'REFINANCIAMENTO')
     );
   }
 
-  private async handleVehicleOwner(context: FlowContext): Promise<void> {
-    const { session, phone, text, outbox } = context;
-    const answer: string = text.trim();
-    if (answer === '3') {
-      await this.leaveRefinancing(context, REFI_THIRD_PARTY_MESSAGE);
+  private async handleVehicleDocument(context: FlowContext): Promise<void> {
+    const { session, phone, outbox } = context;
+    if (!context.media) {
+      this.reply(outbox, phone, VEHICLE_DOCUMENT_MISSING_MESSAGE);
       return;
     }
-    if (answer !== '1' && answer !== '2') {
-      this.reply(outbox, phone, VEHICLE_OWNER_INVALID_MESSAGE);
+    const saved: VehicleDocument | null = await this.saveVehicleDocument(context, context.media);
+    if (!saved) return;
+    // Corrigindo pelo resumo, o arquivo novo substitui os anteriores.
+    await this.discardVehicleDocuments(session);
+    session.setTempData<VehicleDocument[]>(TEMP.vehicleDocuments, [saved]);
+    this.askConfirmation(context);
+  }
+
+  /** Mais um arquivo com o resumo na tela: soma ao documento, sem repetir o resumo. */
+  private async addVehicleDocument(context: FlowContext, media: InboundMedia): Promise<void> {
+    const { session, phone, outbox } = context;
+    const current: VehicleDocument[] = vehicleDocumentsOf(session);
+    if (current.length >= MAX_VEHICLE_DOCUMENTS) {
+      this.reply(outbox, phone, vehicle_document_limit_message(MAX_VEHICLE_DOCUMENTS));
       return;
     }
-    session.setTempData(TEMP.vehicleOwner, answer === '1' ? 'CLIENT' : 'RELATIVE');
-    session.setCurrentStep('AWAITING_LICENSE_PLATE');
-    this.reply(outbox, phone, REFI_LICENSE_PLATE_PROMPT);
+    const saved: VehicleDocument | null = await this.saveVehicleDocument(context, media);
+    if (!saved) return;
+    session.setTempData<VehicleDocument[]>(TEMP.vehicleDocuments, [...current, saved]);
+    this.reply(outbox, phone, vehicle_document_added_message(current.length + 1));
+  }
+
+  /** Baixa e guarda o arquivo; se não der, explica ao parceiro e devolve null. */
+  private async saveVehicleDocument(
+    context: FlowContext,
+    media: InboundMedia,
+  ): Promise<VehicleDocument | null> {
+    const { session, phone, outbox } = context;
+    let file: DownloadedMedia;
+    try {
+      file = await this.whatsappProvider.downloadMedia(media.raw);
+    } catch (error: unknown) {
+      this.logger.warn(`Failed to download media from ${phone}: ${(error as Error).message}`);
+      this.reply(outbox, phone, VEHICLE_DOCUMENT_DOWNLOAD_FAILED_MESSAGE);
+      return null;
+    }
+    // O id da proposta é reservado aqui: o arquivo já nasce na pasta dela.
+    const proposalId: string =
+      session.getTempDataKey<string>(TEMP.draftProposalId) ?? randomUUIDv7();
+    session.setTempData(TEMP.draftProposalId, proposalId);
+    try {
+      const stored = await this.storage.saveVehicleDocument(file.buffer, proposalId);
+      return {
+        key: stored.key,
+        name:
+          stored.key
+            .split('/')
+            .pop()
+            ?.replace(/-[0-9a-f-]{36}(?=\.)/, '') ?? 'documento',
+        mimeType: stored.mimeType,
+        size: stored.size,
+        at: new Date().toISOString(),
+      };
+    } catch (error: unknown) {
+      this.logger.warn(`Vehicle document refused for ${phone}: ${(error as Error).message}`);
+      this.reply(outbox, phone, VEHICLE_DOCUMENT_INVALID_MESSAGE);
+      return null;
+    }
+  }
+
+  /** Indicação cancelada ou refeita: o documento não fica guardado à toa. */
+  private async discardVehicleDocuments(session: BotSession): Promise<void> {
+    for (const document of vehicleDocumentsOf(session)) {
+      await this.storage.deleteProposalFile(document.key);
+    }
+    session.clearTempDataKey(TEMP.vehicleDocuments);
   }
 
   private async handleVehicleModel(context: FlowContext): Promise<void> {
@@ -1362,24 +1497,12 @@ export class BotFlowService {
       return;
     }
     session.setTempData(TEMP.vehicleYear, year);
-    session.setCurrentStep('AWAITING_VEHICLE_VALUE');
-    this.reply(outbox, phone, VEHICLE_VALUE_PROMPT);
-  }
-
-  private async handleVehicleValue(context: FlowContext): Promise<void> {
-    const { session, phone, text, outbox } = context;
-    const value: Money | null = parseMoneyInput(text);
-    if (!value || Number(value.toString()) <= 0) {
-      this.reply(outbox, phone, INVALID_NUMBER_MESSAGE);
-      return;
-    }
-    session.setTempData(TEMP.vehicleValue, value.toString());
     session.setCurrentStep('AWAITING_AMOUNT');
-    this.reply(outbox, phone, REFI_REQUESTED_PROMPT);
+    this.reply(outbox, phone, AMOUNT_PROMPT);
   }
 
   /**
-   * Veículo não quitado ou de terceiro: a trilha termina sem gravar nada e
+   * Veículo não quitado: a trilha termina sem gravar nada e
    * volta à escolha de produto (ou encerra, se o parceiro só tem esta linha).
    */
   private async leaveRefinancing(context: FlowContext, reason: string): Promise<void> {
@@ -1400,19 +1523,8 @@ export class BotFlowService {
 
   private async handleLicensePlate(context: FlowContext): Promise<void> {
     const { session, phone, text, outbox } = context;
-    const productType: ProductType | undefined = session.getTempDataKey<ProductType>(
-      TEMP.productType,
-    );
 
     if (isSkipPlate(text)) {
-      if (productType === 'REFINANCIAMENTO') {
-        this.reply(
-          outbox,
-          phone,
-          'Para refinanciamento, o veículo precisa ter placa. Digite a placa no padrão Mercosul (ex.: BRA2E19).',
-        );
-        return;
-      }
       session.clearTempDataKey(TEMP.licensePlate);
     } else {
       const plate: string | null = parsePlate(text);
@@ -1423,13 +1535,9 @@ export class BotFlowService {
       session.setTempData('licensePlate', plate);
     }
 
-    if (productType === 'REFINANCIAMENTO') {
-      session.setCurrentStep('AWAITING_VEHICLE_MODEL');
-      this.reply(outbox, phone, VEHICLE_MODEL_PROMPT);
-      return;
-    }
-    session.setCurrentStep('AWAITING_AMOUNT');
-    this.reply(outbox, phone, AMOUNT_PROMPT);
+    // F53: no CDC o documento não é pedido; o operador precisa do modelo e do ano.
+    session.setCurrentStep('AWAITING_VEHICLE_MODEL');
+    this.reply(outbox, phone, VEHICLE_MODEL_PROMPT);
   }
 
   private async handleAmount(context: FlowContext): Promise<void> {
@@ -1438,30 +1546,6 @@ export class BotFlowService {
     const amount: Money | null = parseMoneyInput(text);
     if (!amount) {
       this.reply(outbox, phone, INVALID_NUMBER_MESSAGE);
-      return;
-    }
-
-    const productType: ProductType | undefined = session.getTempDataKey<ProductType>(
-      TEMP.productType,
-    );
-
-    if (productType === 'REFINANCIAMENTO') {
-      // F14: quanto o cliente quer receber, até o valor estimado do veículo.
-      const vehicleValue: string | undefined = session.getTempDataKey<string>(TEMP.vehicleValue);
-      const asked: number = Number(amount.toString());
-      const limit: number = Number(vehicleValue ?? '0');
-      if (asked <= 0) {
-        this.reply(outbox, phone, INVALID_NUMBER_MESSAGE);
-        return;
-      }
-      if (vehicleValue && asked > limit) {
-        this.reply(outbox, phone, refi_requested_too_high_message(toBrl(vehicleValue)));
-        return;
-      }
-      session.setTempData('amount', amount.toString());
-      session.clearTempDataKey(TEMP.downPayment);
-      if (vehicleValue && asked > limit * 0.9) this.reply(outbox, phone, REFI_OVER_90_NOTICE);
-      this.askBankCode(context);
       return;
     }
 
@@ -1563,9 +1647,22 @@ export class BotFlowService {
   private async handleConfirmation(context: FlowContext): Promise<void> {
     const { session, phone, text, outbox } = context;
 
+    if (context.media) {
+      await this.addVehicleDocument(context, context.media);
+      return;
+    }
+
     const answer: string = operatorChoice(text);
 
     if (answer === '1') {
+      // F52: conversa que chegou ao resumo antes do documento existir.
+      if (
+        session.getTempDataKey<ProductType>(TEMP.productType) === 'REFINANCIAMENTO' &&
+        vehicleDocumentsOf(session).length === 0
+      ) {
+        this.askVehicleDocument(context);
+        return;
+      }
       await this.confirmAndPersist(context);
       return;
     }
@@ -1663,6 +1760,7 @@ export class BotFlowService {
     });
 
     if (alreadyRegistered) {
+      await this.discardVehicleDocuments(session);
       // O termo assinado ainda não foi usado: vale para a próxima tentativa.
       const partnerTermId: string | undefined = session.getTempDataKey<string>(TEMP.partnerTermId);
       session.clearTempData();
@@ -1758,10 +1856,14 @@ export class BotFlowService {
     }
     if (productType === 'REFINANCIAMENTO') {
       proposal.vehiclePaidOff = session.getTempDataKey<boolean>(TEMP.vehiclePaidOff) ?? undefined;
-      proposal.vehicleOwner = session.getTempDataKey<'CLIENT' | 'RELATIVE'>(TEMP.vehicleOwner);
+      proposal.vehicleDocuments = vehicleDocumentsOf(session);
+      proposal.id = session.getTempDataKey<string>(TEMP.draftProposalId) ?? proposal.id;
+    }
+
+    // F53: modelo e ano do bem no CDC.
+    if (productType === 'FINANCIAMENTO') {
       proposal.vehicleModel = session.getTempDataKey<string>(TEMP.vehicleModel);
       proposal.vehicleYear = session.getTempDataKey<number>(TEMP.vehicleYear);
-      proposal.vehicleValue = session.getTempDataKey<string>(TEMP.vehicleValue);
     }
 
     partnerTerm.proposal = proposal;
@@ -1827,7 +1929,8 @@ export class BotFlowService {
             partnerName: partner.name,
             productName: productLineLabel(line?.code, line?.name),
             companyName,
-            value: toBrl(requestedAmount.toString()),
+            // F52: o Refinanciamento não tem valor pedido.
+            value: Number(requestedAmount.toString()) > 0 ? toBrl(requestedAmount.toString()) : '',
             url: acceptanceUrl(acceptanceToken),
           }),
     );
@@ -1882,6 +1985,7 @@ export class BotFlowService {
 
     session.setTempData(TEMP.activeOperatorProposalId, proposalId);
     session.setCurrentStep('OPERATOR_DECISION');
+    this.sendVehicleDocuments(outbox, phone, proposal);
     this.reply(outbox, phone, this.operatorStageMenu(proposal));
   }
 
@@ -1948,6 +2052,7 @@ export class BotFlowService {
         session.setTempData(TEMP.activeOperatorProposalId, proposal.id);
         session.setCurrentStep('OPERATOR_DECISION');
         this.reply(outbox, phone, operator_term_signed_message(proposal.code));
+        this.sendVehicleDocuments(outbox, phone, proposal);
         this.reply(outbox, phone, this.operatorStageMenu(proposal));
       },
       { clear: true },
@@ -1955,6 +2060,21 @@ export class BotFlowService {
 
     if (sender) await this.logOutsideTransaction(sender, null, new Date(), outbox);
     await this.flushOutbox(outbox);
+  }
+
+  /** F52: o operador recebe o documento do veículo junto com os dados, só depois do termo. */
+  private sendVehicleDocuments(
+    outbox: OutboundMessage[],
+    phone: string,
+    proposal: CreditProposal,
+  ): void {
+    for (const document of proposal.vehicleDocuments ?? []) {
+      outbox.push({
+        phone,
+        text: '[Documento do veículo enviado]',
+        file: { document, proposalId: proposal.id },
+      });
+    }
   }
 
   private operatorStageMenu(proposal: CreditProposal): string {
@@ -2220,9 +2340,7 @@ export class BotFlowService {
     const options: OperatorMenuOption[] = proposals.map((proposal, index) => ({
       index: index + 1,
       clientName: unlocked.has(proposal.id) ? proposal.client.name : lockedProposalLabel(proposal),
-      value: proposal.healthQuote
-        ? 'cotação de saúde'
-        : toBrl(proposal.getRequestedAmount().toString()),
+      value: proposal.healthQuote ? 'cotação de saúde' : proposalValueLabel(proposal),
       stage:
         proposal.healthQuote && proposal.status in HEALTH_STAGE_LABELS
           ? HEALTH_STAGE_LABELS[proposal.status as ProposalStatusEnum]?.toLowerCase()
@@ -2253,12 +2371,16 @@ export class BotFlowService {
       `Telefone: ${proposal.client.phone}`,
       ...(proposal.product ? [`Produto: ${proposal.product.code} - ${proposal.product.name}`] : []),
       `Fornecedor: ${proposal.supplier?.name ?? '—'}`,
-      `Valor do crédito: ${toBrl(proposal.getRequestedAmount().toString())}`,
+      `Valor do crédito: ${Number(proposal.requestedAmount) > 0 ? toBrl(proposal.requestedAmount) : 'a definir com o cliente'}`,
       ...(proposal.downPayment
         ? [`Valor da entrada: ${toBrl(proposal.getDownPayment()?.toString() ?? '0')}`]
         : []),
       `Tipo do Bem: ${assetLabel}`,
       ...(proposal.licensePlate ? [`Placa: ${proposal.licensePlate}`] : []),
+      ...(proposal.vehiclePaidOff ? ['Quitado, sem restrições: sim'] : []),
+      ...(proposal.vehicleDocuments?.length
+        ? [`Documento do veículo: ${filesLabel(proposal.vehicleDocuments.length)} (enviado acima)`]
+        : []),
       ...(proposal.vehicleModel ? [`Veículo: ${proposal.vehicleModel}`] : []),
       ...(proposal.vehicleYear ? [`Ano de fabricação: ${proposal.vehicleYear}`] : []),
       ...(proposal.vehicleOwner
@@ -2334,22 +2456,22 @@ export class BotFlowService {
     const amount: string | undefined = get(TEMP.amount);
     lines.push(
       `Tipo do bem: ${assetType ? (ASSET_TYPE_LABELS[assetType as AssetType] ?? assetType) : '—'}`,
-      `Placa: ${get(TEMP.licensePlate) ?? 'sem placa'}`,
     );
     if (productType === 'REFINANCIAMENTO') {
-      const vehicleValue: string | undefined = get(TEMP.vehicleValue);
       lines.push(
-        `Veículo: ${get(TEMP.vehicleModel) ?? '—'}, ${get<number>(TEMP.vehicleYear) ?? '—'}`,
-        `Valor estimado do veículo: ${vehicleValue ? toBrl(vehicleValue) : '—'}`,
-        `Valor pedido: ${amount ? toBrl(amount) : '—'}`,
+        'Quitado, sem restrições: sim',
+        `Documento do veículo: ${filesLabel(vehicleDocumentsOf(session).length)}`,
       );
-    } else {
-      const downPayment: string | undefined = get(TEMP.downPayment);
-      lines.push(
-        `Valor do bem: ${amount ? toBrl(amount) : '—'}`,
-        `Entrada: ${downPayment && Number(downPayment) > 0 ? toBrl(downPayment) : 'sem entrada'}`,
-      );
+      return lines.join('\n');
     }
+    const downPayment: string | undefined = get(TEMP.downPayment);
+    lines.push(
+      `Placa: ${get(TEMP.licensePlate) ?? 'sem placa'}`,
+      `Marca e modelo: ${get(TEMP.vehicleModel) ?? '—'}`,
+      `Ano de fabricação: ${get<number>(TEMP.vehicleYear) ?? '—'}`,
+      `Valor do bem: ${amount ? toBrl(amount) : '—'}`,
+      `Entrada: ${downPayment && Number(downPayment) > 0 ? toBrl(downPayment) : 'sem entrada'}`,
+    );
     const account: string | undefined = get(TEMP.account);
     lines.push(
       `Conta corrente: banco ${get(TEMP.bankCode) ?? '—'}, agência ${get(TEMP.agency) ?? '—'}, ` +
@@ -2374,6 +2496,7 @@ export class BotFlowService {
     let session: BotSession | null = await em.findOne(BotSession, { phone });
 
     if (session?.isExpired()) {
+      await this.discardVehicleDocuments(session);
       await em.remove(session);
       session = null;
     }
@@ -2462,6 +2585,10 @@ export class BotFlowService {
   private async flushOutbox(outbox: OutboundMessage[]): Promise<void> {
     for (const message of outbox) {
       try {
+        if (message.file) {
+          await this.sendFile(message.phone, message.file);
+          continue;
+        }
         await this.whatsappProvider.sendMessage(message.phone, message.text);
       } catch (error: unknown) {
         this.logger.error(
@@ -2469,6 +2596,24 @@ export class BotFlowService {
           (error as Error).stack,
         );
       }
+    }
+  }
+
+  /** F52: se o arquivo não sair, o operador recebe um aviso em vez de ficar sem saber. */
+  private async sendFile(
+    phone: string,
+    file: { document: VehicleDocument; proposalId: string },
+  ): Promise<void> {
+    try {
+      await this.whatsappProvider.sendMedia(phone, {
+        bytes: await this.storage.readProposalDocument(file.document.key, file.proposalId),
+        mimeType: file.document.mimeType,
+        fileName: file.document.name,
+        caption: 'Documento do veículo',
+      });
+    } catch (error: unknown) {
+      this.logger.error(`Failed to send vehicle document to ${phone}`, (error as Error).stack);
+      await this.whatsappProvider.sendMessage(phone, OPERATOR_DOCUMENT_FAILED_MESSAGE);
     }
   }
 }

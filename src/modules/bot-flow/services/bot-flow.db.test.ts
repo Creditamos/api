@@ -12,6 +12,9 @@
  */
 import 'reflect-metadata';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { MikroORM } from '@mikro-orm/postgresql';
 import { settleAfterResponse } from '../../../common/utils/after-response';
 import mikroOrmConfig from '../../../mikro-orm.config';
@@ -20,6 +23,7 @@ import { BankRoutingService } from '../../bank-routing/bank-routing.service';
 import { Client } from '../../clients/entities/client.entity';
 import { ClientClass } from '../../clients/entities/client-class.entity';
 import { ClientProductLine } from '../../clients/entities/client-product-line.entity';
+import { PartnersService } from '../../clients/services/partners.service';
 import { ProductLinesService } from '../../clients/services/product-lines.service';
 import { Operator } from '../../operators/entities/operator.entity';
 import { OperatorRoutingService } from '../../operators/services/operator-routing.service';
@@ -30,7 +34,7 @@ import { ProposalEvent } from '../../proposals/entities/proposal-event.entity';
 import { EvidenceService } from '../../proposals/services/evidence.service';
 import { PartnerAcceptanceService } from '../../proposals/services/partner-acceptance.service';
 import { ProposalsService } from '../../proposals/services/proposals.service';
-import type { StorageService } from '../../storage/storage.service';
+import { StorageService } from '../../storage/storage.service';
 import { CompanySupplier } from '../../suppliers/entities/company-supplier.entity';
 import { Supplier } from '../../suppliers/supplier.entity';
 import type { WhatsappProvider } from '../../whatsapp/providers/whatsapp.provider';
@@ -87,6 +91,10 @@ export interface Harness {
 export const harness = {} as Harness;
 /** F46: tudo o que o bot mandou no arquivo inteiro (harness.sent é zerado em cada teste). */
 const everySent: string[] = [];
+const uploads: string = mkdtempSync(join(tmpdir(), 'bot-uploads-'));
+/** F52: começo de um JPEG e de um PDF; o tipo é reconhecido pelo conteúdo. */
+const PHOTO: Buffer = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
+const PDF: Buffer = Buffer.from('%PDF-1.4 documento');
 
 suite('bot flow (Postgres)', () => {
   beforeAll(async () => {
@@ -104,17 +112,25 @@ suite('bot flow (Postgres)', () => {
         harness.sent.push({ phone, text });
         everySent.push(text);
       },
+      downloadMedia: async (raw: Record<string, unknown>) => {
+        if (!raw.bytes) throw new Error('fora do ar');
+        return { buffer: raw.bytes as Buffer };
+      },
     } as unknown as WhatsappProvider;
     harness.receita = new Map();
     const cnpjLookup = {
       lookup: async (cnpj: string): Promise<CnpjLookupResult> =>
         harness.receita.get(cnpj) ?? { status: 'unavailable' },
     } as unknown as CnpjLookupService;
+    // Armazenamento de verdade, numa pasta temporária.
+    process.env.STORAGE_LOCAL_DIR = uploads;
+    const files = new StorageService();
     harness.bot = new BotFlowService(
       harness.orm.em.fork(),
       whatsapp,
       cnpjLookup,
       new BankRoutingService(new OperatorRoutingService()),
+      files,
     );
     harness.signatures = [];
     const storage = {
@@ -137,6 +153,7 @@ suite('bot flow (Postgres)', () => {
   });
 
   afterAll(async () => {
+    rmSync(uploads, { recursive: true, force: true });
     const conn = harness.orm.em.getConnection();
     for (const doc of harness.documents) {
       await conn.execute(
@@ -246,19 +263,22 @@ suite('bot flow (Postgres)', () => {
     return (await signTerm(phone)).replies;
   }
 
-  /** F14: quitado, no nome do cliente, placa, modelo, ano e valor estimado. */
-  async function refinancingVehicle(phone: string): Promise<void> {
+  /** F52: quitado e o documento do veículo; termina no resumo. */
+  async function refinancingVehicle(phone: string): Promise<string[]> {
     await say(phone, '1');
-    await say(phone, '1');
-    await say(phone, 'BRA2E19');
-    await say(phone, 'Fiat Strada Freedom');
-    await say(phone, '2019');
-    await say(phone, '80000');
+    return sendFile(phone, PHOTO);
   }
 
   async function say(phone: string, text: string): Promise<string[]> {
     const before: number = harness.sent.length;
     await harness.bot.handleMessage(phone, text);
+    return harness.sent.slice(before).map((message) => message.text);
+  }
+
+  /** F52: o parceiro manda uma foto ou um arquivo. Sem `bytes`, o download falha. */
+  async function sendFile(phone: string, bytes?: Buffer, caption = ''): Promise<string[]> {
+    const before: number = harness.sent.length;
+    await harness.bot.handleMessage(phone, caption, { kind: 'image', raw: { bytes } });
     return harness.sent.slice(before).map((message) => message.text);
   }
 
@@ -454,6 +474,8 @@ suite('bot flow (Postgres)', () => {
       expect((await say(phone, 'Barco'))[0]).toContain('tipo do bem, de 1 a 5');
       await say(phone, '1'); // caminhão
       await say(phone, 'BRA2E19');
+      await say(phone, 'Volvo FH 540');
+      await say(phone, '2020');
       expect((await say(phone, '0,00'))[0]).toContain('maior que zero');
       await say(phone, '150000');
       // D20: entrada igual ao valor do bem não deixa nada para financiar.
@@ -469,6 +491,10 @@ suite('bot flow (Postgres)', () => {
       const summary: string[] = await say(phone, '12345-6');
       expect(summary[0]).toContain('Confira os dados antes de enviar a indicação');
       expect(summary[0]).toContain('Cliente: Maria Indicada Souza');
+      expect(summary[0]).toContain('Marca e modelo: Volvo FH 540');
+      expect(summary[0]).toContain('Ano de fabricação: 2020');
+      expect(summary[0]).toContain('X - Cancelar');
+      expect(summary[0]).not.toContain('0 - Cancelar');
       expect(summary[0]).toContain('Conta corrente: banco 341, agência 12, conta 12345-6');
       expect(await step(phone)).toBe('CONFIRMATION');
       expect((await say(phone, '9'))[0]).toContain('Não entendi');
@@ -583,6 +609,8 @@ suite('bot flow (Postgres)', () => {
       await say(phone, 'errado@example.com');
       await say(phone, '2'); // carro
       await say(phone, 'BRA2E19');
+      await say(phone, 'Volvo FH 540');
+      await say(phone, '2020');
       await say(phone, '50000');
       // D20: sem entrada.
       expect((await say(phone, 'SEM ENTRADA'))[0]).toContain('banco da conta corrente');
@@ -664,6 +692,8 @@ suite('bot flow (Postgres)', () => {
       await say(phone, 'socio@example.com');
       await say(phone, '1');
       await say(phone, 'BRA2E19');
+      await say(phone, 'Volvo FH 540');
+      await say(phone, '2020');
       await say(phone, '200000');
       expect((await say(phone, '50000'))[0]).toContain('banco da conta corrente da empresa');
       await say(phone, '237');
@@ -726,6 +756,8 @@ suite('bot flow (Postgres)', () => {
       await say(phone, 'socio@example.com');
       await say(phone, '1');
       await say(phone, 'BRA2E19');
+      await say(phone, 'Volvo FH 540');
+      await say(phone, '2020');
       await say(phone, '200000');
       await say(phone, '50000');
       await say(phone, '237');
@@ -926,12 +958,7 @@ suite('bot flow (Postgres)', () => {
       await say(phone, newPhone());
       await say(phone, 'jose@example.com');
       await say(phone, '1');
-      await refinancingVehicle(phone);
-      // Refinanciamento: sem entrada, a conta vem logo depois do valor (F13).
-      expect((await say(phone, '60000'))[0]).toContain('banco da conta corrente');
-      await say(phone, '1');
-      await say(phone, '1234');
-      expect((await say(phone, '1111-1'))[0]).toContain('Confira os dados');
+      expect((await refinancingVehicle(phone))[0]).toContain('Confira os dados');
       expect((await say(phone, '1'))[0]).toContain('Obrigado pela indicação');
 
       const term: PartnerTermAcceptance = await pendingTerm(phone);
@@ -963,10 +990,6 @@ suite('bot flow (Postgres)', () => {
       await say(phone, 'ana@example.com');
       await say(phone, '1');
       await refinancingVehicle(phone);
-      await say(phone, '60000');
-      await say(phone, '104');
-      await say(phone, '4321');
-      await say(phone, '55555-5');
       await say(phone, '1'); // confirma o resumo
 
       const term: PartnerTermAcceptance = await pendingTerm(phone);
@@ -984,7 +1007,7 @@ suite('bot flow (Postgres)', () => {
       expect(messages.some((m) => m.direction === 'IN' && m.text === 'Ana Conversa')).toBe(true);
       expect(messages.at(-1)).toMatchObject({ direction: 'OUT' });
       expect(messages.at(-1)?.text).toContain('Obrigado pela indicação');
-      expect(messages.filter((m) => m.direction === 'IN')).toHaveLength(19);
+      expect(messages.filter((m) => m.direction === 'IN')).toHaveLength(11);
       // As mensagens depois da página do termo também entram.
       expect(messages.some((m) => m.direction === 'OUT' && /assin/i.test(m.text))).toBe(true);
       // F10: os comprovantes trazem o termo do parceiro com o texto aceito e a conversa.
@@ -1036,51 +1059,140 @@ suite('bot flow (Postgres)', () => {
       const rows: Record<string, unknown>[] = await harness.orm.em
         .getConnection()
         .execute(
-          'SELECT p.requested_amount, p.down_payment, p.vehicle_paid_off, p.vehicle_owner, p.vehicle_model, p.vehicle_year, p.vehicle_value, p.license_plate FROM credit_proposals p JOIN clients c ON c.id = p.client_id WHERE c.document_number = ?',
+          'SELECT p.requested_amount, p.down_payment, p.vehicle_paid_off, p.vehicle_owner, p.vehicle_model, p.vehicle_year, p.vehicle_value, p.license_plate, p.vehicle_documents, p.id, c.bank_code FROM credit_proposals p JOIN clients c ON c.id = p.client_id WHERE c.document_number = ?',
           [clientCpf],
         );
       return rows[0];
     }
 
-    it('walks the whole track, refuses bad answers and warns above 90%', async () => {
+    it('F52: asks only paid-off and the vehicle document, photo or PDF', async () => {
       const phone: string = newPhone();
-      await createPartner('Parceiro Refin', phone, ['1.7']);
+      const partner: Client = await createPartner('Parceiro Refin', phone, ['1.7']);
       const clientCpf: string = cpf(`4${unique().slice(-7)}1`);
       harness.documents.push(clientCpf);
+      // Foto fora de hora continua ignorada.
+      expect(await sendFile(phone, PHOTO)).toEqual([]);
       await toVehicle(phone, clientCpf);
 
       expect((await say(phone, '1'))[0]).toContain('está quitado');
       expect((await say(phone, 'talvez'))[0]).toContain(
         'Não entendi. Digite 1 se o veículo estiver quitado',
       );
-      expect((await say(phone, '1'))[0]).toContain('no nome de quem');
-      expect((await say(phone, '2'))[0]).toContain('placa'); // parente de 1º grau segue
-      expect((await say(phone, '0'))[0]).toContain('precisa ter placa');
-      expect((await say(phone, 'BRA2E19'))[0]).toContain('marca e o modelo');
-      expect((await say(phone, 'Fiat Strada Freedom'))[0]).toContain('ano de fabricação');
-      expect((await say(phone, '1949'))[0]).toContain('Ano inválido');
-      expect((await say(phone, '2019'))[0]).toContain('valor estimado do veículo');
-      expect((await say(phone, '50.000,00'))[0]).toContain('Quanto o cliente quer receber');
-      expect((await say(phone, '60000'))[0]).toContain('não pode passar do valor estimado');
-      const over: string[] = await say(phone, '47000');
-      expect(over[0]).toContain('costumam liberar até 90%');
-      expect(over[1]).toContain('banco da conta corrente');
-      await say(phone, '341');
-      await say(phone, '1234');
-      const summary: string = (await say(phone, '12345-6'))[0] ?? '';
-      expect(summary).toContain('Valor estimado do veículo');
-      expect((await say(phone, '1'))[0]).toContain('Obrigado pela indicação');
+      expect((await say(phone, '1'))[0]).toBe(
+        'Agora envie uma foto ou o PDF do documento do veículo.',
+      );
+      expect((await say(phone, 'BRA2E19'))[0]).toContain('preciso do documento do veículo');
+      expect((await sendFile(phone))[0]).toContain('Envie de novo');
+      expect((await sendFile(phone, Buffer.from('texto')))[0]).toContain('uma foto ou um PDF');
+      expect(await step(phone)).toBe('AWAITING_VEHICLE_DOCUMENT');
 
-      expect(await proposalOf(clientCpf)).toMatchObject({
-        requested_amount: '47000.00',
-        down_payment: null,
+      const summary: string = (await sendFile(phone, PHOTO, 'segue'))[0] ?? '';
+      expect(summary).toContain('Documento do veículo: 1 arquivo');
+      expect(summary).toContain('X - Cancelar');
+      expect(summary).not.toMatch(/Placa|Valor|Conta corrente|Marca/);
+      // O verso chega com o resumo na tela.
+      expect((await sendFile(phone, PDF))[0]).toContain('2 no total');
+
+      const sent: string[] = await say(phone, '1');
+      expect(sent[0]).toContain('Obrigado pela indicação');
+      const link: string = sent.find((text) => text.includes('/aceite/')) ?? '';
+      expect(link).toContain('Refinanciamento de veículo para você.');
+      expect(link).not.toContain('R$');
+
+      const saved = await proposalOf(clientCpf);
+      expect(saved).toMatchObject({
+        requested_amount: '0.00',
         vehicle_paid_off: true,
-        vehicle_owner: 'RELATIVE',
-        vehicle_model: 'Fiat Strada Freedom',
-        vehicle_year: 2019,
-        vehicle_value: '50000.00',
-        license_plate: 'BRA2E19',
+        vehicle_owner: null,
+        vehicle_model: null,
+        vehicle_value: null,
+        license_plate: null,
+        bank_code: null,
       });
+      const documents = saved?.vehicle_documents as { key: string; mimeType: string }[];
+      expect(documents.map((d) => d.mimeType)).toEqual(['image/jpeg', 'application/pdf']);
+      for (const document of documents) {
+        expect(document.key).toStartWith(`proposals/${saved?.id}/`);
+        expect(existsSync(join(uploads, document.key))).toBe(true);
+      }
+
+      // F54: a ficha do parceiro mostra a conversa, com o registro do arquivo.
+      const activity = await new PartnersService(harness.orm.em.fork()).botActivity(partner.id);
+      expect(activity.messages.some((m) => m.text === '[Foto enviada] segue')).toBe(true);
+      expect(activity.messages.at(-1)?.text).toContain('Obrigado pela indicação');
+      expect(activity.phones).toEqual([]);
+    });
+
+    it('F52: a corrected document replaces the old one, and cancelling deletes the file', async () => {
+      const phone: string = newPhone();
+      await createPartner('Parceiro Troca', phone, ['1.7']);
+      const clientCpf: string = cpf(`4${unique().slice(-7)}5`);
+      harness.documents.push(clientCpf);
+      await toVehicle(phone, clientCpf);
+      await say(phone, '1');
+      await refinancingVehicle(phone);
+      const files = async (): Promise<string[]> => {
+        const session = await harness.orm.em.fork().findOneOrFail(BotSession, {
+          phone: phone.slice(2),
+        });
+        const list = session.getTempDataKey<{ key: string }[]>('vehicleDocuments') ?? [];
+        return list.map((document) => join(uploads, document.key));
+      };
+      const [first] = await files();
+      expect(existsSync(first)).toBe(true);
+
+      const menu: string = (await say(phone, '2'))[0] ?? '';
+      const item = /(\d+) - Documento do veículo/.exec(menu);
+      expect((await say(phone, item?.[1] ?? ''))[0]).toContain('foto ou o PDF');
+      expect((await sendFile(phone, PDF))[0]).toContain('Documento do veículo: 1 arquivo');
+      const [second] = await files();
+      expect(existsSync(first)).toBe(false);
+      expect(existsSync(second)).toBe(true);
+
+      expect((await say(phone, 'X'))[0]).toContain('Indicação cancelada');
+      expect(existsSync(second)).toBe(false);
+    });
+
+    it('F52: a conversation stopped on a removed question goes to the document', async () => {
+      const phone: string = newPhone();
+      await createPartner('Parceiro Antigo', phone, ['1.7']);
+      const clientCpf: string = cpf(`4${unique().slice(-7)}6`);
+      harness.documents.push(clientCpf);
+      await toVehicle(phone, clientCpf);
+      const em = harness.orm.em.fork();
+      const session = await em.findOneOrFail(BotSession, { phone: phone.slice(2) });
+      session.setCurrentStep('AWAITING_VEHICLE_OWNER');
+      await em.flush();
+      expect((await say(phone, '1'))[0]).toContain('foto ou o PDF do documento');
+    });
+
+    it('F54: blocked documents and repeated phones show up for the manager', async () => {
+      const phone: string = newPhone();
+      const partner: Client = await createPartner('Parceiro Atenção', phone, ['1.7']);
+      const existing: Client = await createPartner('Já Cadastrado', newPhone());
+      const own: string = cpf(`4${unique().slice(-7)}7`);
+      harness.documents.push(own);
+      await startIndication(phone);
+      await say(phone, '1');
+      await say(phone, 'Cliente Repetido');
+      await say(phone, existing.documentNumber);
+      await say(phone, existing.documentNumber);
+      await say(phone, own);
+      await say(phone, '05/03/1980');
+      await say(phone, phone); // o telefone do próprio parceiro
+      await say(phone, 'x@example.com');
+      await say(phone, '1');
+      await refinancingVehicle(phone);
+      await say(phone, '1');
+
+      const activity = await new PartnersService(harness.orm.em.fork()).botActivity(partner.id);
+      expect(activity.blocked).toHaveLength(1);
+      expect(activity.blocked[0]).toMatchObject({
+        document: existing.documentNumber,
+        attempts: 2,
+      });
+      expect(activity.phones).toHaveLength(1);
+      expect(activity.phones[0]).toMatchObject({ clients: ['Cliente Repetido'], ownPhone: true });
     });
 
     it('a vehicle that is not paid off ends the track without saving and goes back to the products', async () => {
@@ -1104,21 +1216,6 @@ suite('bot flow (Postgres)', () => {
       expect((await say(phone, cdc?.[1] ?? '1'))[0]).not.toContain('/aceite-parceiro/');
     });
 
-    it('a third-party vehicle ends the track; with only this line, the indication closes', async () => {
-      const phone: string = newPhone();
-      await createPartner('Parceiro Só Refin', phone, ['1.7']);
-      const clientCpf: string = cpf(`4${unique().slice(-7)}3`);
-      harness.documents.push(clientCpf);
-      await toVehicle(phone, clientCpf);
-
-      await say(phone, '1');
-      await say(phone, '1');
-      const replies: string[] = await say(phone, '3');
-      expect(replies[0]).toContain('no nome do cliente ou de um parente de 1º grau');
-      expect(replies[0]).toContain('Esta indicação foi encerrada');
-      expect(await proposalOf(clientCpf)).toBeUndefined();
-    });
-
     it('the CDC track does not ask the refinancing questions', async () => {
       const phone: string = newPhone();
       await createPartner('Parceiro CDC', phone, ['1.1']);
@@ -1132,7 +1229,11 @@ suite('bot flow (Postgres)', () => {
       await say(phone, newPhone());
       await say(phone, 'carla@example.com');
       await say(phone, '1');
-      expect((await say(phone, 'BRA2E19'))[0]).toContain('valor total do bem');
+      // F53: modelo e ano, para o operador; sem quitação nem documento.
+      expect((await say(phone, 'BRA2E19'))[0]).toContain('marca e o modelo');
+      expect((await say(phone, 'Fiat Strada'))[0]).toContain('ano de fabricação');
+      expect((await say(phone, '1949'))[0]).toContain('Ano inválido');
+      expect((await say(phone, '2019'))[0]).toContain('valor total do bem');
     });
   });
 

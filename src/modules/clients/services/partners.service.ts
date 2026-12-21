@@ -1,5 +1,6 @@
 import { EntityManager } from '@mikro-orm/postgresql';
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { Phone } from '../../../value-objects/phone.vo';
 
 /** F29: todos os tipos de parceiro são a classe "2" de clientes. */
 export const PARTNER_CLASS_CODE = '2';
@@ -46,6 +47,18 @@ export interface PartnerIndication {
   health: boolean;
   createdAt: string;
 }
+
+/** F54: conversa do bot com o parceiro e o que merece atenção do gestor. */
+export interface PartnerBotActivity {
+  /** As últimas mensagens, da mais antiga para a mais nova. */
+  messages: { id: string; at: string; direction: 'IN' | 'OUT'; text: string }[];
+  /** CPF ou CNPJ já cadastrado que ele tentou indicar (guardado por 90 dias). */
+  blocked: { document: string; attempts: number; lastAt: string }[];
+  /** Telefone de cliente repetido em clientes diferentes, ou igual ao do parceiro. */
+  phones: { phone: string; clients: string[]; ownPhone: boolean }[];
+}
+
+const BOT_MESSAGES_LIMIT = 300;
 
 interface PartnerRow {
   id: string;
@@ -189,5 +202,82 @@ export class PartnersService {
       health: row.health,
       createdAt: iso(row.created_at) as string,
     }));
+  }
+
+  /** F54: por telefone, porque uma tentativa bloqueada não chega a virar proposta. */
+  public async botActivity(id: string): Promise<PartnerBotActivity> {
+    const conn = this.em.getConnection();
+    const [partner]: { phone: string | null }[] = await conn.execute(
+      'SELECT phone FROM clients WHERE id = ?',
+      [id],
+    );
+    if (!partner) throw new NotFoundException('Parceiro não encontrado');
+
+    const lastEight = (column: string): string =>
+      `right(regexp_replace(coalesce(${column}, ''), '\\D', '', 'g'), 8)`;
+    const key: string = partner.phone ? Phone.lastEight(partner.phone) : '';
+    const mine = (row: { phone: string }): boolean => Phone.matches(row.phone, partner.phone);
+
+    const messages: {
+      id: string;
+      phone: string;
+      direction: 'IN' | 'OUT';
+      text: string;
+      created_at: Date | string;
+    }[] =
+      key.length === 8
+        ? await conn.execute(
+            `SELECT id, phone, direction, text, created_at FROM bot_messages
+              WHERE ${lastEight('phone')} = ?
+              ORDER BY created_at DESC, id DESC LIMIT ${BOT_MESSAGES_LIMIT}`,
+            [key],
+          )
+        : [];
+    const blocked: {
+      phone: string;
+      document_number: string;
+      attempts: string | number;
+      last_at: Date | string;
+    }[] =
+      key.length === 8
+        ? await conn.execute(
+            `SELECT phone, document_number, count(*) AS attempts, max(created_at) AS last_at
+               FROM consultation_logs
+              WHERE outcome = 'DUPLICATE' AND ${lastEight('phone')} = ?
+              GROUP BY phone, document_number ORDER BY last_at DESC LIMIT 50`,
+            [key],
+          )
+        : [];
+    const phones: { phone: string; clients: string[] }[] = await conn.execute(
+      `SELECT min(p.responsible_phone) AS phone, json_agg(DISTINCT c.name) AS clients
+         FROM credit_proposals p JOIN clients c ON c.id = p.client_id
+        WHERE p.partner_id = ? AND p.responsible_phone IS NOT NULL
+        GROUP BY ${lastEight('p.responsible_phone')}
+       HAVING count(DISTINCT p.client_id) > 1 OR ${lastEight('p.responsible_phone')} = ?
+        ORDER BY count(DISTINCT p.client_id) DESC LIMIT 50`,
+      [id, key],
+    );
+
+    return {
+      messages: messages
+        .filter(mine)
+        .reverse()
+        .map((row) => ({
+          id: row.id,
+          at: iso(row.created_at) as string,
+          direction: row.direction,
+          text: row.text,
+        })),
+      blocked: blocked.filter(mine).map((row) => ({
+        document: row.document_number,
+        attempts: Number(row.attempts),
+        lastAt: iso(row.last_at) as string,
+      })),
+      phones: phones.map((row) => ({
+        phone: row.phone,
+        clients: row.clients,
+        ownPhone: mine(row),
+      })),
+    };
   }
 }

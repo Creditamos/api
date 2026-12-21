@@ -6,6 +6,7 @@ import { ClientClass } from '../clients/entities/client-class.entity';
 import { Operator } from '../operators/entities/operator.entity';
 import { CreditProposal } from '../proposals/entities/credit-proposal.entity';
 import { ProposalEvent } from '../proposals/entities/proposal-event.entity';
+import { StorageModule } from '../storage/storage.module';
 import { ConsultationLog } from '../whatsapp/entities/consultation-log.entity';
 import { WhatsappProvider } from '../whatsapp/providers/whatsapp.provider';
 import { BotMessage } from './entities/bot-message.entity';
@@ -37,6 +38,7 @@ import { CnpjLookupService } from './services/cnpj-lookup.service';
       ConsultationLog,
     ]),
     BankRoutingModule,
+    StorageModule,
   ],
   providers: [
     BotFlowService,

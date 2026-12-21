@@ -1,5 +1,12 @@
 import { Injectable } from '@nestjs/common';
 
+/** F52: foto ou arquivo recebido; `raw` é a mensagem como a Evolution mandou (usada no download). */
+export interface InboundMedia {
+  kind: 'image' | 'document';
+  fileName?: string;
+  raw: Record<string, unknown>;
+}
+
 export interface ParsedInboundMessage {
   phone: string;
   message: string;
@@ -7,6 +14,7 @@ export interface ParsedInboundMessage {
   isGroup: boolean;
   fromMe: boolean;
   hasText: boolean;
+  media?: InboundMedia;
 }
 
 interface EvolutionMessageBody {
@@ -15,6 +23,8 @@ interface EvolutionMessageBody {
   imageMessage?: { caption?: string };
   videoMessage?: { caption?: string };
   audioMessage?: unknown;
+  documentMessage?: { fileName?: string };
+  documentWithCaptionMessage?: { message?: { documentMessage?: { fileName?: string } } };
   buttonMessage?: { content?: string };
   templateButtonReplyMessage?: { selectedDisplayText?: string };
 }
@@ -66,7 +76,18 @@ export class EvolutionPayloadAdapter {
       isGroup,
       fromMe,
       hasText: text.trim().length > 0,
+      media: this.extractMedia(message),
     };
+  }
+
+  private extractMedia(message: EvolutionMessage): InboundMedia | undefined {
+    const body: EvolutionMessageBody | undefined = message.message;
+    const raw = { key: message.key, message: body } as Record<string, unknown>;
+    if (body?.imageMessage) return { kind: 'image', raw };
+    const document =
+      body?.documentMessage ?? body?.documentWithCaptionMessage?.message?.documentMessage;
+    if (document) return { kind: 'document', fileName: document.fileName, raw };
+    return undefined;
   }
 
   /**

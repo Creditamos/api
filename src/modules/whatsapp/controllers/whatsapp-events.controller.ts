@@ -75,7 +75,7 @@ export class WhatsappEventsController {
       return;
     }
 
-    if (!parsed.hasText) {
+    if (!parsed.hasText && !parsed.media) {
       this.logger.log(`Ignoring non-text message from ${parsed.phone}`);
       return;
     }
@@ -84,6 +84,7 @@ export class WhatsappEventsController {
       phone: parsed.phone,
       message: parsed.message,
       externalId: parsed.messageId,
+      media: parsed.media,
     });
   }
 

@@ -99,7 +99,8 @@ function stageVars(proposal: CreditProposal): StageMessageVars {
       productLineLabel(proposal.productSubclass?.code, proposal.productSubclass?.name) ??
       proposal.product?.name ??
       'crédito',
-    valor: brl(proposal.requestedAmount),
+    // F52: sem valor pedido (Refinanciamento), nunca "R$ 0,00".
+    valor: Number(proposal.requestedAmount) > 0 ? brl(proposal.requestedAmount) : '',
     valorAprovado: brl(proposal.approvedAmount ?? proposal.requestedAmount),
     documentos: proposal.pendingDocuments?.trim() || 'documentos complementares',
     semParceiro: !proposal.partner,
@@ -184,6 +185,16 @@ export function changeStage(
     const money: Money = Money.create(input.approvedAmount);
     if (Number(money.toString()) <= 0) throw new BadRequestException('Valor aprovado inválido.');
     approved = money.toString();
+  }
+
+  // F52: sem valor pedido, a aprovação só vale com o valor que o banco aprovou.
+  if (
+    !health &&
+    target === ProposalStatusEnum.APPROVED &&
+    !approved &&
+    Number(proposal.approvedAmount ?? proposal.requestedAmount) <= 0
+  ) {
+    throw new BadRequestException('Informe o valor aprovado.');
   }
 
   const next: ProposalStatus = current.transitionTo(target);

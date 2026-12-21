@@ -16,6 +16,9 @@
  */
 import 'reflect-metadata';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { MikroORM } from '@mikro-orm/postgresql';
 import { settleAfterResponse } from '../../../common/utils/after-response';
 import mikroOrmConfig from '../../../mikro-orm.config';
@@ -26,7 +29,7 @@ import { ClientProductLine } from '../../clients/entities/client-product-line.en
 import { OperatorRoutingService } from '../../operators/services/operator-routing.service';
 import { ProductSubclass } from '../../products/entities/product-subclass.entity';
 import { PartnerAcceptanceService } from '../../proposals/services/partner-acceptance.service';
-import type { StorageService } from '../../storage/storage.service';
+import { StorageService } from '../../storage/storage.service';
 import type { WhatsappProvider } from '../../whatsapp/providers/whatsapp.provider';
 import { BotSession } from '../entities/bot-session.entity';
 import { PartnerTermAcceptance } from '../entities/partner-term-acceptance.entity';
@@ -81,6 +84,9 @@ export interface Harness {
 export const harness = {} as Harness;
 /** F46: tudo o que o bot mandou no arquivo inteiro (harness.sent é zerado em cada teste). */
 const everySent: string[] = [];
+const uploads: string = mkdtempSync(join(tmpdir(), 'bot-uploads-'));
+/** F52: começo de um JPEG; o tipo é reconhecido pelo conteúdo. */
+const PHOTO: Buffer = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
 
 suite('bot flow: every chat end to end (Postgres)', () => {
   beforeAll(async () => {
@@ -98,17 +104,25 @@ suite('bot flow: every chat end to end (Postgres)', () => {
         harness.sent.push({ phone, text });
         everySent.push(text);
       },
+      downloadMedia: async (raw: Record<string, unknown>) => {
+        if (!raw.bytes) throw new Error('fora do ar');
+        return { buffer: raw.bytes as Buffer };
+      },
     } as unknown as WhatsappProvider;
     harness.receita = new Map();
     const cnpjLookup = {
       lookup: async (cnpj: string): Promise<CnpjLookupResult> =>
         harness.receita.get(cnpj) ?? { status: 'unavailable' },
     } as unknown as CnpjLookupService;
+    // Armazenamento de verdade, numa pasta temporária.
+    process.env.STORAGE_LOCAL_DIR = uploads;
+    const files = new StorageService();
     harness.bot = new BotFlowService(
       harness.orm.em.fork(),
       whatsapp,
       cnpjLookup,
       new BankRoutingService(new OperatorRoutingService()),
+      files,
     );
     harness.signatures = [];
     const storage = {
@@ -131,6 +145,7 @@ suite('bot flow: every chat end to end (Postgres)', () => {
   });
 
   afterAll(async () => {
+    rmSync(uploads, { recursive: true, force: true });
     const conn = harness.orm.em.getConnection();
     for (const doc of harness.documents) {
       await conn.execute(
@@ -246,6 +261,13 @@ suite('bot flow: every chat end to end (Postgres)', () => {
     return harness.sent.slice(before).map((message) => message.text);
   }
 
+  /** F52: o parceiro manda uma foto ou um arquivo. */
+  async function sendFile(phone: string, bytes: Buffer): Promise<string[]> {
+    const before: number = harness.sent.length;
+    await harness.bot.handleMessage(phone, '', { kind: 'image', raw: { bytes } });
+    return harness.sent.slice(before).map((message) => message.text);
+  }
+
   async function step(phone: string): Promise<string | undefined> {
     const session: BotSession | null = await harness.orm.em
       .fork()
@@ -286,6 +308,8 @@ suite('bot flow: every chat end to end (Postgres)', () => {
     expect(text).not.toMatch(/undefined|null|NaN|\[object/);
     expect(text).not.toContain('```');
     expect(text).not.toContain('"0"');
+    expect(text).not.toContain('0 - Cancelar');
+    expect(text).not.toContain('R$ 0,00');
   }
 
   /** Resposta válida para a pergunta, pelo texto dela. */
@@ -306,12 +330,9 @@ suite('bot flow: every chat end to end (Postgres)', () => {
       [/e-mail/i, () => 'maria@example.com'],
       [/tipo do bem/, () => '1'],
       [/está quitado/, () => '1'],
-      [/no nome de quem/, () => '1'],
       [/placa do veículo/, () => 'BRA2E19'],
       [/marca e o modelo/, () => 'Volvo FH 540'],
       [/ano de fabricação/, () => '2020'],
-      [/valor estimado do veículo/, () => '400000'],
-      [/Quanto o cliente quer receber/, () => '300000'],
       [/valor total do bem/, () => '200000'],
       [/valor da entrada/, () => '20000'],
       [/banco da conta corrente/, () => '341'],
@@ -348,7 +369,9 @@ suite('bot flow: every chat end to end (Postgres)', () => {
       repeated = question === previous ? repeated + 1 : 0;
       expect(repeated).toBeLessThan(2);
       previous = question;
-      replies = await say(phone, answerFor(question, plan));
+      replies = /documento do veículo\.$/.test(question)
+        ? await sendFile(phone, PHOTO)
+        : await say(phone, answerFor(question, plan));
       expect(replies.length).toBeGreaterThan(0);
     }
     throw new Error('A conversa não chegou ao resumo');

@@ -92,6 +92,8 @@ export async function revokePendingOperatorTerms(
 export function proposalValueLabel(proposal: CreditProposal): string {
   const lives: number | undefined = proposal.healthQuote?.livesCount;
   if (proposal.healthQuote) return lives ? `${lives} ${lives === 1 ? 'vida' : 'vidas'}` : '';
+  // F52: o Refinanciamento chega sem valor; o operador define com o cliente.
+  if (Number(proposal.requestedAmount) <= 0) return 'valor a definir';
   return toBrl(proposal.requestedAmount);
 }
 

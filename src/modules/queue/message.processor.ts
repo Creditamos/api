@@ -2,12 +2,14 @@ import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
 import type { Job } from 'bullmq';
 import { BotFlowService } from '../bot-flow/services/bot-flow.service';
+import type { InboundMedia } from '../whatsapp/adapters/evolution-payload.adapter';
 import { MESSAGE_PROCESSING_QUEUE } from './queue.constants';
 
 interface ProcessCommandJob {
   phone: string;
   message: string;
   externalId?: string;
+  media?: InboundMedia;
 }
 
 /**
@@ -26,12 +28,12 @@ export class MessageProcessor extends WorkerHost {
   }
 
   public async process(job: Job<ProcessCommandJob>): Promise<void> {
-    const { phone, message } = job.data;
+    const { phone, message, media } = job.data;
 
     this.logger.log(`Processing message from ${phone} (job: ${job.id})`);
 
     try {
-      await this.botFlowService.handleMessage(phone, message);
+      await this.botFlowService.handleMessage(phone, message, media);
     } catch (error: unknown) {
       this.logger.error(
         `Failed to process message from ${phone} (job: ${job.id}, attempt: ${job.attemptsMade + 1})`,

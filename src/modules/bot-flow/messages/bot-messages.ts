@@ -179,32 +179,17 @@ export const VEHICLE_PAID_PROMPT: string =
 export const REFI_NOT_PAID_MESSAGE: string =
   'O Refinanciamento é só para veículos quitados e sem restrições.';
 
-export function vehicle_owner_prompt(corporate: boolean): string {
-  return (
-    'O veículo está no nome de quem?\n' +
-    `1 - ${corporate ? 'Da empresa' : 'Do cliente'}\n` +
-    '2 - De um parente de 1º grau (pai, mãe, filho, cônjuge)\n' +
-    '3 - De outra pessoa ou empresa'
-  );
-}
-
-export const REFI_THIRD_PARTY_MESSAGE: string =
-  'Para o Refinanciamento, o veículo precisa estar no nome do cliente ou de um parente de 1º grau.';
-
 /** Depois de "não quitado" ou "de terceiro": outro produto, se o parceiro tiver. */
 export const REFI_OTHER_PRODUCT_MESSAGE: string = 'Se quiser, podemos seguir com outro produto.';
 
 export const REFI_ONLY_PRODUCT_MESSAGE: string =
   'Esta indicação foi encerrada. Para fazer outra, mande um oi.';
 
-export const REFI_LICENSE_PLATE_PROMPT: string =
-  'Digite a placa do veículo (padrão Mercosul, ex.: BRA2E19).';
-
 export const VEHICLE_MODEL_PROMPT: string =
-  'Qual a marca e o modelo do veículo? (ex.: Fiat Strada Freedom)';
+  'Qual a marca e o modelo do bem? (ex.: Fiat Strada Freedom)';
 
 export const INVALID_VEHICLE_MODEL_MESSAGE: string =
-  'Digite a marca e o modelo do veículo (ex.: Fiat Strada Freedom).';
+  'Digite a marca e o modelo do bem (ex.: Fiat Strada Freedom).';
 
 export const VEHICLE_YEAR_PROMPT: string = 'Qual o ano de fabricação? (ex.: 2019)';
 
@@ -212,17 +197,37 @@ export function invalid_vehicle_year_message(maxYear: number): string {
   return `Ano inválido. Digite o ano de fabricação com 4 números, entre 1950 e ${maxYear}.`;
 }
 
-export const VEHICLE_VALUE_PROMPT: string =
-  'Qual o valor estimado do veículo? Pode ser o valor de mercado ou da tabela FIPE.';
+/** F52: no Refinanciamento, o documento substitui titular, placa, modelo, ano e valores. */
+export const VEHICLE_DOCUMENT_PROMPT: string =
+  'Agora envie uma foto ou o PDF do documento do veículo.';
 
-export const REFI_REQUESTED_PROMPT: string = 'Quanto o cliente quer receber?';
+export const VEHICLE_DOCUMENT_MISSING_MESSAGE: string =
+  'Para continuar, preciso do documento do veículo. Envie uma foto ou o PDF por aqui.';
 
-export function refi_requested_too_high_message(vehicleValue: string): string {
-  return `O valor pedido não pode passar do valor estimado do veículo (${vehicleValue}). Tente novamente.`;
+export const VEHICLE_DOCUMENT_INVALID_MESSAGE: string =
+  'Não consegui usar esse arquivo. Envie uma foto ou um PDF de até 10 MB.';
+
+export const VEHICLE_DOCUMENT_DOWNLOAD_FAILED_MESSAGE: string =
+  'Não consegui receber o arquivo. Envie de novo, por favor.';
+
+/** A segunda foto (ex.: o verso) chega quando o resumo já apareceu. */
+export function vehicle_document_added_message(count: number): string {
+  return (
+    `Recebi mais um arquivo do documento do veículo (${count} no total).\n\n` +
+    '1 - Confirmar e enviar\n2 - Corrigir\nX - Cancelar'
+  );
 }
 
-export const REFI_OVER_90_NOTICE: string =
-  'Os bancos costumam liberar até 90% do valor do veículo; o valor final depende da análise.';
+export function vehicle_document_limit_message(limit: number): string {
+  return (
+    `Já recebi ${limit} arquivos, que é o limite. ` +
+    'Digite 1 para confirmar e enviar, 2 para corrigir ou X para cancelar.'
+  );
+}
+
+/** O arquivo não chegou ao operador: ele não pode ficar sem saber. */
+export const OPERATOR_DOCUMENT_FAILED_MESSAGE: string =
+  'Não consegui enviar o documento do veículo por aqui. Peça o arquivo à Creditamos.';
 
 export const LICENSE_PLATE_PROMPT: string =
   'Digite a placa do veículo (padrão Mercosul, ex.: BRA2E19).\n' +
@@ -246,9 +251,6 @@ export function down_payment_too_high_message(assetValue: string): string {
 
 export const VEHICLE_PAID_INVALID_MESSAGE: string =
   'Não entendi. Digite 1 se o veículo estiver quitado ou 2 se não estiver.';
-
-export const VEHICLE_OWNER_INVALID_MESSAGE: string =
-  'Não entendi. Digite 1, 2 ou 3, conforme o nome em que o veículo está.';
 
 /** F13: conta corrente do cliente (na PJ, a conta da empresa). */
 export function bank_code_prompt(corporate: boolean): string {
@@ -284,7 +286,7 @@ export function person_type_invalid_message(): string {
 export function confirmation_message(summary: string): string {
   return (
     `Confira os dados antes de enviar a indicação:\n\n${summary}\n\n` +
-    '1 - Confirmar e enviar\n2 - Corrigir\n0 - Cancelar'
+    '1 - Confirmar e enviar\n2 - Corrigir\nX - Cancelar'
   );
 }
 
@@ -346,7 +348,10 @@ function aceiteTarget(companyName?: string | null): string {
  */
 export function aceite_message(input: AceiteMessageInput): string {
   const value: string = input.value.trim();
-  const formattedValue: string = value.startsWith('R$') ? value : `R$ ${value}`;
+  // F52: sem valor pedido (Refinanciamento), a frase termina no destinatário.
+  const amount: string = value
+    ? `, no valor de ${value.startsWith('R$') ? value : `R$ ${value}`}`
+    : '';
   const product: string = input.productName?.trim() ? ` de ${input.productName.trim()}` : '';
   // F41: proposta do painel (sem parceiro) não fala em indicação de parceiro.
   const opening: string = aceiteOpening(
@@ -355,7 +360,7 @@ export function aceite_message(input: AceiteMessageInput): string {
     `A Creditamos registrou uma solicitação${product}`,
   );
   return (
-    `Olá, ${input.clientName}! ${opening} ${aceiteTarget(input.companyName)}, no valor de ${formattedValue}.\n\n` +
+    `Olá, ${input.clientName}! ${opening} ${aceiteTarget(input.companyName)}${amount}.\n\n` +
     'Para seguir, confira os dados e autorize a pesquisa no link abaixo:\n\n' +
     input.url
   );
@@ -651,10 +656,10 @@ export const HEALTH_STAGE_MESSAGES: Partial<
 export const STAGE_MESSAGES: Record<ProposalStage, { partner: StageText; client: StageText }> = {
   CLIENT_AUTHORIZED: {
     partner: (v) =>
-      `Olá, ${v.parceiro}! ${v.cliente} autorizou a indicação ${v.codigo} (${v.produto}, ${v.valor}). ` +
+      `Olá, ${v.parceiro}! ${v.cliente} autorizou a indicação ${v.codigo} (${[v.produto, v.valor].filter(Boolean).join(', ')}). ` +
       'A proposta já está em análise, e vamos te avisar por aqui a cada etapa.',
     client: (v) =>
-      `Olá, ${v.cliente}! Recebemos sua autorização para a solicitação ${v.codigo} (${v.produto}, ${v.valor}). ` +
+      `Olá, ${v.cliente}! Recebemos sua autorização para a solicitação ${v.codigo} (${[v.produto, v.valor].filter(Boolean).join(', ')}). ` +
       'Agora vamos buscar a melhor condição para você e avisaremos por aqui a cada etapa.',
   },
   CLIENT_DECLINED: {

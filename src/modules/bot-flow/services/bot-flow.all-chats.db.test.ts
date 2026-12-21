@@ -417,8 +417,12 @@ suite('bot flow: every chat end to end (Postgres)', () => {
     await createPartner('Parceiro Cancela', cancels, ['1.1', '1.7']);
     await startIndication(cancels);
     await say(cancels, '1');
+    // F50: o "0" não cancela mais; é só uma resposta inválida.
+    const zero: string[] = await say(cancels, '0');
+    zero.forEach(checkText);
+    expect(zero.join('\n')).not.toContain('Indicação cancelada');
     await say(cancels, '1');
-    const cancelled: string[] = await say(cancels, '0');
+    const cancelled: string[] = await say(cancels, 'X');
     cancelled.forEach(checkText);
     expect(cancelled[0]).toContain('Indicação cancelada');
     const again: string[] = await say(cancels, 'oi');

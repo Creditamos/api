@@ -36,7 +36,6 @@ const SKIP_PLATE_TOKENS: ReadonlySet<string> = new Set([
   'não',
   'na',
   'n/a',
-  'x',
   '-',
   'sem',
   'nenhuma',

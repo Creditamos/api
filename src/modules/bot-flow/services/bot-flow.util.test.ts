@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import {
   botLinesFor,
+  isSkipPlate,
   isValidPersonName,
   parseAccount,
   parseAgency,
@@ -205,5 +206,17 @@ describe('isValidPersonName (F43)', () => {
     expect(isValidPersonName('-')).toBe(false);
     expect(isValidPersonName('Oi')).toBe(false);
     expect(isValidPersonName('Bianca 2')).toBe(false);
+  });
+});
+
+describe('isSkipPlate (F50)', () => {
+  it('keeps 0 and SEM PLACA as "no plate"', () => {
+    expect(isSkipPlate('0')).toBe(true);
+    expect(isSkipPlate('SEM PLACA')).toBe(true);
+  });
+
+  it('does not take X as "no plate", because X cancels the indication', () => {
+    expect(isSkipPlate('x')).toBe(false);
+    expect(isSkipPlate('X')).toBe(false);
   });
 });

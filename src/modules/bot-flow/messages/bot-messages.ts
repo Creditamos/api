@@ -6,9 +6,9 @@ export const PHONE_NOT_REGISTERED_MESSAGE: string =
   'Chame a gente pelo WhatsApp que está no seu cadastro de parceiro. Se ainda não é parceiro, ' +
   'fale com nosso time em creditamos.com.br.';
 
-/** D20: o "0" é explicado uma vez, no começo da indicação, e não nas mensagens de erro. */
+/** D20/F50: o "X" é explicado uma vez, no começo da indicação, e não nas mensagens de erro. */
 export const CANCEL_TIP_MESSAGE: string =
-  'Se quiser cancelar a indicação, é só digitar 0 a qualquer momento.';
+  'Se quiser cancelar a indicação, é só digitar X a qualquer momento.';
 
 export const INDICATION_CANCELLED_MESSAGE: string =
   'Indicação cancelada. Quando quiser começar outra, é só mandar um oi.';
@@ -301,7 +301,7 @@ export function correction_menu_invalid_message(count: number): string {
 export const CLIENT_NAME_EDIT_PROMPT: string = 'Digite o nome completo do cliente.';
 
 export const CONFIRMATION_INVALID_MESSAGE: string =
-  'Não entendi. Digite 1 para confirmar e enviar, 2 para corrigir ou 0 para cancelar.';
+  'Não entendi. Digite 1 para confirmar e enviar, 2 para corrigir ou X para cancelar.';
 
 /** F43: "Corrigir" refaz os dados do cliente, com o mesmo produto e o mesmo termo. */
 export const CORRECTION_PROMPT: string =

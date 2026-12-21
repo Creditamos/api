@@ -200,7 +200,16 @@ const SESSION_TTL_MS: number = 30 * 60 * 1000;
 const CONSUMIDOR_FINAL_CLASS_CODE: string = '1';
 const PARCEIRO_CLASS_CODE: string = '2';
 const PARTNER_SUBCLASS_CODE: string = '1.11';
-const CANCEL_COMMANDS: string[] = ['0', 'sair', 'cancelar', 'reiniciar', 'menu'];
+/** F50: o parceiro cancela com X (antes era 0, que confundia com "sem placa" e "sem entrada"). */
+const CANCEL_COMMANDS: string[] = ['x', 'sair', 'cancelar', 'reiniciar', 'menu'];
+/** No fluxo do operador, o 0 continua voltando ao menu de propostas. */
+const OPERATOR_BACK_COMMANDS: string[] = ['0', ...CANCEL_COMMANDS];
+const OPERATOR_STEPS: string[] = [
+  'OPERATOR_DECISION',
+  'OPERATOR_REJECT_REASON',
+  'OPERATOR_DOCUMENTS',
+  'OPERATOR_APPROVED_AMOUNT',
+];
 
 /** F16: propostas que o operador acompanha pelo WhatsApp até o crédito liberado. */
 const OPERATOR_OPEN_STATUSES: readonly ProposalStatusEnum[] = [
@@ -410,21 +419,17 @@ export class BotFlowService {
 
   /** Comandos de cancelar e voltar ao menu; o resto segue o passo da conversa. */
   private async route(context: FlowContext): Promise<void> {
-    if (this.isCancelCommand(context.text, context.session.currentStep)) {
-      if (
-        context.session.currentStep === 'OPERATOR_DECISION' ||
-        context.session.currentStep === 'OPERATOR_REJECT_REASON' ||
-        context.session.currentStep === 'OPERATOR_DOCUMENTS' ||
-        context.session.currentStep === 'OPERATOR_APPROVED_AMOUNT'
-      ) {
-        this.logger.log(
-          `Operator command "${context.text}" during OPERATOR_DECISION, going back to menu`,
-        );
-        context.session.setCurrentStep('OPERATOR_SELECT');
-        await this.sendOperatorMenu(context);
-        return;
-      }
+    const command: string = context.text.trim().toLowerCase();
+    const step: string | undefined = context.session.currentStep;
 
+    if (step && OPERATOR_STEPS.includes(step) && OPERATOR_BACK_COMMANDS.includes(command)) {
+      this.logger.log(`Operator command "${context.text}" during ${step}, going back to menu`);
+      context.session.setCurrentStep('OPERATOR_SELECT');
+      await this.sendOperatorMenu(context);
+      return;
+    }
+
+    if (CANCEL_COMMANDS.includes(command)) {
       context.session.reset();
       this.reply(context.outbox, context.phone, INDICATION_CANCELLED_MESSAGE);
       return;
@@ -2370,19 +2375,6 @@ export class BotFlowService {
     return (
       client.subclass?.code === PARTNER_SUBCLASS_CODE || client.class?.code === PARCEIRO_CLASS_CODE
     );
-  }
-
-  private isCancelCommand(text: string, currentStep?: string): boolean {
-    const normalized = text.trim().toLowerCase();
-
-    if (normalized === '0') {
-      const exemptedSteps = ['AWAITING_LICENSE_PLATE', 'AWAITING_DOWN_PAYMENT'];
-      if (currentStep && exemptedSteps.includes(currentStep)) {
-        return false;
-      }
-    }
-
-    return CANCEL_COMMANDS.includes(normalized);
   }
 
   private async logConsultation(

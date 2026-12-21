@@ -424,9 +424,9 @@ suite('bot flow (Postgres)', () => {
       const clientCpf: string = cpf(`6${unique().slice(-7)}4`);
       harness.documents.push(clientCpf);
 
-      // D20: o "0" é explicado uma vez, no começo da indicação.
+      // D20/F50: o "X" é explicado uma vez, no começo da indicação.
       expect((await startIndication(phone)).join('\n')).toContain(
-        'Se quiser cancelar a indicação, é só digitar 0 a qualquer momento.',
+        'Se quiser cancelar a indicação, é só digitar X a qualquer momento.',
       );
       await say(phone, '1'); // CDC
       await say(phone, '1'); // Pessoa Física
@@ -778,7 +778,7 @@ suite('bot flow (Postgres)', () => {
       const phone: string = newPhone();
       await createPartner('Parceiro Reuso', phone);
       await startIndication(phone);
-      await say(phone, '0'); // cancela esta indicação
+      await say(phone, 'x'); // F50: cancela esta indicação
       await say(phone, 'oi');
       const term: PartnerTermAcceptance = await pendingTerm(phone);
 
@@ -795,7 +795,7 @@ suite('bot flow (Postgres)', () => {
         proposalId[0].id,
         term.id,
       ]);
-      await say(phone, '0');
+      await say(phone, 'X');
       await say(phone, 'oi');
       const next: PartnerTermAcceptance = await pendingTerm(phone);
       expect(next.id).not.toBe(term.id);
@@ -1166,7 +1166,7 @@ suite('bot flow (Postgres)', () => {
     expect(everySent.length).toBeGreaterThan(100);
     for (const text of everySent) {
       expect(text).not.toContain('```');
-      // D20: o "0" só aparece no aviso do começo da indicação.
+      // D20: o "0" não aparece entre aspas em nenhuma mensagem.
       expect(text).not.toContain('"0"');
       expect(text).not.toMatch(/\*[^\s*][^*]*\*/);
     }

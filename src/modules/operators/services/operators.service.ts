@@ -341,7 +341,7 @@ export class OperatorsService {
       isActive: true,
     });
     if (!supplier) {
-      throw new BadRequestException('Fornecedor não encontrado ou inativo.');
+      throw new BadRequestException('Banco não encontrado ou inativo.');
     }
     return supplier;
   }

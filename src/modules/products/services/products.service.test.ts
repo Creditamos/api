@@ -31,7 +31,7 @@ describe('F35 — fornecedor inativo', () => {
   it('recusa criar produto de fornecedor inativo', async () => {
     const { service, em } = build();
     // biome-ignore lint/suspicious/noExplicitAny: DTO parcial do teste
-    await expect(service.create(dto as any)).rejects.toThrow('Fornecedor inativo');
+    await expect(service.create(dto as any)).rejects.toThrow('Banco inativo');
     expect(em.persist).not.toHaveBeenCalled();
   });
 
@@ -39,7 +39,7 @@ describe('F35 — fornecedor inativo', () => {
     const product = { id: 'p', code: 'P1', name: 'Produto', supplier: ACTIVE };
     const { service, em } = build(product);
     await expect(service.update('p', { supplier_id: INACTIVE.id })).rejects.toThrow(
-      'Fornecedor inativo',
+      'Banco inativo',
     );
     expect(product.supplier).toBe(ACTIVE);
     expect(em.flush).not.toHaveBeenCalled();

@@ -37,10 +37,10 @@ export class ProductsService {
   private async activeSupplier(id: string): Promise<Supplier> {
     const supplier: Supplier | null = await this.supplierRepo.findOne({ id });
     if (!supplier) {
-      throw new BadRequestException(`Fornecedor não encontrado: ${id}`);
+      throw new BadRequestException(`Banco não encontrado: ${id}`);
     }
     if (!supplier.isActive) {
-      throw new BadRequestException('Fornecedor inativo: reative-o para cadastrar produtos.');
+      throw new BadRequestException('Banco inativo: reative-o para cadastrar produtos.');
     }
     return supplier;
   }
@@ -95,7 +95,7 @@ export class ProductsService {
     });
     if (existingCode) {
       throw new ConflictException(
-        `Já existe um produto com o código "${data.code}" para este fornecedor.`,
+        `Já existe um produto com o código "${data.code}" para este banco.`,
       );
     }
 
@@ -152,7 +152,7 @@ export class ProductsService {
       });
       if (existingCode && existingCode.id !== product.id) {
         throw new ConflictException(
-          `Já existe um produto com o código "${data.code}" para este fornecedor.`,
+          `Já existe um produto com o código "${data.code}" para este banco.`,
         );
       }
       product.code = data.code.trim();

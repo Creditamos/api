@@ -2433,7 +2433,7 @@ export class BotFlowService {
         `Cliente: ${proposal.client.name}`,
         `Documento: ${Document.create(proposal.client.documentNumber).getFormatted()}`,
         `Telefone: ${proposal.client.phone}`,
-        `Fornecedor: ${proposal.supplier?.name ?? '—'}`,
+        `Banco: ${proposal.supplier?.name ?? '—'}`,
         healthQuoteSummary(proposal.healthQuote),
       ].join('\n');
     }
@@ -2446,7 +2446,7 @@ export class BotFlowService {
       `Documento: ${Document.create(proposal.client.documentNumber).getFormatted()}`,
       `Telefone: ${proposal.client.phone}`,
       ...(proposal.product ? [`Produto: ${proposal.product.code} - ${proposal.product.name}`] : []),
-      `Fornecedor: ${proposal.supplier?.name ?? '—'}`,
+      `Banco: ${proposal.supplier?.name ?? '—'}`,
       `Valor do crédito: ${Number(proposal.requestedAmount) > 0 ? toBrl(proposal.requestedAmount) : 'a definir com o cliente'}`,
       ...(proposal.downPayment
         ? [`Valor da entrada: ${toBrl(proposal.getDownPayment()?.toString() ?? '0')}`]

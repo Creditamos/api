@@ -55,7 +55,7 @@ const FIELD_LABELS: Readonly<Record<string, string>> = {
   status: 'Status',
   subclass_id: 'Subclasse',
   subgroup_id: 'Subgrupo',
-  supplier_id: 'Fornecedor',
+  supplier_id: 'Banco',
 };
 
 export function fieldLabel(property: string): string {
@@ -178,9 +178,9 @@ const RESOURCE_LABELS: Readonly<Record<string, string>> = {
   roles: 'Perfis',
   scopes: 'Permissões',
   signature: 'Assinatura',
-  supplier: 'Fornecedor',
-  'supplier class': 'Classe do fornecedor',
-  'supplier subclass': 'Subclasse do fornecedor',
+  supplier: 'Banco',
+  'supplier class': 'Classe do banco',
+  'supplier subclass': 'Subclasse do banco',
   user: 'Usuário',
 };
 
@@ -189,8 +189,8 @@ const FEMININE: ReadonlySet<string> = new Set([
   'Subclasse',
   'Proposta',
   'Assinatura',
-  'Classe do fornecedor',
-  'Subclasse do fornecedor',
+  'Classe do banco',
+  'Subclasse do banco',
   'Permissões',
 ]);
 
@@ -207,7 +207,7 @@ const ALREADY_IN_USE_LABELS: Readonly<Record<string, string>> = {
   'operator email': 'Este e-mail já está em uso por outro operador.',
   'operator cpf': 'Este CPF já está cadastrado para outro operador.',
   'operator code': 'Este código já está em uso por outro operador.',
-  'supplier code': 'Este código já está em uso por outro fornecedor.',
+  'supplier code': 'Este código já está em uso por outro banco.',
   'role name': 'Já existe um perfil com este nome.',
   'client class code': 'Este código já está em uso por outra classe.',
   'client subclass code': 'Este código já está em uso por outra subclasse.',

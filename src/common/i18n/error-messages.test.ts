@@ -11,7 +11,7 @@ describe('P52 — mensagens em português', () => {
     expect(translateErrorMessage('Client class not found: 123')).toBe('Classe não encontrada.');
     expect(translateErrorMessage('Roles not found: a, b')).toBe('Perfis não encontrados.');
     expect(translateErrorMessage('Supplier code already in use: 341')).toBe(
-      'Este código já está em uso por outro fornecedor.',
+      'Este código já está em uso por outro banco.',
     );
     expect(translateErrorMessage('Internal server error')).toContain('Erro inesperado');
     expect(translateErrorMessage('Cannot transition from REJECTED to APPROVED')).toBe(
@@ -26,7 +26,7 @@ describe('P52 — mensagens em português', () => {
     const { messages, errors: byField } = validationErrorsToMessages(errors);
 
     expect(messages).toContain('Nome completo: informe ao menos 3 caracteres.');
-    expect(messages).toContain('Fornecedor: preenchimento obrigatório.');
+    expect(messages).toContain('Banco: preenchimento obrigatório.');
     expect(messages).toContain('Código: preenchimento obrigatório.');
     expect(byField.full_name).toHaveLength(1);
     expect(messages).toContain('O campo "extra" não é aceito aqui.');

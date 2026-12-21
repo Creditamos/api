@@ -53,7 +53,22 @@ export interface PartnerBotActivity {
   /** As últimas mensagens, da mais antiga para a mais nova. */
   messages: { id: string; at: string; direction: 'IN' | 'OUT'; text: string }[];
   /** CPF ou CNPJ já cadastrado que ele tentou indicar (guardado por 90 dias). */
-  blocked: { document: string; attempts: number; lastAt: string }[];
+  blocked: {
+    document: string;
+    attempts: number;
+    lastAt: string;
+    /** F55: cadastro ativo com este CPF ou CNPJ, e de quem ele é hoje. */
+    client: { id: string; name: string; isPartner: boolean; agentName: string | null } | null;
+    /** F55: a última liberação deste cliente para o parceiro. */
+    release: {
+      id: string;
+      at: string;
+      by: string | null;
+      transferred: boolean;
+      usedAt: string | null;
+      proposalId: string | null;
+    } | null;
+  }[];
   /** Telefone de cliente repetido em clientes diferentes, ou igual ao do parceiro. */
   phones: { phone: string; clients: string[]; ownPhone: boolean }[];
 }
@@ -248,6 +263,10 @@ export class PartnersService {
             [key],
           )
         : [];
+    const details = await this.blockedDetails(
+      id,
+      blocked.map((row) => row.document_number),
+    );
     const phones: { phone: string; clients: string[] }[] = await conn.execute(
       `SELECT min(p.responsible_phone) AS phone, json_agg(DISTINCT c.name) AS clients
          FROM credit_proposals p JOIN clients c ON c.id = p.client_id
@@ -272,6 +291,8 @@ export class PartnersService {
         document: row.document_number,
         attempts: Number(row.attempts),
         lastAt: iso(row.last_at) as string,
+        client: details.get(row.document_number)?.client ?? null,
+        release: details.get(row.document_number)?.release ?? null,
       })),
       phones: phones.map((row) => ({
         phone: row.phone,
@@ -279,5 +300,65 @@ export class PartnersService {
         ownPhone: mine(row),
       })),
     };
+  }
+
+  /** F55: o cadastro de cada CPF ou CNPJ bloqueado e a última liberação para o parceiro. */
+  private async blockedDetails(
+    partnerId: string,
+    documents: string[],
+  ): Promise<Map<string, Pick<PartnerBotActivity['blocked'][number], 'client' | 'release'>>> {
+    if (documents.length === 0) return new Map();
+    const rows: {
+      document_number: string;
+      client_id: string;
+      client_name: string;
+      is_partner: boolean | null;
+      agent_name: string | null;
+      release_id: string | null;
+      released_at: Date | string | null;
+      released_by: string | null;
+      transferred: boolean | null;
+      used_at: Date | string | null;
+      proposal_id: string | null;
+    }[] = await this.em.getConnection().execute(
+      `SELECT c.document_number, c.id AS client_id, c.name AS client_name,
+              (k.code = '${PARTNER_CLASS_CODE}') AS is_partner, a.name AS agent_name,
+              r.id AS release_id, r.created_at AS released_at, u.name AS released_by,
+              r.transferred, r.used_at, r.proposal_id
+         FROM clients c
+         LEFT JOIN client_classes k ON k.id = c.class_id
+         LEFT JOIN clients a ON a.id = c.master_agent_id
+         LEFT JOIN LATERAL (
+           SELECT * FROM indication_releases ir
+            WHERE ir.client_id = c.id AND ir.partner_id = ? AND ir.cancelled_at IS NULL
+            ORDER BY ir.created_at DESC LIMIT 1
+         ) r ON TRUE
+         LEFT JOIN users u ON u.id = r.released_by
+        WHERE c.is_active AND c.document_number IN (${documents.map(() => '?').join(', ')})`,
+      [partnerId, ...documents],
+    );
+    return new Map(
+      rows.map((row) => [
+        row.document_number,
+        {
+          client: {
+            id: row.client_id,
+            name: row.client_name,
+            isPartner: row.is_partner === true,
+            agentName: row.agent_name,
+          },
+          release: row.release_id
+            ? {
+                id: row.release_id,
+                at: iso(row.released_at) as string,
+                by: row.released_by,
+                transferred: row.transferred === true,
+                usedAt: iso(row.used_at),
+                proposalId: row.proposal_id,
+              }
+            : null,
+        },
+      ]),
+    );
   }
 }

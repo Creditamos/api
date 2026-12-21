@@ -8,7 +8,7 @@ interface ScopeCatalogResource {
 }
 
 const SCOPE_CATALOG: readonly ScopeCatalogResource[] = [
-  { resource: 'clients', actions: ['read', 'create', 'update', 'delete'] },
+  { resource: 'clients', actions: ['read', 'create', 'update', 'delete', 'release'] },
   { resource: 'proposals', actions: ['read', 'create', 'update', 'delete', 'approve', 'reject'] },
   { resource: 'suppliers', actions: ['read', 'create', 'update', 'delete'] },
   { resource: 'operators', actions: ['read', 'create', 'update', 'delete'] },

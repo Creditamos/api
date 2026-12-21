@@ -26,7 +26,8 @@ export class WhatsappProvider {
     this.apiToken = requireEnv('WHATSAPP_API_TOKEN');
   }
 
-  public async sendMessage(phone: string, text: string): Promise<void> {
+  /** Não lança: devolve false se a mensagem não saiu. */
+  public async sendMessage(phone: string, text: string): Promise<boolean> {
     const payload: SendTextPayload = {
       number: this.toEvolutionNumber(phone),
       text,
@@ -41,6 +42,7 @@ export class WhatsappProvider {
         },
         timeout: 10000,
       });
+      return true;
     } catch (error) {
       this.logger.error(`Failed to send WhatsApp message to ${phone}`, (error as Error).stack);
       if (error instanceof AxiosError) {
@@ -50,6 +52,7 @@ export class WhatsappProvider {
           )}`,
         );
       }
+      return false;
     }
   }
 

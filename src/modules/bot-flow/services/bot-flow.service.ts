@@ -20,6 +20,7 @@ import {
 import { Client } from '../../clients/entities/client.entity';
 import { ClientClass, type ClientPersonType } from '../../clients/entities/client-class.entity';
 import { ClientProductLine } from '../../clients/entities/client-product-line.entity';
+import { IndicationRelease } from '../../clients/entities/indication-release.entity';
 import { nextClientCode } from '../../clients/utils/client-code.util';
 import { Operator } from '../../operators/entities/operator.entity';
 import { ProductSubclass } from '../../products/entities/product-subclass.entity';
@@ -74,6 +75,7 @@ import {
   BIRTH_DATE_UNDERAGE_MESSAGE,
   bank_code_prompt,
   birth_date_prompt,
+  blocked_indication_notice,
   CANCEL_TIP_MESSAGE,
   CLIENT_CNPJ_PROMPT,
   CLIENT_NAME_EDIT_PROMPT,
@@ -148,6 +150,7 @@ import {
   REFI_ONLY_PRODUCT_MESSAGE,
   REFI_OTHER_PRODUCT_MESSAGE,
   RESPONSIBLE_NAME_PROMPT,
+  released_client_message,
   responsible_email_prompt,
   responsible_phone_prompt,
   SUPPORT_REQUESTED_MESSAGE,
@@ -322,7 +325,18 @@ const TEMP = {
   /** F52: arquivos do documento do veículo e o id da proposta que vai recebê-los. */
   vehicleDocuments: VEHICLE_DOCUMENTS_KEY,
   draftProposalId: 'draftProposalId',
+  /** F55: dados que vêm do cadastro de um cliente liberado; o bot não pergunta nem mostra. */
+  keptData: 'keptData',
 } as const;
+
+/** F55: o que pode vir do cadastro, e onde cada dado fica na conversa. */
+type KeptData = 'birth' | 'phone' | 'email' | 'account';
+const KEPT_KEYS: Record<KeptData, readonly string[]> = {
+  birth: [TEMP.birthDate],
+  phone: [TEMP.responsiblePhone],
+  email: [TEMP.responsibleEmail],
+  account: [TEMP.bankCode, TEMP.agency, TEMP.account, TEMP.accountDigit],
+};
 
 interface OutboundMessage {
   phone: string;
@@ -518,6 +532,12 @@ export class BotFlowService {
    * item ("Refazer tudo") é tratado à parte.
    */
   private editItems(session: BotSession): EditItem[] {
+    // F55: o que vem do cadastro só o administrador muda, no painel.
+    const kept: readonly string[] = this.keptData(session);
+    return this.allEditItems(session).filter((item) => !kept.includes(item.key));
+  }
+
+  private allEditItems(session: BotSession): EditItem[] {
     const corporate: boolean = this.isCorporateIndication(session);
     const product: ProductType | undefined = session.getTempDataKey<ProductType>(TEMP.productType);
     const items: EditItem[] = corporate
@@ -1127,14 +1147,15 @@ export class BotFlowService {
     }
 
     // F43: empresa já cadastrada é avisada antes de consultar a Receita.
-    if (await this.hasActiveClient(em, document.value)) {
+    const { blocked, released } = await this.checkRegistered(em, session, document.value);
+    if (blocked) {
       session.setTempData(TEMP.duplicateDocument, `cnpj:${document.value}`);
-      await this.logConsultation(em, phone, document.value, 'DUPLICATE');
       this.reply(
         outbox,
         phone,
         client_already_registered_message(document.getFormatted(), 'cnpj', this.hasSupportPhone()),
       );
+      await this.registerBlocked(context, blocked, 'cnpj');
       return;
     }
     session.clearTempDataKey(TEMP.duplicateDocument);
@@ -1147,6 +1168,7 @@ export class BotFlowService {
     }
 
     session.setTempData(TEMP.clientDocument, document.value);
+    await this.useRegisteredData(context, released, 'cnpj');
 
     if (result.status === 'unavailable') {
       session.clearTempDataKey(TEMP.clientName);
@@ -1214,21 +1236,25 @@ export class BotFlowService {
     }
 
     // F43: na PF, o CPF é do cliente; com cadastro ativo, avisa já aqui.
-    if (!this.isCorporateIndication(session) && (await this.hasActiveClient(em, document.value))) {
+    const corporate: boolean = this.isCorporateIndication(session);
+    const { blocked, released } = corporate
+      ? { blocked: null, released: null }
+      : await this.checkRegistered(em, session, document.value);
+    if (blocked) {
       session.setTempData(TEMP.duplicateDocument, `cpf:${document.value}`);
-      await this.logConsultation(em, phone, document.value, 'DUPLICATE');
       this.reply(
         outbox,
         phone,
         client_already_registered_message(document.getFormatted(), 'cpf', this.hasSupportPhone()),
       );
+      await this.registerBlocked(context, blocked, 'cpf');
       return;
     }
     session.clearTempDataKey(TEMP.duplicateDocument);
 
     session.setTempData('responsibleCpf', document.value);
-    session.setCurrentStep('AWAITING_BIRTH_DATE');
-    this.reply(outbox, phone, birth_date_prompt(this.isCorporateIndication(session)));
+    if (!corporate) await this.useRegisteredData(context, released, 'cpf');
+    this.askClientData(context, ['birth', 'phone', 'email']);
   }
 
   /** F12/F28: data real e de maior de idade; obriga o parceiro a conhecer o indicado. */
@@ -1246,8 +1272,7 @@ export class BotFlowService {
     }
 
     session.setTempData(TEMP.birthDate, result.value);
-    session.setCurrentStep('AWAITING_RESPONSIBLE_PHONE');
-    this.reply(outbox, phone, responsible_phone_prompt(this.isCorporateIndication(session)));
+    this.askClientData(context, ['phone', 'email']);
   }
 
   private isCorporateIndication(session: BotSession): boolean {
@@ -1265,8 +1290,7 @@ export class BotFlowService {
     }
 
     session.setTempData('responsiblePhone', responsiblePhone);
-    session.setCurrentStep('AWAITING_RESPONSIBLE_EMAIL');
-    this.reply(outbox, phone, responsible_email_prompt(this.isCorporateIndication(session)));
+    this.askClientData(context, ['email']);
   }
 
   private async handleResponsibleEmail(context: FlowContext): Promise<void> {
@@ -1281,6 +1305,32 @@ export class BotFlowService {
     }
 
     session.setTempData('responsibleEmail', email.value);
+    this.askProductData(context);
+  }
+
+  /** F55: a próxima pergunta sobre o cliente, pulando o que já está no cadastro dele. */
+  private askClientData(context: FlowContext, pending: ('birth' | 'phone' | 'email')[]): void {
+    const { session, phone, outbox } = context;
+    const corporate: boolean = this.isCorporateIndication(session);
+    const kept: KeptData[] = this.keptData(session);
+    const next = pending.find((item) => !kept.includes(item));
+    if (!next) {
+      this.askProductData(context);
+      return;
+    }
+    const questions: Record<typeof next, [BotStep, string]> = {
+      birth: ['AWAITING_BIRTH_DATE', birth_date_prompt(corporate)],
+      phone: ['AWAITING_RESPONSIBLE_PHONE', responsible_phone_prompt(corporate)],
+      email: ['AWAITING_RESPONSIBLE_EMAIL', responsible_email_prompt(corporate)],
+    };
+    const [step, prompt] = questions[next];
+    session.setCurrentStep(step);
+    this.reply(outbox, phone, prompt);
+  }
+
+  /** Terminados os dados do cliente, começam as perguntas do produto. */
+  private askProductData(context: FlowContext): void {
+    const { session, phone, outbox } = context;
     // F49: corrigindo o e-mail, volta ao resumo sem refazer as perguntas do plano.
     if (session.getTempDataKey<string>(TEMP.editing)) {
       this.askConfirmation(context);
@@ -1594,6 +1644,10 @@ export class BotFlowService {
 
   private askBankCode(context: FlowContext): void {
     const { session, phone, outbox } = context;
+    if (this.keptData(session).includes('account')) {
+      this.askConfirmation(context);
+      return;
+    }
     const corporate: boolean =
       session.getTempDataKey<ClientPersonType>(TEMP.personType) === 'CORPORATE';
     session.setCurrentStep('AWAITING_BANK_CODE');
@@ -1754,12 +1808,10 @@ export class BotFlowService {
       return;
     }
 
-    const alreadyRegistered: Client | null = await em.findOne(Client, {
-      documentNumber: clientDocument,
-      isActive: true,
-    });
-
-    if (alreadyRegistered) {
+    // F55: com a liberação do gestor, a indicação usa o cadastro que já existe.
+    const { blocked, released } = await this.checkRegistered(em, session, clientDocument);
+    if (blocked) {
+      await this.registerBlocked(context, blocked, personType === 'CORPORATE' ? 'cnpj' : 'cpf');
       await this.discardVehicleDocuments(session);
       // O termo assinado ainda não foi usado: vale para a próxima tentativa.
       const partnerTermId: string | undefined = session.getTempDataKey<string>(TEMP.partnerTermId);
@@ -1804,23 +1856,43 @@ export class BotFlowService {
       isActive: true,
     });
 
-    const indicatedClient: Client = Client.create({
-      code: await nextClientCode(em),
-      class: consumidorFinalClass ?? undefined,
-      personType,
-      documentNumber: document.value,
-      name: clientName,
+    const informed = {
       phone: responsiblePhone,
       email: responsibleEmail,
       birthDate: personType === 'INDIVIDUAL' ? birthDate : undefined,
-      // F13: conta corrente informada pelo parceiro.
+    };
+    // F13: conta corrente informada pelo parceiro.
+    const informedAccount = {
       bankCode: session.getTempDataKey<string>(TEMP.bankCode),
       agency: session.getTempDataKey<string>(TEMP.agency),
       account: session.getTempDataKey<string>(TEMP.account),
       accountDigit: session.getTempDataKey<string>(TEMP.accountDigit),
-      accountType: session.getTempDataKey<string>(TEMP.account) ? 'CHECKING' : undefined,
-    });
-    indicatedClient.masterAgent = partner;
+      accountType: session.getTempDataKey<string>(TEMP.account) ? ('CHECKING' as const) : undefined,
+    };
+    let indicatedClient: Client;
+    if (released) {
+      // F55: o cadastro é mantido; só o que estava vazio é preenchido.
+      indicatedClient = released.client;
+      indicatedClient.phone ||= informed.phone;
+      indicatedClient.email ||= informed.email;
+      indicatedClient.birthDate ||= informed.birthDate;
+      if (!indicatedClient.account) Object.assign(indicatedClient, informedAccount);
+    } else {
+      indicatedClient = Client.create({
+        code: await nextClientCode(em),
+        class: consumidorFinalClass ?? undefined,
+        personType,
+        documentNumber: document.value,
+        name: clientName,
+        ...informed,
+        ...informedAccount,
+      });
+      indicatedClient.masterAgent = partner;
+    }
+    // O link de aceite vai para o WhatsApp do cadastro, não para outro que o parceiro digite.
+    const linkPhone: string = parseMobilePhone(indicatedClient.phone ?? '') ?? responsiblePhone;
+    const signerName: string | undefined =
+      personType === 'INDIVIDUAL' ? indicatedClient.name : responsibleName;
 
     const requestedAmount: Money = Money.create(amount);
     const downPaymentMoney: Money | null = downPayment ? Money.create(downPayment) : null;
@@ -1838,10 +1910,10 @@ export class BotFlowService {
       status: 'AWAITING_ACCEPTANCE',
       assetType: assetType as AssetType | undefined,
       licensePlate: licensePlate ? (parsePlate(licensePlate) ?? undefined) : undefined,
-      responsibleName: responsibleName ?? (personType === 'INDIVIDUAL' ? clientName : undefined),
+      responsibleName: signerName,
       responsibleCpf,
-      responsiblePhone,
-      responsibleEmail,
+      responsiblePhone: linkPhone,
+      responsibleEmail: indicatedClient.email ?? responsibleEmail,
       responsibleBirthDate: personType === 'CORPORATE' ? birthDate : undefined,
       acceptanceToken,
       partnerAcceptedAt: partnerTerm.decidedAt,
@@ -1867,6 +1939,10 @@ export class BotFlowService {
     }
 
     partnerTerm.proposal = proposal;
+    if (released) {
+      released.usedAt = new Date();
+      released.proposalId = proposal.id;
+    }
     em.persist(indicatedClient);
     em.persist(proposal);
     em.persist(
@@ -1910,13 +1986,13 @@ export class BotFlowService {
     // Na PJ o link vai ao sócio: fala com ele e cita a empresa (com o CNPJ,
     // se a Receita não respondeu e a razão social ainda está a confirmar).
     const corporate: boolean = personType === 'CORPORATE';
-    const greeting: string = corporate && responsibleName ? responsibleName : clientName;
+    const greeting: string = signerName ?? indicatedClient.name;
     const companyName: string | undefined = corporate
       ? (storedClientName ?? `de CNPJ ${document.getFormatted()}`)
       : undefined;
     this.reply(
       outbox,
-      responsiblePhone,
+      linkPhone,
       productType === 'SAUDE'
         ? health_aceite_message({
             clientName: greeting,
@@ -2410,6 +2486,10 @@ export class BotFlowService {
     const get = <T = string>(key: string): T | undefined => session.getTempDataKey<T>(key);
     const corporate: boolean = this.isCorporateIndication(session);
     const productType: ProductType | undefined = get<ProductType>(TEMP.productType);
+    // F55: o parceiro não vê o que está no cadastro do cliente.
+    const kept: KeptData[] = this.keptData(session);
+    const shown = (item: KeptData, value: string): string =>
+      kept.includes(item) ? 'o que já está no cadastro' : value;
     const formatDocument = (value: string | undefined): string =>
       value ? Document.create(value).getFormatted() : '—';
     const formatDate = (value: string | undefined): string =>
@@ -2438,9 +2518,9 @@ export class BotFlowService {
             `Cliente: ${get(TEMP.clientName) ?? '—'}`,
             `CPF: ${formatDocument(get(TEMP.responsibleCpf))}`,
           ]),
-      `${corporate ? 'Nascimento do sócio' : 'Nascimento'}: ${formatDate(get(TEMP.birthDate))}`,
-      `WhatsApp: ${formatPhone(get(TEMP.responsiblePhone))}`,
-      `E-mail: ${get(TEMP.responsibleEmail) ?? '—'}`,
+      `${corporate ? 'Nascimento do sócio' : 'Nascimento'}: ${shown('birth', formatDate(get(TEMP.birthDate)))}`,
+      `WhatsApp: ${shown('phone', formatPhone(get(TEMP.responsiblePhone)))}`,
+      `E-mail: ${shown('email', get(TEMP.responsibleEmail) ?? '—')}`,
     ];
 
     if (productType === 'SAUDE') {
@@ -2474,8 +2554,11 @@ export class BotFlowService {
     );
     const account: string | undefined = get(TEMP.account);
     lines.push(
-      `Conta corrente: banco ${get(TEMP.bankCode) ?? '—'}, agência ${get(TEMP.agency) ?? '—'}, ` +
-        `conta ${account ? `${account}-${get(TEMP.accountDigit) ?? ''}` : '—'}`,
+      `Conta corrente: ${shown(
+        'account',
+        `banco ${get(TEMP.bankCode) ?? '—'}, agência ${get(TEMP.agency) ?? '—'}, ` +
+          `conta ${account ? `${account}-${get(TEMP.accountDigit) ?? ''}` : '—'}`,
+      )}`,
     );
 
     return lines.join('\n');
@@ -2533,19 +2616,12 @@ export class BotFlowService {
     const productType: ProductType | undefined = session.getTempDataKey<ProductType>(
       TEMP.productType,
     );
-    const formatPhone = (value: string): string => {
-      try {
-        return Phone.create(value).getFormatted();
-      } catch {
-        return value;
-      }
-    };
     this.reply(
       outbox,
       supportPhone,
       support_request_message({
         partnerName: partner?.name ?? 'não identificado',
-        partnerPhone: formatPhone(phone),
+        partnerPhone: this.formatPhone(phone),
         document: Document.create(pending.slice(kind.length + 1)).getFormatted(),
         kind,
         product: BOT_PRODUCT_LINES.find((line) => line.type === productType)?.label ?? '—',
@@ -2558,9 +2634,137 @@ export class BotFlowService {
     return true;
   }
 
-  /** F43: já existe cadastro ativo com este CPF ou CNPJ. */
-  private async hasActiveClient(em: EntityManager, documentNumber: string): Promise<boolean> {
-    return (await em.count(Client, { documentNumber, isActive: true })) > 0;
+  /**
+   * F43/F55: cadastro ativo com este CPF ou CNPJ. `blocked` quando não há
+   * liberação do gestor para este parceiro; `released` quando há.
+   */
+  private async checkRegistered(
+    em: EntityManager,
+    session: BotSession,
+    documentNumber: string,
+  ): Promise<{ blocked: Client | null; released: IndicationRelease | null }> {
+    const client: Client | null = await em.findOne(
+      Client,
+      { documentNumber, isActive: true },
+      { populate: ['masterAgent'] },
+    );
+    if (!client) return { blocked: null, released: null };
+    const released: IndicationRelease | null = await em.findOne(
+      IndicationRelease,
+      {
+        client: client.id,
+        partner: { documentNumber: session.documentNumber ?? '' },
+        usedAt: null,
+        cancelledAt: null,
+      },
+      { populate: ['client'] },
+    );
+    return released ? { blocked: null, released } : { blocked: client, released: null };
+  }
+
+  /** F54/F55: registra a tentativa bloqueada e avisa o gestor, a cada tentativa. */
+  private async registerBlocked(
+    context: FlowContext,
+    client: Client,
+    kind: 'cpf' | 'cnpj',
+  ): Promise<void> {
+    const { em, session, phone, outbox } = context;
+    const previous: number = await em.count(ConsultationLog, {
+      phone,
+      documentNumber: client.documentNumber,
+      outcome: 'DUPLICATE',
+    });
+    await this.logConsultation(em, phone, client.documentNumber, 'DUPLICATE');
+
+    const supportPhone: string | null = this.supportPhone();
+    if (!supportPhone) return;
+    const partner: Client | null = await em.findOne(Client, {
+      documentNumber: session.documentNumber ?? '',
+    });
+    const productType: ProductType | undefined = session.getTempDataKey<ProductType>(
+      TEMP.productType,
+    );
+    const site: string = (process.env.SITE_URL ?? '').trim().replace(/\/+$/, '');
+    this.reply(
+      outbox,
+      supportPhone,
+      blocked_indication_notice({
+        partnerName: partner?.name ?? 'não identificado',
+        partnerPhone: this.formatPhone(phone),
+        document: Document.create(client.documentNumber).getFormatted(),
+        kind,
+        product: BOT_PRODUCT_LINES.find((line) => line.type === productType)?.label ?? '—',
+        agentName: client.masterAgent?.name,
+        attempts: previous + 1,
+        url: site && partner ? `${site}/partners/${partner.id}` : null,
+      }),
+    );
+  }
+
+  private formatPhone(value: string): string {
+    try {
+      return Phone.create(value).getFormatted();
+    } catch {
+      return value;
+    }
+  }
+
+  private keptData(session: BotSession): KeptData[] {
+    return session.getTempDataKey<KeptData[]>(TEMP.keptData) ?? [];
+  }
+
+  /**
+   * F55: leva para a conversa os dados do cadastro do cliente liberado, para não
+   * perguntar de novo. Com outro CPF ou CNPJ, os dados do cadastro anterior saem.
+   */
+  private async useRegisteredData(
+    context: FlowContext,
+    released: IndicationRelease | null,
+    kind: 'cpf' | 'cnpj',
+  ): Promise<void> {
+    const { session, phone, outbox } = context;
+    const before: KeptData[] = this.keptData(session);
+    for (const item of before) {
+      for (const key of KEPT_KEYS[item]) session.clearTempDataKey(key);
+    }
+    session.clearTempDataKey(TEMP.keptData);
+
+    if (released) {
+      const client: Client = released.client;
+      const kept: KeptData[] = [];
+      const mobile: string | null = parseMobilePhone(client.phone ?? '');
+      if (kind === 'cpf' && client.birthDate) {
+        session.setTempData(TEMP.birthDate, client.birthDate);
+        kept.push('birth');
+      }
+      if (mobile) {
+        session.setTempData(TEMP.responsiblePhone, mobile);
+        kept.push('phone');
+      }
+      if (client.email) {
+        session.setTempData(TEMP.responsibleEmail, client.email);
+        kept.push('email');
+      }
+      if (client.bankCode && client.agency && client.account) {
+        session.setTempData(TEMP.bankCode, client.bankCode);
+        session.setTempData(TEMP.agency, client.agency);
+        session.setTempData(TEMP.account, client.account);
+        session.setTempData(TEMP.accountDigit, client.accountDigit ?? '');
+        kept.push('account');
+      }
+      session.setTempData(TEMP.keptData, kept);
+      this.reply(
+        outbox,
+        phone,
+        released_client_message(Document.create(client.documentNumber).getFormatted(), kind),
+      );
+    }
+
+    // Corrigindo o documento no resumo, as perguntas que faltam mudam: refaz a partir daqui.
+    if ((released || before.length > 0) && session.getTempDataKey<string>(TEMP.editing)) {
+      session.clearTempDataKey(TEMP.editing);
+      await this.discardVehicleDocuments(session);
+    }
   }
 
   private isPartner(client: Client): boolean {

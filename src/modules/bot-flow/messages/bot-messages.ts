@@ -423,6 +423,47 @@ export function support_request_message(input: {
   );
 }
 
+/** F55: aviso ao gestor a cada CPF ou CNPJ bloqueado. */
+export function blocked_indication_notice(input: {
+  partnerName: string;
+  partnerPhone: string;
+  document: string;
+  kind: 'cpf' | 'cnpj';
+  product: string;
+  agentName?: string;
+  attempts: number;
+  url: string | null;
+}): string {
+  const label: string = input.kind === 'cpf' ? 'CPF' : 'CNPJ';
+  return (
+    'Indicação bloqueada no bot\n\n' +
+    `Parceiro: ${input.partnerName}\n` +
+    `WhatsApp do parceiro: ${input.partnerPhone}\n` +
+    `Produto: ${input.product}\n` +
+    `${label} indicado: ${input.document}\n` +
+    `Cliente hoje na rede de: ${input.agentName ?? 'ninguém'}\n` +
+    `Tentativas deste parceiro com este ${label}: ${input.attempts}` +
+    (input.url ? `\n\nPara conferir e liberar, abra a página do parceiro:\n${input.url}` : '')
+  );
+}
+
+/** F55: aviso ao parceiro quando o gestor libera a indicação. */
+export function indication_released_message(document: string, kind: 'cpf' | 'cnpj'): string {
+  return (
+    `O ${kind === 'cpf' ? 'CPF' : 'CNPJ'} ${document} foi liberado para você indicar. ` +
+    'A liberação vale para uma indicação. Para começar, é só mandar um oi.'
+  );
+}
+
+/** F55: o bot não repete os dados do cadastro ao parceiro, só diz que serão usados. */
+export function released_client_message(document: string, kind: 'cpf' | 'cnpj'): string {
+  return (
+    `O ${kind === 'cpf' ? 'CPF' : 'CNPJ'} ${document} já tem cadastro e está liberado para você indicar. ` +
+    'Os dados que já estão no cadastro serão mantidos, e o link vai para o WhatsApp de lá. ' +
+    'Vamos perguntar só o que falta.'
+  );
+}
+
 export function indication_already_registered_message(document: string): string {
   return (
     `O documento ${document} já possui um cadastro ativo na Creditamos. ` +

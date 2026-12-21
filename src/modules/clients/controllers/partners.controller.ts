@@ -1,7 +1,23 @@
-import { Controller, Get, Param, ParseUUIDPipe, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+  Req,
+} from '@nestjs/common';
+import type { Request } from 'express';
 import { AdminAuth } from '../../../common/decorators/admin-auth.decorator';
 import { Scope } from '../../../common/decorators/scope.decorator';
 import { parseActiveFilter } from '../../../common/utils/active-filter.util';
+import { ReleaseIndicationDto } from '../dto/release-indication.dto';
+import {
+  IndicationReleasesService,
+  type ReleaseResult,
+} from '../services/indication-releases.service';
 import {
   type PartnerBotActivity,
   type PartnerIndication,
@@ -13,7 +29,10 @@ import {
 @AdminAuth()
 @Controller('partners')
 export class PartnersController {
-  public constructor(private readonly partners: PartnersService) {}
+  public constructor(
+    private readonly partners: PartnersService,
+    private readonly releases: IndicationReleasesService,
+  ) {}
 
   /** `?active=all` traz também os inativos; `false`, só os inativos. Padrão: ativos. */
   @Get()
@@ -39,5 +58,25 @@ export class PartnersController {
   @Scope('proposals:read')
   public botActivity(@Param('id', ParseUUIDPipe) id: string): Promise<PartnerBotActivity> {
     return this.partners.botActivity(id);
+  }
+
+  /** F55: libera o parceiro para indicar um cliente já cadastrado. Só administradores. */
+  @Post(':id/releases')
+  @Scope('clients:release')
+  public release(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: ReleaseIndicationDto,
+    @Req() req: Request,
+  ): Promise<ReleaseResult> {
+    return this.releases.release(id, body, req.user?.id);
+  }
+
+  @Delete(':id/releases/:releaseId')
+  @Scope('clients:release')
+  public cancelRelease(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('releaseId', ParseUUIDPipe) releaseId: string,
+  ): Promise<{ cancelled: true }> {
+    return this.releases.cancel(id, releaseId);
   }
 }

@@ -23,6 +23,8 @@ import { BankRoutingService } from '../../bank-routing/bank-routing.service';
 import { Client } from '../../clients/entities/client.entity';
 import { ClientClass } from '../../clients/entities/client-class.entity';
 import { ClientProductLine } from '../../clients/entities/client-product-line.entity';
+import { IndicationRelease } from '../../clients/entities/indication-release.entity';
+import { IndicationReleasesService } from '../../clients/services/indication-releases.service';
 import { PartnersService } from '../../clients/services/partners.service';
 import { ProductLinesService } from '../../clients/services/product-lines.service';
 import { Operator } from '../../operators/entities/operator.entity';
@@ -1193,6 +1195,277 @@ suite('bot flow (Postgres)', () => {
       });
       expect(activity.phones).toHaveLength(1);
       expect(activity.phones[0]).toMatchObject({ clients: ['Cliente Repetido'], ownPhone: true });
+    });
+
+    describe('F55: the manager releases a registered client', () => {
+      const SUPPORT: string = '5511999990055';
+      let previousSupport: string | undefined;
+      let previousSite: string | undefined;
+
+      beforeAll(() => {
+        previousSupport = process.env.BOT_SUPPORT_PHONE;
+        previousSite = process.env.SITE_URL;
+        process.env.BOT_SUPPORT_PHONE = SUPPORT;
+        process.env.SITE_URL = 'https://painel.example.com/';
+      });
+
+      afterAll(() => {
+        if (previousSupport === undefined) delete process.env.BOT_SUPPORT_PHONE;
+        else process.env.BOT_SUPPORT_PHONE = previousSupport;
+        if (previousSite === undefined) delete process.env.SITE_URL;
+        else process.env.SITE_URL = previousSite;
+      });
+
+      const releases = (fail = false): IndicationReleasesService =>
+        new IndicationReleasesService(harness.orm.em.fork(), {
+          sendMessage: async (phone: string, text: string) => {
+            if (fail) return false;
+            harness.sent.push({ phone, text });
+            return true;
+          },
+        } as unknown as WhatsappProvider);
+
+      /** Cliente já cadastrado, na rede de outro parceiro. */
+      async function registered(data: Partial<Client> = {}): Promise<Client> {
+        const agent: Client = await createPartner('Parceiro Antigo Dono', newPhone());
+        const em = harness.orm.em.fork();
+        const document: string = data.documentNumber ?? cpf(`5${unique().slice(-7)}1`);
+        harness.documents.push(document);
+        const client: Client = Client.create({
+          code: `T${unique()}`,
+          personType: data.personType ?? 'INDIVIDUAL',
+          documentNumber: document,
+          name: data.name ?? 'Cliente do Cadastro',
+          phone: newPhone().slice(2),
+          email: 'cadastro@example.com',
+          birthDate: '1980-03-05',
+          bankCode: '341',
+          agency: '1234',
+          account: '98765',
+          accountDigit: '4',
+        });
+        Object.assign(client, data);
+        client.masterAgent = em.getReference(Client, agent.id);
+        em.persist(client);
+        await em.flush();
+        return client;
+      }
+
+      const reload = (id: string): Promise<Client> =>
+        harness.orm.em.fork().findOneOrFail(Client, { id });
+
+      async function toCpf(phone: string, document: string): Promise<string[]> {
+        const menu: string = (await startIndication(phone)).join('\n');
+        const cdc = /(\d+) - Financiamento \(CDC\)/.exec(menu);
+        if (cdc) await say(phone, cdc[1]);
+        await say(phone, '1'); // Pessoa Física
+        await say(phone, 'Nome Digitado Silva');
+        return say(phone, document);
+      }
+
+      it('warns the manager on every blocked attempt', async () => {
+        const phone: string = newPhone();
+        const partner: Client = await createPartner('Parceiro Bloqueado', phone);
+        const client: Client = await registered();
+        const notices = (): string[] =>
+          harness.sent
+            .filter((m) => m.phone === SUPPORT && m.text.startsWith('Indicação bloqueada'))
+            .map((m) => m.text);
+
+        await toCpf(phone, client.documentNumber);
+        expect(notices()).toHaveLength(1);
+        expect(notices()[0]).toContain('Parceiro: Parceiro Bloqueado');
+        expect(notices()[0]).toContain('Cliente hoje na rede de: Parceiro Antigo Dono');
+        expect(notices()[0]).toContain('com este CPF: 1');
+        expect(notices()[0]).toContain(`https://painel.example.com/partners/${partner.id}`);
+
+        await say(phone, client.documentNumber);
+        expect(notices()).toHaveLength(2);
+        expect(notices()[1]).toContain('com este CPF: 2');
+      });
+
+      it('indicates once with the registered data, without showing it to the partner', async () => {
+        const phone: string = newPhone();
+        const partner: Client = await createPartner('Parceiro Liberado', phone, ['1.1']);
+        const client: Client = await registered();
+        await toCpf(phone, client.documentNumber);
+
+        const result = await releases().release(partner.id, {
+          document: client.documentNumber,
+          transfer: false,
+        });
+        expect(result.notified).toBe(true);
+        expect(harness.sent.at(-1)?.text).toContain('foi liberado para você indicar');
+        expect(
+          releases().release(partner.id, { document: client.documentNumber, transfer: false }),
+        ).rejects.toThrow('já está liberado');
+
+        // Na mesma conversa: digita o CPF de novo e pula nascimento, WhatsApp e e-mail.
+        const replies: string[] = await say(phone, client.documentNumber);
+        expect(replies[0]).toContain('está liberado para você indicar');
+        expect(await step(phone)).toBe('AWAITING_ASSET_TYPE');
+        await say(phone, '2');
+        await say(phone, 'BRA2E19');
+        await say(phone, 'Volvo FH 540');
+        await say(phone, '2020');
+        await say(phone, '50000');
+        const summary: string = (await say(phone, 'SEM ENTRADA')).join('\n');
+        expect(summary).toContain('WhatsApp: o que já está no cadastro');
+        expect(summary).toContain('Conta corrente: o que já está no cadastro');
+        for (const secret of ['cadastro@example.com', '98765', '05/03/1980', 'do Cadastro']) {
+          expect(summary).not.toContain(secret);
+        }
+        const menu: string = (await say(phone, '2'))[0] ?? '';
+        expect(menu).not.toContain('E-mail');
+        expect(menu).not.toContain('Conta corrente');
+        const last = /(\d+) - Valor do bem e entrada/.exec(menu);
+        await say(phone, last?.[1] ?? '');
+        await say(phone, '60000');
+        expect((await say(phone, 'SEM ENTRADA')).join('\n')).toContain('Confira os dados');
+
+        const before: number = harness.sent.length;
+        await say(phone, '1');
+        const link = harness.sent.slice(before).find((m) => m.text.includes('/aceite'));
+        expect(link?.phone).toBe(client.phone as string);
+        expect(link?.text).toContain('Cliente');
+
+        const after: Client = await reload(client.id);
+        expect(after.name).toBe('Cliente do Cadastro');
+        expect(after.email).toBe('cadastro@example.com');
+        expect(after.masterAgent?.id).toBe(client.masterAgent?.id);
+        const proposals = await harness.orm.em
+          .fork()
+          .find(CreditProposal, { client: client.id, partner: partner.id });
+        expect(proposals).toHaveLength(1);
+        expect(proposals[0].responsibleName).toBe('Cliente do Cadastro');
+        expect(proposals[0].responsiblePhone).toBe(client.phone as string);
+
+        // A liberação valeu para uma indicação.
+        const activity = await new PartnersService(harness.orm.em.fork()).botActivity(partner.id);
+        expect(activity.blocked[0].client?.agentName).toBe('Parceiro Antigo Dono');
+        expect(activity.blocked[0].release?.proposalId).toBe(proposals[0].id);
+        expect(activity.blocked[0].release?.usedAt).toBeTruthy();
+        expect((await toCpf(phone, client.documentNumber))[0]).toContain('já tem cadastro ativo');
+      });
+
+      it('asks only what is missing and fills the blanks of the record', async () => {
+        const phone: string = newPhone();
+        const partner: Client = await createPartner('Parceiro Completa', phone, ['1.7']);
+        const client: Client = await registered({
+          email: undefined,
+          birthDate: undefined,
+          account: undefined,
+        });
+        await releases().release(partner.id, { document: client.documentNumber, transfer: true });
+        expect((await reload(client.id)).masterAgent?.id).toBe(partner.id);
+
+        await toCpf(phone, client.documentNumber);
+        expect(await step(phone)).toBe('AWAITING_BIRTH_DATE');
+        await say(phone, '05/03/1981');
+        expect(await step(phone)).toBe('AWAITING_RESPONSIBLE_EMAIL');
+        await say(phone, 'novo@example.com');
+        await say(phone, '1');
+        await refinancingVehicle(phone);
+        expect((await say(phone, '1'))[0]).toContain('Obrigado pela indicação');
+        const after: Client = await reload(client.id);
+        expect(after.email).toBe('novo@example.com');
+        expect(after.phone).toBe(client.phone);
+      });
+
+      it('another partner stays blocked, and a cancelled release blocks again', async () => {
+        const phone: string = newPhone();
+        const otherPhone: string = newPhone();
+        const partner: Client = await createPartner('Parceiro Um', phone);
+        await createPartner('Parceiro Dois', otherPhone);
+        const client: Client = await registered();
+        const { id, notified } = await releases(true).release(partner.id, {
+          document: client.documentNumber,
+          transfer: false,
+        });
+        expect(notified).toBe(false); // WhatsApp fora do ar não desfaz a liberação
+        expect((await toCpf(otherPhone, client.documentNumber))[0]).toContain('já tem cadastro');
+        await releases().cancel(partner.id, id);
+        expect((await toCpf(phone, client.documentNumber))[0]).toContain('já tem cadastro');
+        expect(releases().cancel(partner.id, id)).rejects.toThrow('não encontrada');
+      });
+
+      it('changing the CPF on the summary asks again what came from the record', async () => {
+        const phone: string = newPhone();
+        const partner: Client = await createPartner('Parceiro Muda CPF', phone, ['1.7']);
+        const client: Client = await registered();
+        const fresh: string = cpf(`5${unique().slice(-7)}2`);
+        harness.documents.push(fresh);
+        await releases().release(partner.id, { document: client.documentNumber, transfer: false });
+        await toCpf(phone, client.documentNumber);
+        await say(phone, '1');
+        await refinancingVehicle(phone);
+        const menu: string = (await say(phone, '2'))[0] ?? '';
+        await say(phone, /(\d+) - CPF/.exec(menu)?.[1] ?? '');
+        await say(phone, fresh);
+        expect(await step(phone)).toBe('AWAITING_BIRTH_DATE');
+        await say(phone, '05/03/1980');
+        expect(await step(phone)).toBe('AWAITING_RESPONSIBLE_PHONE');
+        const typed: string = newPhone();
+        await say(phone, typed);
+        await say(phone, 'fresco@example.com');
+        await say(phone, '1');
+        const summary: string = (await refinancingVehicle(phone)).join('\n');
+        expect(summary).toContain('fresco@example.com');
+        expect(summary).not.toContain('já está no cadastro');
+        await say(phone, '1');
+        const created = await harness.orm.em
+          .fork()
+          .findOneOrFail(Client, { documentNumber: fresh });
+        expect(created.phone).toBe(typed.slice(2));
+        expect(created.masterAgent?.id).toBe(partner.id);
+        // A liberação do outro CPF continua disponível.
+        const open = await harness.orm.em
+          .fork()
+          .count(IndicationRelease, { client: client.id, usedAt: null });
+        expect(open).toBe(1);
+      });
+
+      it('a released company keeps its record and asks only for the partner owner', async () => {
+        const phone: string = newPhone();
+        const partner: Client = await createPartner('Parceiro Empresa', phone, ['1.7']);
+        const company: Client = await registered({
+          personType: 'CORPORATE',
+          documentNumber: '11222333000181',
+          name: 'TRANSPORTES DO CADASTRO LTDA',
+          birthDate: undefined,
+        });
+        await releases().release(partner.id, { document: '11.222.333/0001-81', transfer: false });
+        await startIndication(phone);
+        await say(phone, '2'); // Pessoa Jurídica
+        const replies: string[] = await say(phone, '11222333000181');
+        expect(replies[0]).toContain('O CNPJ 11.222.333/0001-81');
+        await say(phone, 'Sócio da Silva');
+        await say(phone, cpf(`5${unique().slice(-7)}3`));
+        await say(phone, '05/03/1970');
+        expect(await step(phone)).toBe('AWAITING_ASSET_TYPE');
+        await say(phone, '1');
+        await refinancingVehicle(phone);
+        const before: number = harness.sent.length;
+        await say(phone, '1');
+        const link = harness.sent.slice(before).find((m) => m.text.includes('/aceite'));
+        expect(link?.phone).toBe(company.phone as string);
+        expect(link?.text).toContain('Sócio');
+      });
+
+      it('refuses the partner itself, a transfer of another partner and an unknown document', async () => {
+        const partner: Client = await createPartner('Parceiro Regras', newPhone());
+        const other: Client = await createPartner('Outro Parceiro', newPhone());
+        const service = releases();
+        expect(
+          service.release(partner.id, { document: partner.documentNumber, transfer: false }),
+        ).rejects.toThrow('próprio parceiro');
+        expect(
+          service.release(partner.id, { document: other.documentNumber, transfer: true }),
+        ).rejects.toThrow('também é de um parceiro');
+        expect(
+          service.release(partner.id, { document: cpf('512345678'), transfer: false }),
+        ).rejects.toThrow('Não há cadastro ativo');
+      });
     });
 
     it('a vehicle that is not paid off ends the track without saving and goes back to the products', async () => {

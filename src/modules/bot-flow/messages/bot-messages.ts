@@ -378,11 +378,43 @@ export function health_aceite_message(input: Omit<AceiteMessageInput, 'value'>):
   );
 }
 
-export function client_already_registered_message(document: string, kind: 'cpf' | 'cnpj'): string {
+/**
+ * F51: com o número do atendimento configurado, o parceiro pode digitar 2 e o
+ * pedido vai para esse número; sem ele, só pede outro documento.
+ */
+export function client_already_registered_message(
+  document: string,
+  kind: 'cpf' | 'cnpj',
+  supportAvailable = false,
+): string {
   const label: string = kind === 'cpf' ? 'CPF' : 'CNPJ';
+  const intro: string = `O ${label} ${document} já tem cadastro ativo na Creditamos, por isso não pode ser indicado de novo.`;
+  return supportAvailable
+    ? `${intro}\n\nDigite outro ${label} ou 2 para falar com nosso atendimento.`
+    : `${intro} Digite outro ${label}. Para atualizar o cadastro, fale com nosso time.`;
+}
+
+/** F51: resposta ao parceiro depois de pedir atendimento. */
+export const SUPPORT_REQUESTED_MESSAGE: string =
+  'Pronto! Avisamos nosso atendimento, que vai chamar você por aqui no WhatsApp. ' +
+  'Esta indicação foi encerrada. Quando quiser começar outra, é só mandar um oi.';
+
+/** F51: aviso que chega ao número do atendimento. */
+export function support_request_message(input: {
+  partnerName: string;
+  partnerPhone: string;
+  document: string;
+  kind: 'cpf' | 'cnpj';
+  product: string;
+}): string {
+  const label: string = input.kind === 'cpf' ? 'CPF' : 'CNPJ';
   return (
-    `O ${label} ${document} já tem cadastro ativo na Creditamos, por isso não pode ser indicado de novo. ` +
-    `Digite outro ${label}. Para atualizar o cadastro, fale com nosso time.`
+    'Pedido de atendimento pelo bot\n\n' +
+    `Parceiro: ${input.partnerName}\n` +
+    `WhatsApp do parceiro: ${input.partnerPhone}\n` +
+    `Produto: ${input.product}\n` +
+    `${label} indicado: ${input.document}\n\n` +
+    `O ${label} já tem cadastro ativo na Creditamos e o parceiro pediu para falar com o atendimento.`
   );
 }
 

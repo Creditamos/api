@@ -149,6 +149,8 @@ import {
   refi_requested_too_high_message,
   responsible_email_prompt,
   responsible_phone_prompt,
+  SUPPORT_REQUESTED_MESSAGE,
+  support_request_message,
   VEHICLE_MODEL_PROMPT,
   VEHICLE_OWNER_INVALID_MESSAGE,
   VEHICLE_PAID_INVALID_MESSAGE,
@@ -297,6 +299,8 @@ const TEMP = {
   operatorProposals: 'operatorProposals',
   activeOperatorProposalId: 'activeOperatorProposalId',
   editing: 'editing',
+  /** F51: CPF ou CNPJ já cadastrado que o parceiro acabou de digitar ("cpf:…" ou "cnpj:…"). */
+  duplicateDocument: 'duplicateDocument',
 } as const;
 
 interface OutboundMessage {
@@ -1058,6 +1062,8 @@ export class BotFlowService {
   private async handleClientCnpj(context: FlowContext): Promise<void> {
     const { em, session, phone, text, outbox } = context;
 
+    if (await this.handleSupportRequest(context, 'cnpj')) return;
+
     let document: Document;
     try {
       document = Document.create(text);
@@ -1073,9 +1079,15 @@ export class BotFlowService {
 
     // F43: empresa já cadastrada é avisada antes de consultar a Receita.
     if (await this.hasActiveClient(em, document.value)) {
-      this.reply(outbox, phone, client_already_registered_message(document.getFormatted(), 'cnpj'));
+      session.setTempData(TEMP.duplicateDocument, `cnpj:${document.value}`);
+      this.reply(
+        outbox,
+        phone,
+        client_already_registered_message(document.getFormatted(), 'cnpj', this.hasSupportPhone()),
+      );
       return;
     }
+    session.clearTempDataKey(TEMP.duplicateDocument);
 
     const result: CnpjLookupResult = await this.cnpjLookup.lookup(document.value);
 
@@ -1136,6 +1148,8 @@ export class BotFlowService {
   private async handleResponsibleCpf(context: FlowContext): Promise<void> {
     const { em, session, phone, text, outbox } = context;
 
+    if (await this.handleSupportRequest(context, 'cpf')) return;
+
     let document: Document;
     try {
       document = Document.create(text);
@@ -1151,9 +1165,15 @@ export class BotFlowService {
 
     // F43: na PF, o CPF é do cliente; com cadastro ativo, avisa já aqui.
     if (!this.isCorporateIndication(session) && (await this.hasActiveClient(em, document.value))) {
-      this.reply(outbox, phone, client_already_registered_message(document.getFormatted(), 'cpf'));
+      session.setTempData(TEMP.duplicateDocument, `cpf:${document.value}`);
+      this.reply(
+        outbox,
+        phone,
+        client_already_registered_message(document.getFormatted(), 'cpf', this.hasSupportPhone()),
+      );
       return;
     }
+    session.clearTempDataKey(TEMP.duplicateDocument);
 
     session.setTempData('responsibleCpf', document.value);
     session.setCurrentStep('AWAITING_BIRTH_DATE');
@@ -2364,6 +2384,55 @@ export class BotFlowService {
     }
 
     return session;
+  }
+
+  /** F51: número que recebe os pedidos de atendimento do bot (só dígitos, com DDI). */
+  private supportPhone(): string | null {
+    const digits: string = (process.env.BOT_SUPPORT_PHONE ?? '').replace(/\D/g, '');
+    return digits.length >= 10 ? digits : null;
+  }
+
+  private hasSupportPhone(): boolean {
+    return this.supportPhone() !== null;
+  }
+
+  /**
+   * F51: depois do aviso de CPF ou CNPJ já cadastrado, "2" encerra a indicação
+   * e manda o pedido ao número do atendimento. Devolve true se tratou a mensagem.
+   */
+  private async handleSupportRequest(context: FlowContext, kind: 'cpf' | 'cnpj'): Promise<boolean> {
+    const { em, session, phone, text, outbox } = context;
+    const pending: string | undefined = session.getTempDataKey<string>(TEMP.duplicateDocument);
+    const supportPhone: string | null = this.supportPhone();
+    if (text.trim() !== '2' || !pending?.startsWith(`${kind}:`) || !supportPhone) return false;
+
+    const partner: Client | null = await this.findPartnerByPhone(em, phone);
+    const productType: ProductType | undefined = session.getTempDataKey<ProductType>(
+      TEMP.productType,
+    );
+    const formatPhone = (value: string): string => {
+      try {
+        return Phone.create(value).getFormatted();
+      } catch {
+        return value;
+      }
+    };
+    this.reply(
+      outbox,
+      supportPhone,
+      support_request_message({
+        partnerName: partner?.name ?? 'não identificado',
+        partnerPhone: formatPhone(phone),
+        document: Document.create(pending.slice(kind.length + 1)).getFormatted(),
+        kind,
+        product: BOT_PRODUCT_LINES.find((line) => line.type === productType)?.label ?? '—',
+      }),
+    );
+    this.logger.log(`Support requested by ${phone} for a ${kind} already registered`);
+
+    session.reset();
+    this.reply(outbox, phone, SUPPORT_REQUESTED_MESSAGE);
+    return true;
   }
 
   /** F43: já existe cadastro ativo com este CPF ou CNPJ. */

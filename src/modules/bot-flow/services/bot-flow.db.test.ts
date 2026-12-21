@@ -513,6 +513,60 @@ suite('bot flow (Postgres)', () => {
       expect(await step(phone)).toBe('AWAITING_RESPONSIBLE_CPF');
     });
 
+    // F51: com o número do atendimento configurado, "2" manda o pedido para ele.
+    it('F51: "2" after a duplicate CPF sends the request to the support number', async () => {
+      const supportPhone: string = '5511999990051';
+      const previous: string | undefined = process.env.BOT_SUPPORT_PHONE;
+      process.env.BOT_SUPPORT_PHONE = supportPhone;
+      try {
+        const phone: string = newPhone();
+        await createPartner('Parceiro Atendimento', phone);
+        const existing: Client = await createPartner('Cliente Já Cadastrado', newPhone());
+
+        await startIndication(phone);
+        await say(phone, '1'); // CDC
+        await say(phone, '1'); // Pessoa Física
+        await say(phone, 'Cliente Já Cadastrado');
+        const warning: string = (await say(phone, existing.documentNumber))[0] ?? '';
+        expect(warning).toContain('já tem cadastro ativo na Creditamos');
+        expect(warning).toContain('Digite outro CPF ou 2 para falar com nosso atendimento.');
+
+        const before: number = harness.sent.length;
+        await harness.bot.handleMessage(phone, '2');
+        const sent = harness.sent.slice(before);
+        const toSupport = sent.find((message) => message.phone.endsWith('999990051'));
+        expect(toSupport?.text).toContain('Pedido de atendimento pelo bot');
+        expect(toSupport?.text).toContain('Parceiro: Parceiro Atendimento');
+        expect(toSupport?.text).toContain('Produto: Financiamento (CDC)');
+        expect(toSupport?.text).toContain('CPF indicado:');
+        const toPartner = sent.find((message) => !message.phone.endsWith('999990051'));
+        expect(toPartner?.text).toContain('Avisamos nosso atendimento');
+        expect(await step(phone)).toBe('IDLE');
+      } finally {
+        if (previous === undefined) delete process.env.BOT_SUPPORT_PHONE;
+        else process.env.BOT_SUPPORT_PHONE = previous;
+      }
+    });
+
+    it('F51: without a duplicate, "2" on the CPF step is just an invalid CPF', async () => {
+      const previous: string | undefined = process.env.BOT_SUPPORT_PHONE;
+      process.env.BOT_SUPPORT_PHONE = '5511999990051';
+      try {
+        const phone: string = newPhone();
+        await createPartner('Parceiro Sem Duplicidade', phone);
+        await startIndication(phone);
+        await say(phone, '1'); // CDC
+        await say(phone, '1'); // Pessoa Física
+        await say(phone, 'Cliente Novo Silva');
+        const replies: string[] = await say(phone, '2');
+        expect(replies.join('\n')).not.toContain('Avisamos nosso atendimento');
+        expect(await step(phone)).toBe('AWAITING_RESPONSIBLE_CPF');
+      } finally {
+        if (previous === undefined) delete process.env.BOT_SUPPORT_PHONE;
+        else process.env.BOT_SUPPORT_PHONE = previous;
+      }
+    });
+
     it('"2" on the summary goes back to the client data, keeping product and term', async () => {
       const phone: string = newPhone();
       await createPartner('Parceiro Corrige', phone);

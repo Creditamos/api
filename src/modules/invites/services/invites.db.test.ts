@@ -60,6 +60,15 @@ function unique(): string {
   return String(seq).padStart(7, '0');
 }
 
+/** WhatsApp de mentira: guarda o que seria enviado. */
+const sentMessages: { phone: string; text: string }[] = [];
+const fakeWhatsapp = {
+  sendMessage: async (phone: string, text: string): Promise<boolean> => {
+    sentMessages.push({ phone, text });
+    return true;
+  },
+};
+
 function services(em: EntityManager) {
   const clients = new ClientsService(
     em.getRepository(Client),
@@ -69,7 +78,8 @@ function services(em: EntityManager) {
     em.getRepository(ClientSubgroup),
     em,
   );
-  const invites = new InvitesService(em, clients, new ProductLinesService(em));
+  // biome-ignore lint/suspicious/noExplicitAny: só o sendMessage é usado
+  const invites = new InvitesService(em, clients, new ProductLinesService(em), fakeWhatsapp as any);
   // biome-ignore lint/suspicious/noExplicitAny: sem arquivos, o storage não é usado
   const leads = new LeadsService(em.getRepository(Lead) as any, {} as any, em, invites);
   return { invites, leads };
@@ -208,6 +218,100 @@ suite('partner invites (Postgres)', () => {
       (p) => p.id === representative.id,
     );
     expect(listedPartner).toMatchObject({ inviteSignups: 2, inviteApproved: 1, networkCount: 1 });
+  });
+
+  it('F59/F60: approves a Link 1 contact, sends Link 2 and creates the partner when it comes back', async () => {
+    const em = orm.em.fork();
+    const partnerClass = await em.findOneOrFail(ClientClass, { code: '2' });
+    const representativeType = await em.findOneOrFail(ClientSubclass, { code: '1.10' });
+    const consultantType = await em.findOneOrFail(ClientSubclass, { code: '1.1' });
+    const cdc = await em.findOneOrFail(ProductSubclass, { code: '1.1' });
+    const representative: Client = Client.create({
+      code: `T${unique()}`,
+      personType: 'INDIVIDUAL',
+      documentNumber: cpf(`7${unique().slice(-7)}1`),
+      name: `F60 Representante ${unique()}`,
+      phone: `5511${unique()}7`,
+      class: partnerClass,
+      subclass: representativeType,
+    });
+    em.persist(representative);
+    em.persist(ClientProductLine.create(representative, cdc));
+    clientIds.push(representative.id);
+    await em.flush();
+
+    const { invites, leads } = services(orm.em.fork());
+    const token: string = (await invites.renew(representative.id, 'Equipe')).current?.token ?? '';
+    const phone: string = `119${unique().slice(-7)}4`;
+    const lead = await leads.create({
+      kind: 'PARTNER',
+      name: 'Maria Link Um',
+      phone,
+      person_type: 'INDIVIDUAL',
+      invite: token,
+      fields: CONSENT,
+    });
+    leadIds.push(lead.id);
+
+    const approval = await invites.approve(lead.id, { subclassId: consultantType.id }, 'Equipe');
+    expect(approval.client).toBeNull();
+    expect(approval.registration).toMatchObject({ sent: true });
+    expect(approval.registration?.url).toContain('/cadastro/');
+    expect(sentMessages.at(-1)).toMatchObject({ phone });
+    expect(sentMessages.at(-1)?.text).toContain(approval.registration?.url ?? '?');
+    const detail = await leads.findOne(lead.id);
+    expect(detail).toMatchObject({ status: 'IN_PROGRESS', client: null });
+    expect(detail.registration).toMatchObject({ approvedBy: 'Equipe', completedAt: null });
+
+    // Reenviar troca o código: o link antigo para de valer.
+    const firstToken: string = approval.registration?.url?.split('/cadastro/')[1] ?? '';
+    const resent = await invites.resendRegistration(lead.id);
+    const registration: string = resent.url.split('/cadastro/')[1] ?? '';
+    expect(registration).not.toBe(firstToken);
+    await expect(leads.openRegistration(firstToken)).rejects.toThrow('registration not found');
+    expect(await leads.openRegistration(registration)).toEqual({
+      status: 'PENDING',
+      firstName: 'Maria',
+      personType: 'INDIVIDUAL',
+    });
+
+    const otherCnpj = '11222333000181';
+    await expect(leads.completeRegistration(registration, { document: otherCnpj })).rejects.toThrow(
+      'document must be a CPF',
+    );
+    await expect(
+      leads.completeRegistration(registration, { document: representative.documentNumber }),
+    ).rejects.toThrow('document already registered');
+
+    const document: string = cpf(`8${unique().slice(-7)}3`);
+    await leads.completeRegistration(registration, {
+      document,
+      fields: JSON.stringify([{ name: 'banco', label: 'Banco', value: '341 - Itaú' }]),
+    });
+    const done = await leads.findOne(lead.id);
+    expect(done.status).toBe('DONE');
+    expect(done.documentNumber).toBe(document);
+    expect(done.fields.map((f) => f.name)).toEqual(['aceite_privacidade', 'banco']);
+    expect(done.registration?.completedAt).toBeTruthy();
+    expect(done.registration?.url).toBeNull();
+    const partnerId: string = done.client?.id ?? '';
+    clientIds.push(partnerId);
+    const partner = await orm.em
+      .fork()
+      .findOneOrFail(Client, { id: partnerId }, { populate: ['subclass'] });
+    expect(partner.subclass?.id).toBe(consultantType.id);
+    expect(partner.masterAgent?.id).toBe(representative.id);
+    expect(partner.name).toBe('Maria Link Um');
+    const lines = await new ProductLinesService(orm.em.fork()).list(partnerId);
+    expect(lines.map((l) => l.code)).toEqual(['1.1']);
+    expect(sentMessages.at(-1)?.text).toContain('cadastro de parceiro na Creditamos está completo');
+
+    expect((await leads.openRegistration(registration)).status).toBe('DONE');
+    await expect(leads.completeRegistration(registration, { document })).rejects.toThrow(
+      'registration already completed',
+    );
+    await expect(invites.resendRegistration(lead.id)).rejects.toThrow('não está aguardando');
+    expect((await invites.summary(representative.id)).totals.approved).toBe(1);
   });
 
   it('keeps one Creditamos link without inviter', async () => {

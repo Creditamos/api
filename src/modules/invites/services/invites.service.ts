@@ -7,13 +7,21 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { inviteUrl } from '../../../common/config/acceptance.config';
+import { inviteUrl, registrationUrl } from '../../../common/config/acceptance.config';
+import { Phone } from '../../../value-objects/phone.vo';
+import { BotMessage } from '../../bot-flow/entities/bot-message.entity';
+import {
+  registration_done_message,
+  registration_link_message,
+} from '../../bot-flow/messages/bot-messages';
 import type { ClientResponse } from '../../clients/dto/client-response.dto';
 import { Client } from '../../clients/entities/client.entity';
 import { ClientClass } from '../../clients/entities/client-class.entity';
+import { ClientSubclass } from '../../clients/entities/client-subclass.entity';
 import { ClientsService } from '../../clients/services/clients.service';
 import { ProductLinesService } from '../../clients/services/product-lines.service';
 import { Lead } from '../../leads/lead.entity';
+import { WhatsappProvider } from '../../whatsapp/providers/whatsapp.provider';
 import { type InviteEventType, PartnerInviteEvent } from '../entities/partner-invite-event.entity';
 import { PartnerInviteLink } from '../entities/partner-invite-link.entity';
 
@@ -55,6 +63,23 @@ export interface PublicInvite {
   status: 'ACTIVE' | 'EXPIRED';
   /** Nome de quem convida; `null` no convite da Creditamos. */
   inviterName: string | null;
+}
+
+/** F60: Link 2 de um contato aprovado sem CPF/CNPJ. */
+export interface RegistrationLinkInfo {
+  url: string;
+  sentAt: Date | null;
+  /** O WhatsApp aceitou a mensagem com o link. */
+  sent: boolean;
+}
+
+/**
+ * Resultado de "Aprovar como parceiro": o parceiro criado (contato que já
+ * trouxe CPF/CNPJ) ou o Link 2 enviado (contato do Link 1).
+ */
+export interface ApprovalResult {
+  client: ClientResponse | null;
+  registration: RegistrationLinkInfo | null;
 }
 
 export interface ApprovePartnerInput {
@@ -106,6 +131,7 @@ export class InvitesService {
     private readonly em: EntityManager,
     private readonly clients: ClientsService,
     private readonly productLines: ProductLinesService,
+    private readonly whatsapp: WhatsappProvider,
   ) {}
 
   public async summary(partnerId: string | null): Promise<InviteSummary> {
@@ -229,6 +255,117 @@ export class InvitesService {
       isPartner: !!row.is_partner,
       match: row.by_document ? 'document' : 'phone',
     }));
+  }
+
+  /**
+   * "Aprovar como parceiro" no painel. O contato que já trouxe CPF/CNPJ (os
+   * cadastros antigos, completos) vira parceiro na hora. O do Link 1 (F59),
+   * sem CPF/CNPJ, recebe o Link 2 pelo WhatsApp (F60): a escolha da equipe fica
+   * guardada e o parceiro só é criado quando o Link 2 volta preenchido. Assim
+   * ele não indica antes de terminar o cadastro.
+   */
+  public async approve(
+    leadId: string,
+    input: ApprovePartnerInput,
+    actor?: string,
+  ): Promise<ApprovalResult> {
+    const lead: Lead | null = await this.em.findOne(Lead, { id: leadId });
+    if (!lead) throw new NotFoundException('Contato não encontrado');
+    if (input.documentNumber || lead.documentNumber) {
+      return { client: await this.approvePartner(leadId, input), registration: null };
+    }
+    if (lead.clientId) throw new ConflictException('Este contato já virou parceiro.');
+    if (lead.registrationCompletedAt) {
+      throw new ConflictException('Este contato já completou o cadastro.');
+    }
+
+    const subclass: ClientSubclass | null = await this.em.findOne(
+      ClientSubclass,
+      { id: input.subclassId },
+      { populate: ['class'] },
+    );
+    if (subclass?.class?.code !== PARTNER_CLASS_CODE) {
+      throw new BadRequestException('Tipo de parceiro inválido.');
+    }
+    const masterAgentId: string | null =
+      input.masterAgentId === undefined ? (lead.inviterId ?? null) : input.masterAgentId;
+    if (masterAgentId) await this.assertPartner(masterAgentId);
+    const productLineIds: string[] =
+      input.productLineIds ??
+      (lead.inviterId ? (await this.productLines.list(lead.inviterId)).map((l) => l.id) : []);
+
+    if (input.personType) lead.personType = input.personType;
+    lead.registrationApproval = {
+      subclassId: subclass.id,
+      name: (input.name ?? lead.name).trim(),
+      masterAgentId,
+      productLineIds,
+      approvedBy: actor,
+      approvedAt: new Date().toISOString(),
+    };
+    lead.status = 'IN_PROGRESS';
+    return { client: null, registration: await this.sendRegistrationLink(lead) };
+  }
+
+  /** F60: "Reenviar Link 2". Gera um código novo; o anterior deixa de valer. */
+  public async resendRegistration(leadId: string): Promise<RegistrationLinkInfo> {
+    const lead: Lead | null = await this.em.findOne(Lead, { id: leadId });
+    if (!lead) throw new NotFoundException('Contato não encontrado');
+    if (!lead.registrationApproval || lead.registrationCompletedAt || lead.clientId) {
+      throw new BadRequestException('Este contato não está aguardando o Link 2.');
+    }
+    return this.sendRegistrationLink(lead);
+  }
+
+  /**
+   * F60: o Link 2 voltou com CPF/CNPJ e documentos (já gravados no contato).
+   * Cria o parceiro com o que a equipe escolheu na aprovação e avisa no
+   * WhatsApp que ele já pode indicar.
+   */
+  public async finishRegistration(lead: Lead): Promise<ClientResponse> {
+    const approval = lead.registrationApproval;
+    if (!approval || !lead.documentNumber) {
+      throw new BadRequestException('Este contato não está aguardando o Link 2.');
+    }
+    const client: ClientResponse = await this.approvePartner(lead.id, {
+      subclassId: approval.subclassId,
+      personType: lead.personType,
+      documentNumber: lead.documentNumber,
+      name: approval.name,
+      masterAgentId: approval.masterAgentId,
+      productLineIds: approval.productLineIds,
+    });
+    lead.registrationCompletedAt = new Date();
+    await this.em.flush();
+    const text: string = registration_done_message(approval.name);
+    if (await this.whatsapp.sendMessage(lead.phone, text)) {
+      this.em.persist(
+        BotMessage.create({ phone: Phone.canonical(lead.phone), direction: 'OUT', text }),
+      );
+      await this.em.flush();
+    }
+    return client;
+  }
+
+  private async sendRegistrationLink(lead: Lead): Promise<RegistrationLinkInfo> {
+    lead.registrationToken = randomBytes(24).toString('base64url');
+    await this.em.flush();
+    const url: string = registrationUrl(lead.registrationToken);
+    const text: string = registration_link_message(
+      lead.registrationApproval?.name ?? lead.name,
+      url,
+    );
+    const sent: boolean = await this.whatsapp.sendMessage(lead.phone, text);
+    if (sent) {
+      lead.registrationSentAt = new Date();
+      this.em.persist(
+        BotMessage.create({ phone: Phone.canonical(lead.phone), direction: 'OUT', text }),
+      );
+      await this.em.flush();
+    } else {
+      this.logger.warn(`Link 2 do contato ${lead.id} não foi enviado pelo WhatsApp`);
+    }
+    return { url, sentAt: lead.registrationSentAt ?? null, sent };
   }
 
   /** "Aprovar como parceiro": cria o parceiro a partir do contato. */

@@ -1,3 +1,4 @@
+import { registrationUrl } from '../../../common/config/acceptance.config';
 import type { Lead, LeadDocument, LeadField } from '../lead.entity';
 
 /**
@@ -20,6 +21,15 @@ export interface LeadClientRef {
 /** Nomes de clientes ligados ao contato (quem convidou e o parceiro criado). */
 export type LeadClientNames = ReadonlyMap<string, LeadClientRef>;
 
+/** F60: Link 2 do contato aprovado sem CPF/CNPJ. */
+export interface LeadRegistrationResponse {
+  url: string | null;
+  sentAt: Date | null;
+  completedAt: Date | null;
+  approvedBy: string | null;
+  approvedAt: string;
+}
+
 export interface LeadResponse {
   id: string;
   kind: string;
@@ -40,6 +50,8 @@ export interface LeadResponse {
   inviter: LeadClientRef | null;
   /** Cliente criado na aprovação como parceiro. */
   client: LeadClientRef | null;
+  /** F60: aprovado pelo Link 1, aguardando ou com o Link 2 completo. */
+  registration: LeadRegistrationResponse | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -69,6 +81,18 @@ export function toLeadResponse(lead: Lead, names: LeadClientNames = new Map()): 
     invited: !!lead.inviteLinkId,
     inviter: lead.inviterId ? (names.get(lead.inviterId) ?? null) : null,
     client: lead.clientId ? (names.get(lead.clientId) ?? null) : null,
+    registration: lead.registrationApproval
+      ? {
+          url:
+            lead.registrationToken && !lead.registrationCompletedAt
+              ? registrationUrl(lead.registrationToken)
+              : null,
+          sentAt: lead.registrationSentAt ?? null,
+          completedAt: lead.registrationCompletedAt ?? null,
+          approvedBy: lead.registrationApproval.approvedBy ?? null,
+          approvedAt: lead.registrationApproval.approvedAt,
+        }
+      : null,
     createdAt: lead.createdAt,
     updatedAt: lead.updatedAt,
   };

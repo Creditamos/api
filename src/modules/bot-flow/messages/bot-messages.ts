@@ -788,3 +788,29 @@ export function operator_stage_confirmed_message(label: string, notified: boolea
     ? `Etapa registrada: ${label}. Os avisos foram enviados por aqui.`
     : `Etapa registrada: ${label}.`;
 }
+
+/** F60: enviado ao contato do Link 1 quando a equipe aprova. */
+export function registration_link_message(name: string, url: string): string {
+  return (
+    `Olá, ${firstName(name)}! Seu cadastro de parceiro na Creditamos foi aprovado.\n\n` +
+    `Para terminar, preencha seus dados e envie os documentos por este link:\n${url}\n\n` +
+    'Assim que você enviar, já pode indicar clientes por aqui.'
+  );
+}
+
+/** F60: o contato aprovado chama o bot antes de terminar o Link 2. */
+export function registration_pending_message(url: string): string {
+  return (
+    'Olá! Seu cadastro de parceiro foi aprovado, mas ainda falta terminar.\n\n' +
+    `Preencha seus dados e envie os documentos por este link:\n${url}\n\n` +
+    'Depois disso, é só mandar um oi para indicar.'
+  );
+}
+
+/** F60: o Link 2 voltou preenchido e o parceiro foi criado. */
+export function registration_done_message(name: string): string {
+  return (
+    `Pronto, ${firstName(name)}! Seu cadastro de parceiro na Creditamos está completo.\n\n` +
+    'Para indicar um cliente, é só mandar um oi aqui.'
+  );
+}

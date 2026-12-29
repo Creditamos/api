@@ -1,9 +1,17 @@
 import type { EntityRepository } from '@mikro-orm/core';
 import { InjectRepository } from '@mikro-orm/nestjs';
 import { EntityManager } from '@mikro-orm/postgresql';
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
+import { Document } from '../../../value-objects/document.vo';
 import { InvitesService, type LeadDuplicate } from '../../invites/services/invites.service';
 import { StorageService, type UploadedKycFile } from '../../storage/storage.service';
+import type { CompleteRegistrationDto } from '../dto/complete-registration.dto';
 import type { CreateLeadDto } from '../dto/create-lead.dto';
 import { type LeadClientRef, type LeadResponse, toLeadResponse } from '../dto/lead-response.dto';
 import type { UpdateLeadDto } from '../dto/update-lead.dto';
@@ -21,6 +29,14 @@ export const LEAD_MAX_FILES = 12;
 /** Campo do aceite da política de privacidade no formulário do convite. */
 export const PRIVACY_FIELD = 'aceite_privacidade';
 const MAX_FIELDS = 40;
+
+/** F60: o que a página do Link 2 mostra. */
+export interface PublicRegistration {
+  status: 'PENDING' | 'DONE';
+  /** Primeiro nome, para o cumprimento. */
+  firstName: string;
+  personType: 'INDIVIDUAL' | 'CORPORATE' | null;
+}
 
 export interface LeadFilters {
   kind?: string;
@@ -97,6 +113,90 @@ export class LeadsService {
     await this.em.persist(lead).flush();
     if (invite) await this.invites.recordSignup(invite.linkId);
     this.logger.log(`Lead ${lead.kind} recebido (${lead.id}) com ${documents.length} arquivo(s)`);
+    return lead;
+  }
+
+  /** F60: página do Link 2. Mostra só o primeiro nome e o tipo de cadastro. */
+  public async openRegistration(token: string): Promise<PublicRegistration> {
+    const lead: Lead = await this.leadByRegistration(token);
+    return {
+      status: lead.registrationCompletedAt || lead.clientId ? 'DONE' : 'PENDING',
+      firstName: (lead.registrationApproval?.name ?? lead.name).trim().split(/\s+/)[0] ?? '',
+      personType: lead.personType ?? null,
+    };
+  }
+
+  /**
+   * F60: Link 2 preenchido. Confere o CPF/CNPJ (válido, do tipo escolhido no
+   * Link 1 e sem outro cadastro), guarda dados e documentos no mesmo contato e
+   * cria o parceiro com o que a equipe escolheu na aprovação.
+   */
+  public async completeRegistration(
+    token: string,
+    dto: CompleteRegistrationDto,
+    files: UploadedKycFile[] = [],
+  ): Promise<void> {
+    const lead: Lead = await this.leadByRegistration(token);
+    if (lead.registrationCompletedAt || lead.clientId) {
+      throw new ConflictException('registration already completed');
+    }
+    if (files.length > LEAD_MAX_FILES) {
+      throw new BadRequestException(`Envie no máximo ${LEAD_MAX_FILES} arquivos`);
+    }
+    for (const file of files) this.storage.validateDocument(file);
+
+    const document: Document = Document.create(dto.document);
+    if (lead.personType && (lead.personType === 'INDIVIDUAL') !== document.isCpf()) {
+      throw new BadRequestException(
+        lead.personType === 'INDIVIDUAL' ? 'document must be a CPF' : 'document must be a CNPJ',
+      );
+    }
+    const duplicates: LeadDuplicate[] = await this.invites.duplicatesOf({
+      documentNumber: document.value,
+      phone: lead.phone,
+    });
+    if (duplicates.some((duplicate) => duplicate.match === 'document')) {
+      throw new ConflictException('document already registered');
+    }
+
+    const labels: Record<string, string> = parseLabels(dto.file_labels);
+    const documents: LeadDocument[] = [...(lead.documents ?? [])];
+    for (const file of files) {
+      const field: string = file.fieldname ?? 'arquivo';
+      const stored = await this.storage.saveLeadDocument(file, lead.id, field);
+      documents.push({
+        field,
+        label: labels[field] ?? field,
+        fileName: file.originalname.slice(0, 200),
+        url: stored.url,
+        mimeType: stored.mimeType,
+        size: stored.size,
+      });
+    }
+    lead.documents = documents;
+    lead.fields = [...(lead.fields ?? []), ...parseFields(dto.fields)].slice(0, MAX_FIELDS * 2);
+    lead.documentNumber = document.value;
+    lead.personType ??= document.isCpf() ? 'INDIVIDUAL' : 'CORPORATE';
+    await this.em.flush();
+
+    try {
+      const client = await this.invites.finishRegistration(lead);
+      this.logger.log(`Link 2 do contato ${lead.id} concluído: parceiro ${client.code}`);
+    } catch (error: unknown) {
+      // Os dados e documentos já estão no contato: a equipe aprova pelo painel.
+      lead.status = 'NEW';
+      await this.em.flush();
+      this.logger.error(
+        `Link 2 do contato ${lead.id} gravado, mas o parceiro não foi criado: ${(error as Error).message}`,
+      );
+    }
+  }
+
+  private async leadByRegistration(token: string): Promise<Lead> {
+    const lead: Lead | null = token
+      ? await this.repo.findOne({ registrationToken: token.slice(0, 64) })
+      : null;
+    if (!lead) throw new NotFoundException('registration not found');
     return lead;
   }
 

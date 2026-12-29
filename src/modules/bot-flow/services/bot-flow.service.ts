@@ -6,6 +6,7 @@ import {
   acceptanceUrl,
   operatorAcceptanceUrl,
   partnerAcceptanceUrl,
+  registrationUrl,
 } from '../../../common/config/acceptance.config';
 import { Document } from '../../../value-objects/document.vo';
 import { Email } from '../../../value-objects/email.vo';
@@ -150,6 +151,7 @@ import {
   REFI_ONLY_PRODUCT_MESSAGE,
   REFI_OTHER_PRODUCT_MESSAGE,
   RESPONSIBLE_NAME_PROMPT,
+  registration_pending_message,
   released_client_message,
   responsible_email_prompt,
   responsible_phone_prompt,
@@ -842,7 +844,30 @@ export class BotFlowService {
 
     await this.logConsultation(em, phone, undefined, 'NOT_FOUND');
     session.reset();
-    this.reply(outbox, phone, PHONE_NOT_REGISTERED_MESSAGE);
+    // F60: aprovado pelo Link 1, mas ainda sem o Link 2: manda o link de novo.
+    const pending: string | null = await this.pendingRegistrationToken(em, phone);
+    this.reply(
+      outbox,
+      phone,
+      pending
+        ? registration_pending_message(registrationUrl(pending))
+        : PHONE_NOT_REGISTERED_MESSAGE,
+    );
+  }
+
+  /** F60: Link 2 ainda aberto de um contato aprovado com este telefone. */
+  private async pendingRegistrationToken(em: EntityManager, phone: string): Promise<string | null> {
+    const lastEight: string = Phone.lastEight(phone);
+    if (lastEight.length < 8) return null;
+    const rows: { phone: string; registration_token: string }[] = await em.getConnection().execute(
+      `SELECT phone, registration_token FROM leads
+          WHERE registration_token IS NOT NULL AND registration_completed_at IS NULL
+            AND client_id IS NULL
+            AND right(regexp_replace(coalesce(phone, ''), '\\D', '', 'g'), 8) = ?
+          ORDER BY updated_at DESC`,
+      [lastEight],
+    );
+    return rows.find((row) => Phone.matches(phone, row.phone))?.registration_token ?? null;
   }
 
   /**

@@ -20,9 +20,10 @@ import { AdminAuth } from '../../../common/decorators/admin-auth.decorator';
 import { IsPublic } from '../../../common/decorators/public.decorator';
 import { Scope } from '../../../common/decorators/scope.decorator';
 import { KYC_MAX_FILE_SIZE, type UploadedKycFile } from '../../storage/storage.service';
+import { CompleteRegistrationDto } from '../dto/complete-registration.dto';
 import { CreateLeadDto } from '../dto/create-lead.dto';
 import { UpdateLeadDto } from '../dto/update-lead.dto';
-import { LEAD_MAX_FILES, LeadsService } from '../services/leads.service';
+import { LEAD_MAX_FILES, LeadsService, type PublicRegistration } from '../services/leads.service';
 
 /** Envio público: até 10 formulários por minuto por IP. */
 const SUBMIT_RATE_LIMIT = { default: { limit: 10, ttl: 60_000 } };
@@ -103,5 +104,45 @@ export class LeadsController {
   @AdminAuth()
   public update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateLeadDto) {
     return this.leadsService.update(id, dto);
+  }
+}
+
+/** Aberturas da página do Link 2: até 30 por minuto por IP. */
+const OPEN_RATE_LIMIT = { default: { limit: 30, ttl: 60_000 } };
+
+/**
+ * F60: Link 2, público. A landing mostra o primeiro nome e recebe o cadastro
+ * completo (CPF/CNPJ, dados e documentos) do contato aprovado.
+ */
+@Controller('registrations')
+export class RegistrationsController {
+  public constructor(private readonly leadsService: LeadsService) {}
+
+  @Get(':token')
+  @IsPublic()
+  @Throttle(OPEN_RATE_LIMIT)
+  public open(@Param('token') token: string): Promise<PublicRegistration> {
+    return this.leadsService.openRegistration(token);
+  }
+
+  @Post(':token')
+  @IsPublic()
+  @HttpCode(201)
+  @Throttle(SUBMIT_RATE_LIMIT)
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(
+    AnyFilesInterceptor({
+      storage: undefined,
+      limits: { fileSize: KYC_MAX_FILE_SIZE, files: LEAD_MAX_FILES, fields: 30 },
+    }),
+  )
+  public async complete(
+    @Param('token') token: string,
+    @Body() dto: CompleteRegistrationDto,
+    @UploadedFiles() files: UploadedKycFile[] = [],
+  ): Promise<{ ok: true }> {
+    if (dto.website?.trim()) return { ok: true };
+    await this.leadsService.completeRegistration(token, dto, files);
+    return { ok: true };
   }
 }

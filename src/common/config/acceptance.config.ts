@@ -27,3 +27,8 @@ export function operatorAcceptanceUrl(token: string): string {
 export function inviteUrl(token: string): string {
   return `${loadAcceptanceConfig().baseUrl}/convite/${encodeURIComponent(token)}`;
 }
+
+/** F60: Link 2, onde o contato aprovado termina o cadastro de parceiro. */
+export function registrationUrl(token: string): string {
+  return `${loadAcceptanceConfig().baseUrl}/cadastro/${encodeURIComponent(token)}`;
+}

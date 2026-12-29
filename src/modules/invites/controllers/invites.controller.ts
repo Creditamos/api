@@ -15,9 +15,14 @@ import type { Request } from 'express';
 import { AdminAuth } from '../../../common/decorators/admin-auth.decorator';
 import { IsPublic } from '../../../common/decorators/public.decorator';
 import { Scope } from '../../../common/decorators/scope.decorator';
-import type { ClientResponse } from '../../clients/dto/client-response.dto';
 import { ApprovePartnerDto } from '../dto/approve-partner.dto';
-import { type InviteSummary, InvitesService, type PublicInvite } from '../services/invites.service';
+import {
+  type ApprovalResult,
+  type InviteSummary,
+  InvitesService,
+  type PublicInvite,
+  type RegistrationLinkInfo,
+} from '../services/invites.service';
 
 /** Aberturas da página do convite: até 30 por minuto por IP. */
 const OPEN_RATE_LIMIT = { default: { limit: 30, ttl: 60_000 } };
@@ -85,6 +90,12 @@ export class InvitesController {
   }
 }
 
+function assertCanUpdateLeads(request: Request): void {
+  if (!request.userScopes?.has('leads:update')) {
+    throw new HttpException('Você não tem permissão para esta ação.', HttpStatus.FORBIDDEN);
+  }
+}
+
 /** "Aprovar como parceiro" num contato que chegou pelo convite (ou pelo site). */
 @AdminAuth()
 @Controller('leads')
@@ -97,17 +108,30 @@ export class LeadApprovalController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: ApprovePartnerDto,
     @Req() request: Request,
-  ): Promise<ClientResponse> {
-    if (!request.userScopes?.has('leads:update')) {
-      throw new HttpException('Você não tem permissão para esta ação.', HttpStatus.FORBIDDEN);
-    }
-    return this.invites.approvePartner(id, {
-      subclassId: dto.subclass_id,
-      personType: dto.person_type,
-      documentNumber: dto.document_number,
-      name: dto.name,
-      masterAgentId: dto.master_agent_id,
-      productLineIds: dto.product_line_ids,
-    });
+  ): Promise<ApprovalResult> {
+    assertCanUpdateLeads(request);
+    return this.invites.approve(
+      id,
+      {
+        subclassId: dto.subclass_id,
+        personType: dto.person_type,
+        documentNumber: dto.document_number,
+        name: dto.name,
+        masterAgentId: dto.master_agent_id,
+        productLineIds: dto.product_line_ids,
+      },
+      actorOf(request),
+    );
+  }
+
+  /** F60: manda o Link 2 de novo, com um código novo. */
+  @Post(':id/registration-link')
+  @Scope('clients:create')
+  public resendRegistration(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() request: Request,
+  ): Promise<RegistrationLinkInfo> {
+    assertCanUpdateLeads(request);
+    return this.invites.resendRegistration(id);
   }
 }

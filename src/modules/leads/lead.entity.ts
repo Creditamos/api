@@ -23,6 +23,19 @@ export interface LeadField {
   value: string;
 }
 
+/**
+ * F60: o que a equipe escolheu ao aprovar um contato do Link 1. O parceiro só
+ * é criado com isso quando o Link 2 volta preenchido.
+ */
+export interface LeadRegistrationApproval {
+  subclassId: string;
+  name: string;
+  masterAgentId: string | null;
+  productLineIds: string[];
+  approvedBy?: string;
+  approvedAt: string;
+}
+
 /** Documento anexado ao formulário, já salvo no storage. */
 export interface LeadDocument {
   field: string;
@@ -100,6 +113,19 @@ export class Lead {
   /** F30: parceiro que convidou (vazio no convite da Creditamos e no site). */
   @Property({ type: 'uuid', nullable: true })
   public inviterId?: string | null;
+
+  /** F60: código do Link 2, enviado ao contato aprovado sem CPF/CNPJ. */
+  @Property({ type: 'string', length: 64, nullable: true })
+  public registrationToken?: string | null;
+
+  @Property({ type: 'json', nullable: true })
+  public registrationApproval?: LeadRegistrationApproval | null;
+
+  @Property({ type: 'timestamptz', nullable: true })
+  public registrationSentAt?: Date | null;
+
+  @Property({ type: 'timestamptz', nullable: true })
+  public registrationCompletedAt?: Date | null;
 
   /** Cliente criado quando a equipe aprova o cadastro como parceiro. */
   @Property({ type: 'uuid', nullable: true })

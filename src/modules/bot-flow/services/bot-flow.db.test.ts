@@ -325,6 +325,27 @@ suite('bot flow (Postgres)', () => {
       expect(await step(phone)).toBe('IDLE');
     });
 
+    it('F60: sends Link 2 again to an approved contact that has not finished it', async () => {
+      const phone: string = newPhone();
+      const token: string = `f60-${unique()}`;
+      const conn = harness.orm.em.getConnection();
+      const [row]: { id: string }[] = await conn.execute(
+        `INSERT INTO leads (kind, status, name, phone, fields, documents, registration_token, registration_approval)
+         VALUES ('PARTNER', 'IN_PROGRESS', 'Maria Link Um', ?, '[]', '[]', ?, '{}') RETURNING id`,
+        [phone, token],
+      );
+      try {
+        const replies: string[] = await say(phone, 'oi');
+
+        expect(replies).toHaveLength(1);
+        expect(replies[0]).toContain('ainda falta terminar');
+        expect(replies[0]).toContain(`/cadastro/${token}`);
+        expect(await step(phone)).toBe('IDLE');
+      } finally {
+        await conn.execute('DELETE FROM leads WHERE id = ?', [row?.id]);
+      }
+    });
+
     it('does not let a client that is not a partner in', async () => {
       const phone: string = newPhone();
       const em = harness.orm.em.fork();
